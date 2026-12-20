@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  cpu-release:
+    name: CPU Release (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ libopenblas-dev liblapack-dev libomp-dev
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=2.0" "nanobind>=2.0" "scikit-build-core>=0.9" pytest
+
+      - name: Configure (cpu-release, ENABLE_CUDA=OFF)
+        run: cmake --preset cpu-release -G Ninja
+
+      - name: Build
+        run: cmake --build --preset cpu-release -j
+
+      - name: Run C++ oracle tests (CTest)
+        run: ctest --preset cpu-release --output-on-failure
+
+      - name: Verify zero CUDA linkage (ldd)
+        run: |
+          set -euo pipefail
+          SO_PATH="$(find build/cpu-release -maxdepth 2 -name '_korringa*.so' | head -n1)"
+          if [ -z "${SO_PATH}" ]; then
+            echo "ERROR: _korringa*.so not found under build/cpu-release"
+            exit 1
+          fi
+          echo "Checking ${SO_PATH}"
+          if ldd "${SO_PATH}" | grep -E 'libcudart|libcublas|libcusolver'; then
+            echo "ERROR: Unexpected CUDA linkage detected in ${SO_PATH}"
+            exit 1
+          fi
+          echo "Checking build/cpu-release/test_oracles"
+          if ldd build/cpu-release/test_oracles | grep -E 'libcudart|libcublas|libcusolver'; then
+            echo "ERROR: Unexpected CUDA linkage detected in test_oracles"
+            exit 1
+          fi
+          cp "${SO_PATH}" python/korringa/
+
+      - name: Run pytest suite
+        env:
+          PYTHONPATH: python
+        run: |
+          pytest -v \
+            tests/test_metrics.py \
+            tests/test_korringa.py \
+            tests/test_all_solvers.py \
+            tests/test_taris_korringa_e2e.py
+
+  cpu-asan-ubsan:
+    name: CPU ASan + UBSan (test_oracles)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ libopenblas-dev liblapack-dev libomp-dev
+
+      - name: Install Python build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=2.0" "nanobind>=2.0" "scikit-build-core>=0.9"
+
+      - name: Configure (cpu-asan-ubsan, ENABLE_CUDA=OFF)
+        run: cmake --preset cpu-asan-ubsan -G Ninja
+
+      - name: Build test_oracles
+        run: cmake --build --preset cpu-asan-ubsan --target test_oracles -j
+
+      - name: Run CTest under ASan + UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --preset cpu-asan-ubsan --output-on-failure

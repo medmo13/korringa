@@ -1,0 +1,32 @@
+# Manuscripts (never commit unpublished papers)
+paper/
+
+# Build outputs and compiled extensions
+build/
+obj_cpu/
+*.so
+*.o
+*.a
+*.pyd
+*.dylib
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile.bak
+
+# Python packaging and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local output / scratch
+korringa_tui_out/
+site/
+*.h5.tmp
+*.npz.tmp

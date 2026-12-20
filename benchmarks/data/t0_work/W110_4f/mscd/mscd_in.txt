@@ -1,0 +1,149 @@
+    741    10    91     datakind beginning-row linenumbers
+----------------------------------------------------------------
+veloxped benchmark input for MSCD v1.37
+----------------------------------------------------------------
+
+     W110_4f    benchmark
+
+un      "veloxped"    user name
+sn      W110_4f    system name
+ps01    ps_t1_W.txt    phase shift file
+rm      rm_t1.txt    radial matrix file
+pe      mscd_out.txt    output file
+
+112    0       0.0     scanmode,dispmode,ftolerance
+
+3   10   10   6   linitial,lnum,msorder,raorder
+15   0   0   0   layers,finals,fitmath,trymax
+6.2747   6.2747   0.00000   kmin,kmax,kstep
+0.000   80.000   1.0000   dthetamin,dthetamax,dthetastep
+0.000   0.000   0.0000   dphimin,dphimax,dphistep
+0.00   0.00   1   ltheta,lphi,beampol
+0.0   0.0   0.0   mtheta,mphi,acceptang
+0.0000   49.0000   3.1650   radius,depth,lattice
+0.00010   5.1170   1.0000   1.000   valence,bandgap,density,mweight
+183.840   effective weights
+0.0   magnetization
+12.000   400.00   0.00   0.01   vinner,tdebye,tsample,pathcut
+0.0   0.0   0.0   fit try
+
+1   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.5000000   225.0000   origin
+0.0000022   spacing
+0.0   0.0   0.0   fit
+
+2   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.5000000   45.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+3   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.7071068   135.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+4   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.7071068   315.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+5   1   1   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.0000000   0.0000   origin
+0.7071068   spacing
+0.0   0.0   0.0   fit
+
+6   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.8660254   170.2644   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+7   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.8660254   99.7356   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+8   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.8660254   279.7356   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+9   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.8660254   350.2644   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+10   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+1.0000000   225.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+11   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+1.0000000   45.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+12   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.5000000   225.0000   origin
+0.7071068   spacing
+0.0   0.0   0.0   fit
+
+13   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.5000000   45.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+14   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.7071068   135.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+
+15   1   0   0   layer,kind,emitter,lineatom
+0   0   0   0   latoms
+1.0   0.0   unita
+1.0   90.0  unitb
+0.7071068   315.0000   origin
+0.0000000   spacing
+0.0   0.0   0.0   fit
+

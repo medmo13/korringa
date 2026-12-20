@@ -1,0 +1,6 @@
+{
+  global:
+    korringa_*;
+  local:
+    *;
+};

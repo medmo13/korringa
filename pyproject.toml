@@ -1,0 +1,32 @@
+[build-system]
+requires = ["scikit-build-core>=0.9", "nanobind>=2.0", "numpy>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "korringa"
+version = "0.4.0"
+description = "Cross-platform C++20/SIMD/CUDA Forward, Helmholtz-Reciprocity, and Damped-FMM Photoelectron Diffraction Engine"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+ase = ["ase>=3.22"]
+hdf5 = ["h5py>=3.10"]
+tui = ["textual>=0.70"]
+ml = ["torch>=2.1"]
+plot = ["matplotlib>=3.8"]
+all = [
+    "ase>=3.22",
+    "h5py>=3.10",
+    "textual>=0.70",
+    "torch>=2.1",
+    "matplotlib>=3.8",
+]
+
+[project.scripts]
+korringa = "korringa.cli:main"
+
+[tool.scikit-build]
+wheel.packages = ["python/korringa"]
+cmake.args = ["-DCMAKE_BUILD_TYPE=Release", "-DENABLE_CUDA=AUTO"]

@@ -1,0 +1,1032 @@
+"""Interactive Textual terminal user interface for ``korringa``.
+
+Provides a 5-tab HPC-friendly workbench (Setup, Cluster 3D, Run & Live VRAM/Telemetry,
+Diffraction Plot, Script Export) backed by pure-Python ``korringa.tui.builder``,
+``korringa.viz``, and ``korringa.tui.renderers``.
+
+SPDX-License-Identifier: MIT
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+import sys
+from typing import Any, Optional
+
+import numpy as np
+
+import korringa
+from korringa.crystal import Cluster
+from korringa.tui.builder import (
+    CLUSTER_SHAPES,
+    DEVICES,
+    FORMULATIONS,
+    IMFP_MODELS,
+    PRECISIONS,
+    PRESET_NAMES,
+    PROPAGATORS,
+    SCAN_TYPES,
+    SCREENING_MODELS,
+    SOLVER_METHODS,
+    TUIState,
+    XC_MODELS,
+    build_cluster,
+    estimate_vram_and_memory,
+    generate_reproducible_script,
+    load_result_file,
+    run_simulation,
+)
+from korringa.tui.renderers import plot_result_braille, rgb_to_halfblock
+from korringa.viz import render_cluster_rgb, render_stereographic_rgb, save_png
+
+_MISSING_TEXTUAL_MSG = (
+    'Optional TUI dependency missing. Install with: pip install "korringa[tui]"'
+)
+
+try:
+    from rich.syntax import Syntax
+    from textual import on, work
+    from textual.app import App, ComposeResult
+    from textual.binding import Binding
+    from textual.containers import Horizontal, ScrollableContainer, Vertical
+    from textual.widgets import (
+        Button,
+        DataTable,
+        Footer,
+        Header,
+        Input,
+        Label,
+        RichLog,
+        Select,
+        Static,
+        Switch,
+        TabbedContent,
+        TabPane,
+    )
+
+    _TEXTUAL_AVAILABLE = True
+except ImportError:
+    _TEXTUAL_AVAILABLE = False
+
+
+if _TEXTUAL_AVAILABLE:
+
+    class KorringaTUIApp(App[None]):
+        """Interactive 5-tab Textual workbench for ``korringa`` PED / XPD / PhD simulations."""
+
+        TITLE = f"Korringa v{korringa.version()} — Multiple-Scattering Photoelectron Diffraction Workbench"
+        SUB_TITLE = "Setup · Analytical 3D Cluster · Live VRAM & Telemetry · Diffraction Plots · Script Export"
+
+        CSS = """
+        Screen {
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+        Header {
+            background: #0b1120;
+            color: #38bdf8;
+        }
+        Footer {
+            background: #0b1120;
+            color: #94a3b8;
+        }
+        #workspace {
+            height: 1fr;
+            padding: 0 1;
+        }
+        TabbedContent {
+            height: 1fr;
+        }
+        TabPane {
+            padding: 1 1;
+            background: #0f172a;
+        }
+        .scroll-pane {
+            height: 1fr;
+            overflow-x: hidden;
+        }
+        .card {
+            background: #111827;
+            border: round #334155;
+            padding: 0 1;
+            margin-bottom: 1;
+            height: auto;
+        }
+        .sec-title {
+            color: #38bdf8;
+            text-style: bold;
+            margin-bottom: 0;
+            border-bottom: solid #1e293b;
+        }
+        .ctrl-label {
+            color: #94a3b8;
+            height: 1;
+        }
+        .row-2, .row-3, .row-4 {
+            height: 4;
+            margin-bottom: 0;
+        }
+        .row-2 > Vertical, .row-3 > Vertical, .row-4 > Vertical {
+            width: 1fr;
+            margin-right: 1;
+        }
+        .row-2 > Vertical:last-child,
+        .row-3 > Vertical:last-child,
+        .row-4 > Vertical:last-child {
+            margin-right: 0;
+        }
+        .row-btn {
+            height: 3;
+            margin-top: 0;
+            margin-bottom: 1;
+            align: left middle;
+        }
+        .row-btn Button {
+            margin-right: 1;
+            min-width: 12;
+        }
+        .row-btn Label {
+            color: #cbd5e1;
+            height: 3;
+            content-align: left middle;
+            margin-left: 1;
+            margin-right: 1;
+        }
+        Input {
+            height: 3;
+            background: #1e293b;
+            border: tall #334155;
+            color: #f1f5f9;
+        }
+        Input:focus {
+            border: tall #38bdf8;
+        }
+        Select {
+            height: 3;
+        }
+        .kpi-strip {
+            height: auto;
+            min-height: 3;
+            background: #1e293b;
+            border: round #334155;
+            padding: 0 1;
+            margin-bottom: 1;
+        }
+        .warn-strip {
+            height: auto;
+            min-height: 1;
+            background: #1e293b;
+            border: round #475569;
+            padding: 0 1;
+            margin-bottom: 1;
+        }
+        #error-banner {
+            height: auto;
+            min-height: 0;
+            background: #7f1d1d;
+            color: #fecaca;
+            padding: 0 1;
+            display: none;
+        }
+        #error-banner.visible {
+            display: block;
+        }
+        #cluster-canvas {
+            width: 100%;
+            height: 1fr;
+            background: #0f131c;
+            border: round #38bdf8;
+            content-align: center middle;
+            overflow: hidden;
+        }
+        #stereo-canvas {
+            width: 100%;
+            height: auto;
+            min-height: 10;
+            background: #0f131c;
+            border: round #f59e0b;
+            content-align: center middle;
+            margin-bottom: 1;
+            display: none;
+        }
+        #stereo-canvas.visible {
+            display: block;
+        }
+        .plot-box {
+            background: #0b1120;
+            border: round #334155;
+            padding: 0 1;
+            height: auto;
+            margin-bottom: 1;
+        }
+        DataTable {
+            height: 10;
+            background: #0b1120;
+            border: round #334155;
+            margin-bottom: 1;
+        }
+        #script-box {
+            height: 1fr;
+            background: #0b1120;
+            border: round #334155;
+            padding: 0 1;
+            overflow-y: auto;
+        }
+        #log-panel {
+            height: 6;
+            background: #020617;
+            border-top: solid #334155;
+            padding: 0 1;
+        }
+        """
+
+        BINDINGS = [
+            Binding("1", "tab_1", "Setup"),
+            Binding("2", "tab_2", "Cluster 3D"),
+            Binding("3", "tab_3", "Telemetry"),
+            Binding("4", "tab_4", "Plot"),
+            Binding("5", "tab_5", "Export"),
+            Binding("r", "run_sim", "Run"),
+            Binding("e", "export_script", "Export .py"),
+            Binding("q", "quit", "Quit"),
+        ]
+
+        def __init__(
+            self,
+            *,
+            initial_state: Optional[TUIState] = None,
+            preset: Optional[str] = None,
+            structure_path: Optional[str | Path] = None,
+            export_dir: Optional[str | Path] = None,
+        ) -> None:
+            super().__init__()
+            if initial_state is not None:
+                self.state = replace(initial_state)
+            else:
+                self.state = TUIState()
+            if preset and preset in PRESET_NAMES:
+                self.state.preset = preset
+            if structure_path:
+                self.state.preset = "Custom JSON/Cluster"
+                self.state.custom_path = str(structure_path)
+            if export_dir:
+                self.state.export_dir = str(export_dir)
+
+            self.cluster: Optional[Cluster] = None
+            self.last_result: Optional[Any] = None
+            self.last_wall_s: float = 0.0
+            self.last_cluster_rgb: Optional[np.ndarray] = None
+            self.last_stereo_rgb: Optional[np.ndarray] = None
+            self.cam_elev: float = 22.0
+            self.cam_azim: float = 35.0
+            self.show_emitter: bool = True
+            self.show_bonds: bool = True
+            self.plot_quantity: str = "intensity"
+            self.plot_colormap: str = "inferno"
+            self._busy: bool = False
+
+        def compose(self) -> ComposeResult:
+            s = self.state
+            yield Header(show_clock=True)
+            with Vertical(id="workspace"):
+                yield Static("", id="error-banner")
+                with TabbedContent(initial="tab-setup", id="tabs"):
+                    # Tab 1: Setup
+                    with TabPane("1: Setup", id="tab-setup"):
+                        with ScrollableContainer(classes="scroll-pane"):
+                            yield Static("Initializing cluster & VRAM budget…", id="setup-kpi", classes="kpi-strip")
+
+                            with Vertical(classes="card"):
+                                yield Label("A. CLUSTER PRESET & GEOMETRY", classes="sec-title")
+                                with Horizontal(classes="row-2"):
+                                    with Vertical():
+                                        yield Label("Preset", classes="ctrl-label")
+                                        yield Select(
+                                            [(p, p) for p in PRESET_NAMES],
+                                            value=s.preset,
+                                            allow_blank=False,
+                                            id="sel-preset",
+                                        )
+                                    with Vertical():
+                                        yield Label("Custom file (.json/.xyz/.cif/POSCAR)", classes="ctrl-label")
+                                        yield Input(value=s.custom_path, placeholder="/path/to/cluster.json", id="inp-custom-path")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Radius (Å)", classes="ctrl-label")
+                                        yield Input(value=f"{s.radius_A:g}", id="inp-radius")
+                                    with Vertical():
+                                        yield Label("Depth (Å)", classes="ctrl-label")
+                                        yield Input(value=f"{s.depth_A:g}", id="inp-depth")
+                                    with Vertical():
+                                        yield Label("Shape", classes="ctrl-label")
+                                        yield Select(
+                                            [(sh, sh) for sh in CLUSTER_SHAPES],
+                                            value=s.shape,
+                                            allow_blank=False,
+                                            id="sel-shape",
+                                        )
+                                    with Vertical():
+                                        yield Label("Core level", classes="ctrl-label")
+                                        yield Input(value=s.core_level, id="inp-core")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("l_max", classes="ctrl-label")
+                                        yield Input(value=str(s.l_max), id="inp-lmax")
+                                    with Vertical():
+                                        yield Label("Temp (K)", classes="ctrl-label")
+                                        yield Input(value=f"{s.temperature_K:g}", id="inp-temp")
+                                    with Vertical():
+                                        yield Label("Emitter layer", classes="ctrl-label")
+                                        yield Input(value=str(s.emitter_depth_layers), id="inp-em-layer")
+                                    with Vertical():
+                                        yield Label("Emitter symbol (MgO)", classes="ctrl-label")
+                                        yield Input(value=s.emitter_symbol, id="inp-em-sym")
+
+                            with Vertical(classes="card"):
+                                yield Label("B. SOLVER, DEVICE, PRECISION & FORMULATION", classes="sec-title")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Solver method", classes="ctrl-label")
+                                        yield Select(
+                                            [(m, m) for m in SOLVER_METHODS],
+                                            value=s.solver_method,
+                                            allow_blank=False,
+                                            id="sel-method",
+                                        )
+                                    with Vertical():
+                                        yield Label("Device", classes="ctrl-label")
+                                        yield Select(
+                                            [(d, d) for d in DEVICES],
+                                            value=s.device,
+                                            allow_blank=False,
+                                            id="sel-device",
+                                        )
+                                    with Vertical():
+                                        yield Label("Precision", classes="ctrl-label")
+                                        yield Select(
+                                            [(p, p) for p in PRECISIONS],
+                                            value=s.precision,
+                                            allow_blank=False,
+                                            id="sel-precision",
+                                        )
+                                    with Vertical():
+                                        yield Label("Formulation", classes="ctrl-label")
+                                        yield Select(
+                                            [(f, f) for f in FORMULATIONS],
+                                            value=s.formulation,
+                                            allow_blank=False,
+                                            id="sel-formulation",
+                                        )
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Propagator", classes="ctrl-label")
+                                        yield Select(
+                                            [(p, p) for p in PROPAGATORS],
+                                            value=s.propagator,
+                                            allow_blank=False,
+                                            id="sel-prop",
+                                        )
+                                    with Vertical():
+                                        yield Label("XC model", classes="ctrl-label")
+                                        yield Select(
+                                            [(x, x) for x in XC_MODELS],
+                                            value=s.xc_model,
+                                            allow_blank=False,
+                                            id="sel-xc",
+                                        )
+                                    with Vertical():
+                                        yield Label("IMFP model", classes="ctrl-label")
+                                        yield Select(
+                                            [(m, m) for m in IMFP_MODELS],
+                                            value=s.imfp_model,
+                                            allow_blank=False,
+                                            id="sel-imfp",
+                                        )
+                                    with Vertical():
+                                        yield Label("Screening", classes="ctrl-label")
+                                        yield Select(
+                                            [(sc, sc) for sc in SCREENING_MODELS],
+                                            value=s.emitter_screening,
+                                            allow_blank=False,
+                                            id="sel-screening",
+                                        )
+
+                            with Vertical(classes="card"):
+                                yield Label("C. SCAN SETTINGS & ACTIONS", classes="sec-title")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Scan type", classes="ctrl-label")
+                                        yield Select(
+                                            [(st, st) for st in SCAN_TYPES],
+                                            value=s.scan_type,
+                                            allow_blank=False,
+                                            id="sel-scan",
+                                        )
+                                    with Vertical():
+                                        yield Label("Energy (eV)", classes="ctrl-label")
+                                        yield Input(value=f"{s.energy_eV:g}", id="inp-energy")
+                                    with Vertical():
+                                        yield Label("θ min / max (°)", classes="ctrl-label")
+                                        yield Input(value=f"{s.theta_min_deg:g},{s.theta_max_deg:g}", id="inp-theta-range")
+                                    with Vertical():
+                                        yield Label("θ step (°) / φ (°)", classes="ctrl-label")
+                                        yield Input(value=f"{s.theta_step_deg:g},{s.phi_deg:g}", id="inp-theta-step-phi")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("E min,max,step (PhD)", classes="ctrl-label")
+                                        yield Input(value=f"{s.e_min_eV:g},{s.e_max_eV:g},{s.e_step_eV:g}", id="inp-e-range")
+                                    with Vertical():
+                                        yield Label("Stereo n_θ,n_φ", classes="ctrl-label")
+                                        yield Input(value=f"{s.n_theta},{s.n_phi}", id="inp-stereo-grid")
+                                    with Vertical():
+                                        yield Label("Load result (.json/.npz/.csv)", classes="ctrl-label")
+                                        yield Input(value="", placeholder="/path/to/result.json", id="inp-load-result")
+                                    with Vertical():
+                                        yield Label("Solver tol", classes="ctrl-label")
+                                        yield Input(value=f"{s.tol:g}", id="inp-tol")
+                                with Horizontal(classes="row-btn"):
+                                    yield Button("Build Cluster", id="btn-build", variant="default")
+                                    yield Button("▶ Run Simulation (r)", id="btn-run", variant="primary")
+                                    yield Button("Load Result", id="btn-load-result", variant="default")
+                                    yield Button("View 3D →", id="btn-go-3d", variant="success")
+
+                    # Tab 2: Cluster 3D
+                    with TabPane("2: Cluster 3D", id="tab-cluster"):
+                        with Horizontal(classes="row-btn"):
+                            yield Button("Iso", id="cam-iso")
+                            yield Button("Top [001]", id="cam-top")
+                            yield Button("Side", id="cam-side")
+                            yield Button("Rot +30°", id="cam-rot")
+                            yield Button("Elev +15°", id="cam-up")
+                            yield Label("Emitter")
+                            yield Switch(value=True, id="sw-emitter")
+                            yield Label("Bonds")
+                            yield Switch(value=True, id="sw-bonds")
+                        yield Static("Cluster not built yet.", id="cluster-meta", classes="kpi-strip")
+                        yield Static("Rendering analytical 3D cluster…", id="cluster-canvas")
+
+                    # Tab 3: Run & Live VRAM/Telemetry
+                    with TabPane("3: Run & Telemetry", id="tab-telemetry"):
+                        with ScrollableContainer(classes="scroll-pane"):
+                            yield Static("Checking VRAM budget…", id="vram-kpi", classes="kpi-strip")
+                            yield Static("", id="vram-warn", classes="warn-strip")
+                            yield Static("No simulation run yet — press r to run.", id="run-kpi", classes="kpi-strip")
+                            with Horizontal(classes="row-btn"):
+                                yield Button("▶ Run Now (r)", id="btn-run-tel", variant="primary")
+                                yield Button("Refresh VRAM Check", id="btn-refresh-vram", variant="default")
+                            yield DataTable(id="tbl-telemetry")
+
+                    # Tab 4: Diffraction Plot
+                    with TabPane("4: Diffraction Plot", id="tab-plot"):
+                        with ScrollableContainer(classes="scroll-pane"):
+                            with Horizontal(classes="row-btn"):
+                                yield Label("Quantity")
+                                yield Select(
+                                    [("Intensity I", "intensity"), ("Modulation χ", "chi"), ("Direct I₀", "direct")],
+                                    value="intensity",
+                                    allow_blank=False,
+                                    id="sel-qty",
+                                )
+                                yield Label("Colormap")
+                                yield Select(
+                                    [("inferno", "inferno"), ("viridis", "viridis"), ("plasma", "plasma"), ("magma", "magma"), ("coolwarm", "coolwarm")],
+                                    value="inferno",
+                                    allow_blank=False,
+                                    id="sel-cmap",
+                                )
+                                yield Button("Refresh Plot", id="btn-refresh-plot", variant="default")
+                            yield Static("Run a simulation or load a result file to plot diffraction curves.", id="plot-kpi", classes="kpi-strip")
+                            yield Static("", id="stereo-canvas")
+                            yield Static("(no plot yet)", id="plot-braille", classes="plot-box")
+
+                    # Tab 5: Script Export
+                    with TabPane("5: Script Export", id="tab-export"):
+                        with Horizontal(classes="row-2"):
+                            with Vertical():
+                                yield Label("Export directory", classes="ctrl-label")
+                                yield Input(value=s.export_dir, id="inp-outdir")
+                        with Horizontal(classes="row-btn"):
+                            yield Button("Save .py (e)", id="exp-py", variant="primary")
+                            yield Button("Save .json", id="exp-json")
+                            yield Button("Save .csv", id="exp-csv")
+                            yield Button("Save .npz", id="exp-npz")
+                            yield Button("Cluster PNG", id="exp-cluster-png")
+                            yield Button("Stereo PNG", id="exp-stereo-png")
+                        yield ScrollableContainer(Static("", id="script-preview"), id="script-box")
+
+                yield RichLog(id="log-panel", markup=True, wrap=True, highlight=False)
+            yield Footer()
+
+        def on_mount(self) -> None:
+            tbl = self.query_one("#tbl-telemetry", DataTable)
+            tbl.add_columns("Energy (eV)", "Method", "Device", "Prec", "Iters", "Total (ms)", "Res", "VRAM (MiB)", "RSS (MiB)")
+            self._log(f"[bold #38bdf8]Korringa v{korringa.version()}[/] TUI ready.")
+            self._refresh_script_preview()
+            self._refresh_vram_display()
+            self._build_cluster_worker()
+
+        def _log(self, msg: str) -> None:
+            try:
+                self.query_one("#log-panel", RichLog).write(msg)
+            except Exception:
+                pass
+
+        def _show_error(self, msg: str) -> None:
+            self._log(f"[bold #f87171]Error:[/] {msg}")
+            try:
+                banner = self.query_one("#error-banner", Static)
+                banner.update(f"⚠ {msg}")
+                banner.add_class("visible")
+            except Exception:
+                pass
+            try:
+                self.notify(msg, severity="error", timeout=6)
+            except Exception:
+                pass
+
+        def _clear_error(self) -> None:
+            try:
+                banner = self.query_one("#error-banner", Static)
+                banner.update("")
+                banner.remove_class("visible")
+            except Exception:
+                pass
+
+        def _parse_pair(self, text: str, default: tuple[float, float]) -> tuple[float, float]:
+            parts = [p.strip() for p in text.replace(";", ",").split(",") if p.strip()]
+            if len(parts) != 2:
+                return default
+            return float(parts[0]), float(parts[1])
+
+        def _parse_triple(self, text: str, default: tuple[float, float, float]) -> tuple[float, float, float]:
+            parts = [p.strip() for p in text.replace(";", ",").split(",") if p.strip()]
+            if len(parts) != 3:
+                return default
+            return float(parts[0]), float(parts[1]), float(parts[2])
+
+        def _sync_state_from_widgets(self) -> TUIState:
+            s = self.state
+            try:
+                val = self.query_one("#sel-preset", Select).value
+                if isinstance(val, str):
+                    s.preset = val
+                s.custom_path = self.query_one("#inp-custom-path", Input).value.strip()
+                s.radius_A = float(self.query_one("#inp-radius", Input).value or s.radius_A)
+                s.depth_A = float(self.query_one("#inp-depth", Input).value or s.depth_A)
+                sh = self.query_one("#sel-shape", Select).value
+                if isinstance(sh, str):
+                    s.shape = sh
+                s.core_level = self.query_one("#inp-core", Input).value.strip() or s.core_level
+                s.l_max = int(self.query_one("#inp-lmax", Input).value or s.l_max)
+                s.temperature_K = float(self.query_one("#inp-temp", Input).value or s.temperature_K)
+                s.emitter_depth_layers = int(self.query_one("#inp-em-layer", Input).value or s.emitter_depth_layers)
+                s.emitter_symbol = self.query_one("#inp-em-sym", Input).value.strip() or s.emitter_symbol
+
+                for wid, attr in (
+                    ("#sel-method", "solver_method"),
+                    ("#sel-device", "device"),
+                    ("#sel-precision", "precision"),
+                    ("#sel-formulation", "formulation"),
+                    ("#sel-prop", "propagator"),
+                    ("#sel-xc", "xc_model"),
+                    ("#sel-imfp", "imfp_model"),
+                    ("#sel-screening", "emitter_screening"),
+                    ("#sel-scan", "scan_type"),
+                ):
+                    v = self.query_one(wid, Select).value
+                    if isinstance(v, str):
+                        setattr(s, attr, v)
+
+                s.energy_eV = float(self.query_one("#inp-energy", Input).value or s.energy_eV)
+                s.theta_min_deg, s.theta_max_deg = self._parse_pair(
+                    self.query_one("#inp-theta-range", Input).value, (s.theta_min_deg, s.theta_max_deg)
+                )
+                s.theta_step_deg, s.phi_deg = self._parse_pair(
+                    self.query_one("#inp-theta-step-phi", Input).value, (s.theta_step_deg, s.phi_deg)
+                )
+                s.e_min_eV, s.e_max_eV, s.e_step_eV = self._parse_triple(
+                    self.query_one("#inp-e-range", Input).value, (s.e_min_eV, s.e_max_eV, s.e_step_eV)
+                )
+                nth, nph = self._parse_pair(
+                    self.query_one("#inp-stereo-grid", Input).value, (float(s.n_theta), float(s.n_phi))
+                )
+                s.n_theta = max(3, int(round(nth)))
+                s.n_phi = max(4, int(round(nph)))
+                s.tol = float(self.query_one("#inp-tol", Input).value or s.tol)
+                s.export_dir = self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out"
+            except ValueError as exc:
+                self._show_error(f"Invalid input value: {exc}")
+            return s
+
+        def _refresh_script_preview(self) -> None:
+            script = generate_reproducible_script(self.state)
+            try:
+                syn = Syntax(script, "python", theme="monokai", line_numbers=True)
+                self.query_one("#script-preview", Static).update(syn)
+            except Exception:
+                pass
+
+        def _refresh_vram_display(self) -> None:
+            est = estimate_vram_and_memory(self.cluster, self.state)
+            color = {"ok": "#34d399", "warning": "#fbbf24", "exceeds": "#f87171"}[est["status"]]
+            cuda_txt = "CUDA ready" if est["cuda_available"] else "CPU fallback (ref. RTX A500)"
+            summary = (
+                f"[bold #38bdf8]VRAM Budget ({cuda_txt}):[/] "
+                f"est [bold {color}]{est['estimated_vram_mib']:.1f} MiB[/] VRAM / {est['estimated_host_mib']:.1f} MiB host  |  "
+                f"free [bold]{est['vram_free_mib']:.1f}[/] / total [bold]{est['vram_total_mib']:.2f} MiB[/]  |  "
+                f"N={est['n_atoms']} l_max={est['l_max']} ({est['n_unknowns']} DOF)  |  "
+                f"dense={est['dense_matrix_mib']:.1f} MiB"
+            )
+            try:
+                self.query_one("#vram-kpi", Static).update(summary)
+                warn_txt = est["warning"] or f"[#34d399]✓ {est['recommendation']}[/]"
+                if est["warning"]:
+                    warn_txt = f"[bold {color}]⚠ {est['warning']}[/] {est['recommendation']}"
+                self.query_one("#vram-warn", Static).update(warn_txt)
+                self.query_one("#setup-kpi", Static).update(
+                    f"[bold #38bdf8]Preset:[/] {self.state.preset}  |  "
+                    f"[bold]Atoms:[/] {est['n_atoms']}  |  "
+                    f"[bold]Scan:[/] {self.state.scan_type}  |  "
+                    f"[bold]Solver:[/] {self.state.solver_method} ({self.state.device}/{self.state.precision})  |  "
+                    f"[bold {color}]VRAM:[/] {est['estimated_vram_mib']:.1f}/{est['vram_total_mib']:.2f} MiB"
+                )
+            except Exception:
+                pass
+
+        def _render_cluster_panel(self) -> None:
+            if self.cluster is None:
+                return
+            rgb = render_cluster_rgb(
+                self.cluster,
+                width=420,
+                height=260,
+                elev_deg=self.cam_elev,
+                azim_deg=self.cam_azim,
+                show_emitter=self.show_emitter,
+                show_bonds=self.show_bonds,
+            )
+            self.last_cluster_rgb = rgb
+            hb = rgb_to_halfblock(rgb, cols=74, rows=20, auto_crop=False)
+            c = self.cluster
+            em_sym = c.symbols[c.emitter_index] if c.n_atoms else "?"
+            meta = (
+                f"[bold #38bdf8]{self.state.preset}[/]  |  "
+                f"[bold]N_atoms:[/] {c.n_atoms}  |  "
+                f"[bold #facc15]Emitter:[/] #{c.emitter_index} ({em_sym})  |  "
+                f"[bold]l_max:[/] {c.l_max}  |  "
+                f"[bold]elev/azim:[/] {self.cam_elev:.0f}° / {self.cam_azim:.0f}°"
+            )
+            try:
+                self.query_one("#cluster-meta", Static).update(meta)
+                self.query_one("#cluster-canvas", Static).update(hb)
+            except Exception:
+                pass
+
+        def _refresh_telemetry_panel(self) -> None:
+            res = self.last_result
+            if res is None:
+                return
+            if isinstance(res, dict):
+                method = res.get("method_used", "loaded")
+                dev = res.get("device_used", "file")
+                prec = res.get("precision_used", "file")
+                total_ms = float(res.get("total_ms", 0.0))
+                scan_type = res.get("scan_type", "custom")
+                timings = res.get("timings", [])
+                energies = res.get("energies_eV", [])
+                iters = 0
+                res_err = 0.0
+                vram_mib = 0.0
+                rss_mib = 0.0
+            else:
+                method = res.method_used
+                dev = res.device_used
+                prec = res.precision_used
+                total_ms = res.total_ms
+                scan_type = res.scan_type
+                timings = res.timings
+                energies = res.energies_eV
+                iters = res.iterations
+                res_err = res.final_rel_residual
+                vram_mib = res.gpu_vram_mib
+                rss_mib = res.host_rss_mib
+
+            kpi = (
+                f"[bold #34d399]✓ Run complete[/]  |  "
+                f"[bold]scan:[/] {scan_type}  |  "
+                f"[bold]method:[/] {method}  |  "
+                f"[bold]device/prec:[/] {dev}/{prec}  |  "
+                f"[bold]wall:[/] {self.last_wall_s * 1000.0:.1f} ms (kernel {total_ms:.1f} ms)  |  "
+                f"[bold]iters:[/] {iters}  |  "
+                f"[bold]resid:[/] {res_err:.2e}  |  "
+                f"[bold]VRAM/RSS:[/] {vram_mib:.1f}/{rss_mib:.1f} MiB"
+            )
+            try:
+                self.query_one("#run-kpi", Static).update(kpi)
+                tbl = self.query_one("#tbl-telemetry", DataTable)
+                tbl.clear(columns=False)
+                if timings:
+                    for idx, t in enumerate(timings):
+                        ev = float(energies[idx]) if idx < len(energies) else 0.0
+                        get = (lambda k, d=0: t.get(k, d)) if isinstance(t, dict) else (lambda k, d=0: getattr(t, k, d))
+                        tbl.add_row(
+                            f"{ev:.1f}",
+                            str(get("method_used", method)),
+                            str(get("device_used", dev)),
+                            str(get("precision_used", prec)),
+                            str(get("iterations", 0)),
+                            f"{float(get('total_ms', 0.0)):.2f}",
+                            f"{float(get('final_rel_residual', 0.0)):.1e}",
+                            f"{float(get('gpu_vram_mib', 0.0)):.1f}",
+                            f"{float(get('host_rss_mib', 0.0)):.1f}",
+                        )
+                else:
+                    tbl.add_row(
+                        f"{float(energies[0]):.1f}" if len(energies) else "-",
+                        str(method),
+                        str(dev),
+                        str(prec),
+                        str(iters),
+                        f"{total_ms:.2f}",
+                        f"{res_err:.1e}",
+                        f"{vram_mib:.1f}",
+                        f"{rss_mib:.1f}",
+                    )
+            except Exception:
+                pass
+
+        def _refresh_plot_panel(self) -> None:
+            res = self.last_result
+            if res is None:
+                return
+            is_dict = isinstance(res, dict)
+            scan_type = str(res["scan_type"] if is_dict else res.scan_type).lower()
+            th = np.asarray(res["theta_deg"] if is_dict else res.theta_deg, dtype=np.float64)
+            ph = np.asarray(res["phi_deg"] if is_dict else res.phi_deg, dtype=np.float64)
+            q = self.plot_quantity
+            if is_dict:
+                vals = np.asarray(res.get(q if q != "direct" else "intensity_direct", res["intensity"]), dtype=np.float64)
+            else:
+                vals = np.asarray(getattr(res, "intensity_direct" if q == "direct" else q), dtype=np.float64)
+
+            vmin = float(np.nanmin(vals)) if vals.size and np.any(np.isfinite(vals)) else 0.0
+            vmax = float(np.nanmax(vals)) if vals.size and np.any(np.isfinite(vals)) else 0.0
+            try:
+                self.query_one("#plot-kpi", Static).update(
+                    f"[bold #38bdf8]Scan:[/] {scan_type}  |  "
+                    f"[bold]Quantity:[/] {q}  |  "
+                    f"[bold]Shape:[/] {vals.shape}  |  "
+                    f"[bold]min/max:[/] {vmin:.3e} / {vmax:.3e}"
+                )
+                bp = plot_result_braille(res, quantity=q, cols=70, rows=12)
+                self.query_one("#plot-braille", Static).update(bp)
+
+                stereo_widget = self.query_one("#stereo-canvas", Static)
+                if scan_type == "stereographic" and vals.size > 0:
+                    srgb = render_stereographic_rgb(th, ph, vals, size=240, colormap=self.plot_colormap)
+                    self.last_stereo_rgb = srgb
+                    stereo_widget.update(rgb_to_halfblock(srgb, cols=44, rows=14))
+                    stereo_widget.add_class("visible")
+                else:
+                    stereo_widget.remove_class("visible")
+            except Exception:
+                pass
+
+        @work(thread=True)
+        def _build_cluster_worker(self) -> None:
+            try:
+                cl = build_cluster(self.state)
+                rgb = render_cluster_rgb(
+                    cl,
+                    width=420,
+                    height=260,
+                    elev_deg=self.cam_elev,
+                    azim_deg=self.cam_azim,
+                    show_emitter=self.show_emitter,
+                    show_bonds=self.show_bonds,
+                )
+
+                def _apply() -> None:
+                    self._clear_error()
+                    self.cluster = cl
+                    self.last_cluster_rgb = rgb
+                    self._refresh_vram_display()
+                    self._refresh_script_preview()
+                    self._render_cluster_panel()
+                    self._log(f"[#34d399]Built cluster:[/] {self.state.preset} ({cl.n_atoms} atoms, l_max={cl.l_max}).")
+
+                self.call_from_thread(_apply)
+            except Exception as exc:
+                self.call_from_thread(self._show_error, f"Cluster build failed: {exc}")
+
+        @work(thread=True)
+        def _run_simulation_worker(self) -> None:
+            if self._busy:
+                return
+            self._busy = True
+            try:
+                self.call_from_thread(self._log, f"[bold #f59e0b]Running {self.state.scan_type} scan…[/]")
+                cl, res, wall_s = run_simulation(self.state, cluster=None)
+
+                def _apply() -> None:
+                    self._clear_error()
+                    self.cluster = cl
+                    self.last_result = res
+                    self.last_wall_s = wall_s
+                    self._refresh_vram_display()
+                    self._refresh_telemetry_panel()
+                    self._refresh_plot_panel()
+                    self._refresh_script_preview()
+                    self._render_cluster_panel()
+                    self._log(
+                        f"[bold #34d399]Done in {wall_s*1000.0:.1f} ms[/] — "
+                        f"{res.method_used} ({res.device_used}/{res.precision_used})."
+                    )
+
+                self.call_from_thread(_apply)
+            except Exception as exc:
+                self.call_from_thread(self._show_error, f"Simulation failed: {exc}")
+            finally:
+                self._busy = False
+
+        def _export_script_to_disk(self) -> Optional[Path]:
+            self._sync_state_from_widgets()
+            out_dir = Path(self.state.export_dir).expanduser()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out_path = out_dir / "run_korringa.py"
+            out_path.write_text(generate_reproducible_script(self.state), encoding="utf-8")
+            self._refresh_script_preview()
+            self._log(f"[#34d399]Saved reproducible script:[/] {out_path}")
+            return out_path
+
+        # Keyboard actions
+        def action_tab_1(self) -> None:
+            self.query_one("#tabs", TabbedContent).active = "tab-setup"
+
+        def action_tab_2(self) -> None:
+            self.query_one("#tabs", TabbedContent).active = "tab-cluster"
+
+        def action_tab_3(self) -> None:
+            self.query_one("#tabs", TabbedContent).active = "tab-telemetry"
+            self._refresh_vram_display()
+
+        def action_tab_4(self) -> None:
+            self.query_one("#tabs", TabbedContent).active = "tab-plot"
+            self._refresh_plot_panel()
+
+        def action_tab_5(self) -> None:
+            self._sync_state_from_widgets()
+            self._refresh_script_preview()
+            self.query_one("#tabs", TabbedContent).active = "tab-export"
+
+        def action_run_sim(self) -> None:
+            self._sync_state_from_widgets()
+            self._refresh_vram_display()
+            self._run_simulation_worker()
+
+        def action_export_script(self) -> None:
+            try:
+                self.query_one("#tabs", TabbedContent).active = "tab-export"
+                self._export_script_to_disk()
+            except Exception as exc:
+                self._show_error(f"Export failed: {exc}")
+
+        # Widget event handlers
+        @on(Select.Changed)
+        def _on_select_changed(self, event: Select.Changed) -> None:
+            if event.control.id == "sel-qty" and isinstance(event.value, str):
+                self.plot_quantity = event.value
+                self._refresh_plot_panel()
+                return
+            if event.control.id == "sel-cmap" and isinstance(event.value, str):
+                self.plot_colormap = event.value
+                self._refresh_plot_panel()
+                return
+            self._sync_state_from_widgets()
+            self._refresh_vram_display()
+            self._refresh_script_preview()
+
+        @on(Switch.Changed)
+        def _on_switch_changed(self, event: Switch.Changed) -> None:
+            if event.control.id == "sw-emitter":
+                self.show_emitter = bool(event.value)
+                self._render_cluster_panel()
+            elif event.control.id == "sw-bonds":
+                self.show_bonds = bool(event.value)
+                self._render_cluster_panel()
+
+        @on(Button.Pressed)
+        def _on_button_pressed(self, event: Button.Pressed) -> None:
+            bid = event.button.id or ""
+            try:
+                if bid == "btn-build":
+                    self._sync_state_from_widgets()
+                    self._build_cluster_worker()
+                elif bid in ("btn-run", "btn-run-tel"):
+                    self.action_run_sim()
+                elif bid == "btn-go-3d":
+                    self.action_tab_2()
+                    self._render_cluster_panel()
+                elif bid == "btn-refresh-vram":
+                    self._sync_state_from_widgets()
+                    self._refresh_vram_display()
+                elif bid == "btn-refresh-plot":
+                    self._refresh_plot_panel()
+                elif bid == "btn-load-result":
+                    p = self.query_one("#inp-load-result", Input).value.strip()
+                    if not p:
+                        self._show_error("Enter a result file path (.json, .npz, or .csv) first.")
+                        return
+                    self.last_result = load_result_file(p)
+                    self.last_wall_s = 0.0
+                    self._clear_error()
+                    self._refresh_telemetry_panel()
+                    self._refresh_plot_panel()
+                    self._log(f"[#34d399]Loaded result:[/] {p}")
+                elif bid == "cam-iso":
+                    self.cam_elev, self.cam_azim = 22.0, 35.0
+                    self._render_cluster_panel()
+                elif bid == "cam-top":
+                    self.cam_elev, self.cam_azim = 89.0, 0.0
+                    self._render_cluster_panel()
+                elif bid == "cam-side":
+                    self.cam_elev, self.cam_azim = 0.0, 0.0
+                    self._render_cluster_panel()
+                elif bid == "cam-rot":
+                    self.cam_azim = (self.cam_azim + 30.0) % 360.0
+                    self._render_cluster_panel()
+                elif bid == "cam-up":
+                    self.cam_elev = min(89.0, max(-89.0, self.cam_elev + 15.0))
+                    self._render_cluster_panel()
+                elif bid == "exp-py":
+                    self._export_script_to_disk()
+                elif bid in ("exp-json", "exp-csv", "exp-npz"):
+                    if self.last_result is None or isinstance(self.last_result, dict):
+                        self._show_error("Run a simulation first to export result files.")
+                        return
+                    self._sync_state_from_widgets()
+                    ext = bid.split("-")[1]
+                    out_p = Path(self.state.export_dir).expanduser() / f"result.{ext}"
+                    self.last_result.save(out_p)
+                    self._log(f"[#34d399]Saved result:[/] {out_p}")
+                elif bid == "exp-cluster-png":
+                    if self.cluster is None:
+                        self._show_error("Build a cluster first.")
+                        return
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "cluster_3d.png"
+                    rgb = render_cluster_rgb(
+                        self.cluster,
+                        width=640,
+                        height=480,
+                        elev_deg=self.cam_elev,
+                        azim_deg=self.cam_azim,
+                        show_emitter=self.show_emitter,
+                        show_bonds=self.show_bonds,
+                    )
+                    save_png(rgb, out_p)
+                    self._log(f"[#34d399]Saved 3D cluster PNG:[/] {out_p}")
+                elif bid == "exp-stereo-png":
+                    if self.last_stereo_rgb is None:
+                        self._show_error("Run a stereographic scan first to export stereo PNG.")
+                        return
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "stereographic.png"
+                    save_png(self.last_stereo_rgb, out_p)
+                    self._log(f"[#34d399]Saved stereographic PNG:[/] {out_p}")
+            except Exception as exc:
+                self._show_error(str(exc))
+
+else:
+
+    class KorringaTUIApp:  # type: ignore[no-redef]
+        """Placeholder raised when optional ``textual`` dependency is not installed."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise ImportError(_MISSING_TEXTUAL_MSG)
+
+
+def launch_tui(
+    *,
+    preset: Optional[str] = None,
+    structure_path: Optional[str | Path] = None,
+    export_dir: Optional[str | Path] = None,
+    initial_state: Optional[TUIState] = None,
+) -> int:
+    """Launch ``KorringaTUIApp`` or print an actionable install message if ``textual`` is absent."""
+    if not _TEXTUAL_AVAILABLE:
+        print(_MISSING_TEXTUAL_MSG, file=sys.stderr)
+        return 1
+
+    app = KorringaTUIApp(
+        initial_state=initial_state,
+        preset=preset,
+        structure_path=structure_path,
+        export_dir=export_dir,
+    )
+    app.run()
+    return 0
+
+
+__all__ = ["KorringaTUIApp", "launch_tui"]

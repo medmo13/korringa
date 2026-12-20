@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use korringa in scientific work, please cite it using the metadata below."
+title: "korringa: KKR Multiple-Scattering, Helmholtz-Reciprocity, and Damped-FMM Photoelectron Diffraction Engine"
+version: 0.4.0
+date-released: 2026-12-19
+license: MIT
+authors:
+  - family-names: Benaissa
+    given-names: Mohammed
+    affiliation: "Univ Rennes, CNRS, IPR (Institut de Physique de Rennes), UMR 6251, F-35000 Rennes, France"
+keywords:
+  - multiple scattering
+  - photoelectron diffraction
+  - x-ray photoelectron diffraction
+  - kkr
+  - fast multipole method
+  - helmholtz reciprocity

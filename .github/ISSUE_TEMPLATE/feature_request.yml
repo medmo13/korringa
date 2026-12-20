@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest a physical model, solver, propagator, or API improvement in korringa
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Motivation & Physics/API Use Case
+      description: What spectroscopy workflow, scattering regime, or numerical method would this enable?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Interface or Specification
+      description: Optional Python/C++ API sketch, equations, or reference baselines.
