@@ -1,0 +1,41 @@
+{
+  "bundle": "korringa_v050_final_grounded",
+  "timestamp_utc": "2026-12-21T23:05:22.458888+00:00",
+  "git_commit_baseline": "6d9599e",
+  "files": [
+    "experimental_grounded.json",
+    "experimental_grounded_4systems.png",
+    "feff_exafs_parity.json",
+    "feff_exafs_parity.png",
+    "fig_solver_scaling.png",
+    "interchange_heatmaps.png",
+    "interchange_heatmaps_vs_msspec.png",
+    "interchange_results.json",
+    "radial_dipole_cooper_zare_audit.png",
+    "scorecard.json",
+    "solver_scaling.csv",
+    "solver_scaling.json",
+    "suite_dashboard_part1.png",
+    "suite_dashboard_part2.png"
+  ],
+  "hardware": {
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "gpu": {
+      "name": "NVIDIA RTX A500 Laptop GPU",
+      "total_mb": 4096.0,
+      "used_mb": 1945.0
+    },
+    "cuda_available": true
+  },
+  "ht_batch": {
+    "n_jobs": 24,
+    "n_succeeded": 24,
+    "n_failed": 0,
+    "wall_ms": 258.18885301123373,
+    "jobs_per_sec": 92.95521367437101,
+    "device": "cuda",
+    "n_atoms": 40,
+    "l_max": 6,
+    "oom_count": 0
+  }
+}

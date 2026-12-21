@@ -1,0 +1,363 @@
+{
+  "timestamp_utc": "2026-12-21T22:56:19.774284+00:00",
+  "total_wall_s": 73.2,
+  "cases": {
+    "case01": {
+      "status": "ok",
+      "title": "Cu(111) 1s (3D fcc, oblique pol)",
+      "n_atoms": 40,
+      "metrics": {
+        "L1_edac_pol": {
+          "pendry_rp": 1.727397095353319e-11,
+          "pearson_r": 0.9999999999991646,
+          "rmse_chi": 2.60725409705948e-06
+        },
+        "L1_edac_az": {
+          "pendry_rp": 4.529134557088162e-12,
+          "pearson_r": 0.9999999999990067,
+          "rmse_chi": 1.6951725633056243e-06
+        },
+        "L1_edac_az_phi30": {
+          "pendry_rp": 5.0832432807886785e-12,
+          "pearson_r": 0.9999999999990068,
+          "rmse_chi": 1.695172563236254e-06
+        },
+        "L1_msspec_pol": {
+          "pendry_rp": 0.02203296366179535,
+          "pearson_r": 0.9960303630561522,
+          "rmse_chi": 0.15329790329046503
+        },
+        "L1_msspec_az": {
+          "pendry_rp": 0.073466695547037,
+          "pearson_r": 0.9904644048277889,
+          "rmse_chi": 0.13951455700394597
+        },
+        "L2_taris_vs_edac_pol": {
+          "pendry_rp": 0.05472816880335622,
+          "pearson_r": 0.9885242132501946,
+          "rmse_chi": 0.31502524718657887
+        },
+        "L2_taris_vs_msspec_pol": {
+          "pendry_rp": 0.5199797416303901,
+          "pearson_r": 0.9022209595035963,
+          "rmse_chi": 0.7152134438311619
+        },
+        "L2_taris_vs_edac_az": {
+          "pendry_rp": 0.23236957966164315,
+          "pearson_r": 0.9900454943661572,
+          "rmse_chi": 0.17829270450503323
+        },
+        "L2_taris_vs_msspec_az": {
+          "pendry_rp": 0.30686922600337696,
+          "pearson_r": 0.9236041647193068,
+          "rmse_chi": 0.47086942642786306
+        },
+        "Swap_feff_t_vs_taris_pol": {
+          "pendry_rp": 0.06599426693120336,
+          "pearson_r": 0.9963060948204208,
+          "rmse_chi": 0.1590298710280914
+        }
+      },
+      "error": null
+    },
+    "case02": {
+      "status": "ok",
+      "title": "Cu(001) 3p PhD (60-280 eV, grazing+unpol)",
+      "n_atoms": 18,
+      "metrics": {
+        "L1_edac_grazing": {
+          "pendry_rp": 4.874185146955568e-12,
+          "pearson_r": 0.9999999999990566,
+          "rmse_chi": 1.5233044553291876e-06
+        },
+        "L1_edac_unpol": {
+          "pendry_rp": 0.4130883681353938,
+          "pearson_r": 0.9679482387308493,
+          "rmse_chi": 0.3845941492364999
+        },
+        "L2_taris_vs_edac_grazing": {
+          "pendry_rp": 0.055678776418196,
+          "pearson_r": 0.9852181380200368,
+          "rmse_chi": 0.1855024083754248
+        },
+        "L2_taris_vs_edac_unpol": {
+          "pendry_rp": 0.5400841207670737,
+          "pearson_r": 0.9608382129704328,
+          "rmse_chi": 0.3611789921176364
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.14842850554626752,
+          "pearson_r": 0.986039496176787,
+          "rmse_chi": 0.42705567608955447
+        },
+        "Swap_edac_R_vs_taris": {
+          "pendry_rp": 0.6473767645338455,
+          "pearson_r": 0.7086519373427743,
+          "rmse_chi": 0.5718733427770433
+        }
+      },
+      "error": null
+    },
+    "case03": {
+      "status": "ok",
+      "title": "W(110) 4f (60 eV, bcc heavy, CDAD)",
+      "n_atoms": 26,
+      "metrics": {
+        "L1_edac_lcp": {
+          "pendry_rp": 1.0159818912094652e-12,
+          "pearson_r": 0.9999999999989341,
+          "rmse_chi": 3.624227604256881e-07
+        },
+        "L1_edac_lcp_direct": {
+          "pendry_rp": 1.0159818912094652e-12,
+          "pearson_r": 0.9999999999989341,
+          "rmse_chi": 3.624227604256881e-07
+        },
+        "L1_edac_lcp_swapped": {
+          "pendry_rp": 1.1422187829111903,
+          "pearson_r": 0.12269819785372739,
+          "rmse_chi": 0.3659313876725578
+        },
+        "L1_edac_rcp": {
+          "pendry_rp": 8.359486051233034e-13,
+          "pearson_r": 0.9999999999977507,
+          "rmse_chi": 6.586378948989897e-07
+        },
+        "L1_cdad_max_abs_err": 6.24682587380132e-07,
+        "L2_taris_vs_edac_lcp": {
+          "pendry_rp": 0.3848836193410607,
+          "pearson_r": 0.8056067052590763,
+          "rmse_chi": 0.15104369428559575
+        },
+        "L2_cdad_pearson_r": 0.8941577690588046,
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.4340476078512179,
+          "pearson_r": 0.5319477262076607,
+          "rmse_chi": 0.24670663237278184
+        }
+      },
+      "error": null
+    },
+    "case04": {
+      "status": "ok",
+      "title": "MgO(001) O 1s (3D ionic oxide)",
+      "n_atoms": 32,
+      "metrics": {
+        "L1_edac_pol": {
+          "pendry_rp": 2.2346190211026657e-12,
+          "pearson_r": 0.9999999999995484,
+          "rmse_chi": 1.4608012625383697e-06
+        },
+        "L1_msspec_pol": {
+          "pendry_rp": 0.106691988369949,
+          "pearson_r": 0.9981885307707228,
+          "rmse_chi": 0.08178871545560155
+        },
+        "L2_taris_vs_edac": {
+          "pendry_rp": 0.14428442779490383,
+          "pearson_r": 0.9939144249641547,
+          "rmse_chi": 0.13495302532586204
+        },
+        "L2_taris_vs_msspec": {
+          "pendry_rp": 0.30390067812965255,
+          "pearson_r": 0.991724587991978,
+          "rmse_chi": 0.20153580683634803
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.0026937980259213144,
+          "pearson_r": 0.9994004437587765,
+          "rmse_chi": 0.043578958849898916
+        }
+      },
+      "error": null
+    },
+    "case05": {
+      "status": "ok",
+      "title": "2D h-BN N 1s (monolayer, in/out-of-plane)",
+      "n_atoms": 37,
+      "metrics": {
+        "L1_edac_inplane": {
+          "pendry_rp": 3.746805659419152e-10,
+          "pearson_r": 0.999999999999445,
+          "rmse_chi": 1.0834857814775013e-06
+        },
+        "L1_edac_outofplane": {
+          "pendry_rp": 6.077242366859178e-11,
+          "pearson_r": 0.9999999999286295,
+          "rmse_chi": 1.2162348973995568e-06
+        },
+        "L1_msspec_inplane": {
+          "pendry_rp": 0.16029057030443902,
+          "pearson_r": 0.924480303452936,
+          "rmse_chi": 0.3569970980959034
+        },
+        "L2_taris_vs_edac": {
+          "pendry_rp": 0.03950657336202612,
+          "pearson_r": 0.9783950341118312,
+          "rmse_chi": 0.19272015048801305
+        },
+        "L2_taris_vs_msspec": {
+          "pendry_rp": 0.28303139169447583,
+          "pearson_r": 0.75660236178546,
+          "rmse_chi": 0.6491798104180476
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.036186006103944304,
+          "pearson_r": 0.9930586978242544,
+          "rmse_chi": 0.10965276917983376
+        }
+      },
+      "error": null
+    },
+    "case06": {
+      "status": "ok",
+      "title": "2D MoS\u2082 Mo 3d (TMD, unpolarized)",
+      "n_atoms": 31,
+      "metrics": {
+        "L1_edac_pol": {
+          "pendry_rp": 4.458820027736315e-12,
+          "pearson_r": 0.9999999999981041,
+          "rmse_chi": 6.004955822627622e-07
+        },
+        "L1_msspec_pol": {
+          "pendry_rp": 0.11244194568302401,
+          "pearson_r": 0.9002570223591797,
+          "rmse_chi": 0.1540332669182157
+        },
+        "L2_taris_vs_edac": {
+          "pendry_rp": 0.008715958454524142,
+          "pearson_r": 0.9956033824053474,
+          "rmse_chi": 0.03862731940780192
+        },
+        "L2_taris_vs_msspec": {
+          "pendry_rp": 0.09798202168179208,
+          "pearson_r": 0.957846323094682,
+          "rmse_chi": 0.09068700989310258
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.006215627108071722,
+          "pearson_r": 0.9963168027534159,
+          "rmse_chi": 0.03277867718625899
+        }
+      },
+      "error": null
+    },
+    "case07": {
+      "status": "ok",
+      "title": "CO/Ni(100) C 1s PhD (T=0 & 300 K DW)",
+      "n_atoms": 23,
+      "metrics": {
+        "L1_edac_0K": {
+          "pendry_rp": 4.434132013416007e-11,
+          "pearson_r": 0.999999999988702,
+          "rmse_chi": 2.378008324376385e-06
+        },
+        "L1_edac_300K_dw": {
+          "pendry_rp": 0.007442195836283609,
+          "pearson_r": 0.9958891708007499,
+          "rmse_chi": 0.053096828729311166
+        },
+        "L2_taris_vs_edac_0K": {
+          "pendry_rp": 0.2775787913840649,
+          "pearson_r": 0.8625852582330649,
+          "rmse_chi": 0.2538427838044765
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.06260838210737135,
+          "pearson_r": 0.9822130473999465,
+          "rmse_chi": 0.07954611061645982
+        }
+      },
+      "error": null
+    },
+    "case08": {
+      "status": "ok",
+      "title": "h-BN/Ni(111) N 1s (2D/3D interface)",
+      "n_atoms": 50,
+      "metrics": {
+        "L1_edac_pol": {
+          "pendry_rp": 6.393820159662103e-12,
+          "pearson_r": 0.9999999999970364,
+          "rmse_chi": 2.7034870892383857e-06
+        },
+        "L1_msspec_pol": {
+          "pendry_rp": 0.12148163872601256,
+          "pearson_r": 0.9764020281045456,
+          "rmse_chi": 0.32276420132834144
+        },
+        "L2_taris_vs_edac": {
+          "pendry_rp": 0.10792335618500044,
+          "pearson_r": 0.9679052564019726,
+          "rmse_chi": 0.3119139355991229
+        },
+        "L2_taris_vs_msspec": {
+          "pendry_rp": 0.031074765878632452,
+          "pearson_r": 0.9863398904024837,
+          "rmse_chi": 0.24002841711116493
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.000770184141588424,
+          "pearson_r": 0.9994502709441603,
+          "rmse_chi": 0.05332801877058379
+        }
+      },
+      "error": null
+    },
+    "case09": {
+      "status": "ok",
+      "title": "Sb/Ag(111) Sb 3d (heavy alloy, T=0 & 300 K)",
+      "n_atoms": 19,
+      "metrics": {
+        "L1_edac_0K": {
+          "pendry_rp": 4.824719607782597e-12,
+          "pearson_r": 0.9999999999979858,
+          "rmse_chi": 9.411833593478022e-07
+        },
+        "L1_edac_300K_dw": {
+          "pendry_rp": 2.3683617412035994e-05,
+          "pearson_r": 0.9999797893128659,
+          "rmse_chi": 0.002249281254212734
+        },
+        "L2_taris_vs_edac_0K": {
+          "pendry_rp": 0.021222916854580463,
+          "pearson_r": 0.9874047400201396,
+          "rmse_chi": 0.08009629312516908
+        },
+        "Swap_feff_t_vs_taris": {
+          "pendry_rp": 0.0019329390067551332,
+          "pearson_r": 0.9990422722447689,
+          "rmse_chi": 0.014574511026264274
+        }
+      },
+      "error": null
+    },
+    "case10": {
+      "status": "ok",
+      "title": "Cu(001) 2p High-KE (500 eV) & Scaling",
+      "n_atoms": 18,
+      "metrics": {
+        "L1_edac_500eV": {
+          "pendry_rp": 5.869775812888284e-12,
+          "pearson_r": 0.9999999999982855,
+          "rmse_chi": 1.3773077718460718e-06
+        },
+        "L1_msspec_500eV": {
+          "pendry_rp": 0.058570826053518876,
+          "pearson_r": 0.8793770948674563,
+          "rmse_chi": 0.1886906983912949
+        },
+        "L2_taris_vs_edac": {
+          "pendry_rp": 0.012036023311753631,
+          "pearson_r": 0.9973027757589724,
+          "rmse_chi": 0.05733201949040522
+        },
+        "L2_taris_vs_msspec": {
+          "pendry_rp": 0.1449760066582397,
+          "pearson_r": 0.4837276294247289,
+          "rmse_chi": 0.4624435916513021
+        }
+      },
+      "error": null
+    }
+  }
+}
