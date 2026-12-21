@@ -49,15 +49,23 @@ CLUSTER_SHAPES: tuple[str, ...] = (
 SOLVER_METHODS: tuple[str, ...] = (
     "auto",
     "single_scattering",
-    "fgmres_p3_ord2",
-    "fgmres_p2_core",
     "dense_lu",
     "dense_lu_fp16",
+    "fgmres_p3_ord2",
+    "fgmres_p2_core",
     "cbs",
     "edgedp",
     "sym_ldl",
     "cocg",
+    "bicgstab_tree",
+    "fgmres_tree",
+    "fgmres_pmultigrid",
     "outward_sweep",
+    "fgmres_sweep",
+    "renorm_series_omega",
+    "edgedp_dag",
+    "block_pcocr",
+    "block_pcocr_startree",
 )
 
 DEVICES: tuple[str, ...] = ("auto", "cpu", "cuda")

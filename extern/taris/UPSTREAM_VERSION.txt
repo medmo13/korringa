@@ -1,0 +1,5 @@
+upstream: taris
+version: 0.2.0
+source: /home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris
+license: GPL-3.0-or-later
+bundled_into: korringa v0.5.0

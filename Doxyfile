@@ -1,0 +1,17 @@
+# Doxyfile for korringa v0.5.0 (auto-extracts C++20/CUDA/C ABI physics & API docs)
+PROJECT_NAME           = "korringa"
+PROJECT_NUMBER         = "0.5.0"
+PROJECT_BRIEF          = "Symmetry-native C++20/CUDA multiple-scattering spectroscopy platform (bundled Taris v0.2.0)"
+OUTPUT_DIRECTORY       = docs/doxygen
+INPUT                  = include src/core src/cuda extern/taris/include
+FILE_PATTERNS          = *.h *.hpp *.cpp *.cu
+RECURSIVE              = YES
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+GENERATE_HTML          = YES
+GENERATE_XML           = YES
+GENERATE_LATEX         = NO
+USE_MATHJAX            = YES
+MARKDOWN_SUPPORT       = YES
+JAVADOC_AUTOBRIEF      = YES
+QUIET                  = YES

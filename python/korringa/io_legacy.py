@@ -1591,9 +1591,18 @@ def to_korringa_phase_table(
     else:
         imfp_arr = np.broadcast_to(np.asarray(imfp_A, dtype=np.float64), (n_e,)).copy()
 
-    if "k_tilde" in parsed and (target_energies_ext_eV is None or exact_slice_idx is not None) and imfp_A is None:
+    if "k_tilde" in parsed and (target_energies_ext_eV is None or exact_slice_idx is not None) and imfp_A is None and v0_eV is None:
         kt_src = np.asarray(parsed["k_tilde"], dtype=np.complex128).ravel()
         k_tilde = kt_src[exact_slice_idx] if exact_slice_idx is not None else kt_src
+    elif v0_eV is not None:
+        # Caller explicitly overrode v0_eV: keep Re(k_tilde) locked to E_ext + v0_eV.
+        k_re_eff = np.sqrt(np.maximum(e_ext + v0, 1e-4) / HBAR2_2ME)
+        if "k_tilde" in parsed and (target_energies_ext_eV is None or exact_slice_idx is not None) and imfp_A is None:
+            kt_src = np.asarray(parsed["k_tilde"], dtype=np.complex128).ravel()
+            kt_sel = kt_src[exact_slice_idx] if exact_slice_idx is not None else kt_src
+            k_tilde = k_re_eff + 1.0j * np.imag(kt_sel)
+        else:
+            k_tilde = k_re_eff + 1.0j / (2.0 * np.maximum(imfp_arr, 1e-6))
     else:
         k_tilde = k_dst + 1.0j / (2.0 * np.maximum(imfp_arr, 1e-6))
 
@@ -3027,6 +3036,296 @@ def load_taris_scattering_inputs(
     return pt
 
 
+def parse_feff_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
+    """Parse a FEFF6L / FEFF8 / FEFF10 ``phaseXX.dat`` file into complex phase shifts.
+
+    Returns a dictionary containing:
+      - ``ipot`` (int): unique potential index (0 = absorber, >=1 = scatterer).
+      - ``l_max_file`` (int): maximum angular momentum in the file.
+      - ``ne`` (int): number of energy points.
+      - ``vint_eV`` (float | None): interstitial potential in eV (if present in header).
+      - ``mu_eV`` (float | None): Fermi level Mu in eV (if present in header).
+      - ``energies_eV`` (ndarray, shape (ne,)): energy relative to Mu (converted from Rydberg).
+      - ``e_above_vint_eV`` (ndarray, shape (ne,)): energy above Vint = E + (Mu - Vint).
+      - ``k_re_A_inv`` (ndarray, shape (ne,)): Re(p) converted from Bohr^-1 to A^-1.
+      - ``k_im_A_inv`` (ndarray, shape (ne,)): Im(p) converted from Bohr^-1 to A^-1.
+      - ``delta_l`` (ndarray, shape (ne, l_max_file + 1), complex128): complex phase shifts [rad].
+    """
+    _RYDBERG_EV = 13.605693122994
+    _BOHR_A = 0.529177210903
+
+    p = Path(path_or_str) if not isinstance(path_or_str, Path) else path_or_str
+    text = p.read_text(encoding="utf-8", errors="replace") if (isinstance(path_or_str, Path) or "\n" not in str(path_or_str)) else str(path_or_str)
+    lines = text.splitlines()
+
+    vint_ev: Optional[float] = None
+    mu_ev: Optional[float] = None
+    for ln in lines[:12]:
+        if "Vint=" in ln or "Mu=" in ln:
+            toks = ln.replace("=", " ").split()
+            for j, tk in enumerate(toks[:-1]):
+                if tk == "Vint":
+                    try:
+                        vint_ev = float(toks[j + 1])
+                    except ValueError:
+                        pass
+                elif tk == "Mu":
+                    try:
+                        mu_ev = float(toks[j + 1])
+                    except ValueError:
+                        pass
+
+    hdr_idx: Optional[int] = None
+    for idx, ln in enumerate(lines):
+        if "unique pot" in ln:
+            hdr_idx = idx
+            break
+    if hdr_idx is None:
+        raise ValueError("Invalid FEFF phase file: missing 'unique pot, lmax, ne' header.")
+
+    hdr_toks = lines[hdr_idx].split()
+    ipot = int(hdr_toks[0])
+    l_max_file = int(hdr_toks[1])
+    ne = int(hdr_toks[2])
+
+    energies_ev: List[float] = []
+    re_p: List[float] = []
+    im_p: List[float] = []
+    deltas_all: List[List[complex]] = []
+
+    cur = hdr_idx + 1
+    while cur < len(lines) and len(energies_ev) < ne:
+        if "energy" in lines[cur] and "eref" in lines[cur]:
+            cur += 1
+            if cur >= len(lines):
+                break
+            vals = lines[cur].split()
+            energies_ev.append(float(vals[1]) * _RYDBERG_EV)
+            re_p.append(float(vals[4]) / _BOHR_A)
+            im_p.append(float(vals[5]) / _BOHR_A)
+            cur += 1
+            ph_floats: List[float] = []
+            while cur < len(lines) and "energy" not in lines[cur]:
+                s = lines[cur].strip()
+                if s:
+                    ph_floats.extend(float(x) for x in s.split())
+                cur += 1
+            n_l_row = len(ph_floats) // 2
+            ph_c = [complex(ph_floats[2 * ell], ph_floats[2 * ell + 1]) for ell in range(n_l_row)]
+            deltas_all.append(ph_c)
+        else:
+            cur += 1
+
+    if not deltas_all:
+        raise ValueError("Invalid FEFF phase file: no energy blocks parsed.")
+
+    n_l_max = max(len(row) for row in deltas_all)
+    delta_arr = np.zeros((len(deltas_all), n_l_max), dtype=np.complex128)
+    for ie, row in enumerate(deltas_all):
+        delta_arr[ie, : len(row)] = row
+
+    e_arr = np.asarray(energies_ev, dtype=np.float64)
+    offset_ev = float(mu_ev or 0.0) - float(vint_ev or 0.0)
+    return {
+        "ipot": ipot,
+        "l_max_file": int(n_l_max - 1),
+        "ne": len(deltas_all),
+        "vint_eV": vint_ev,
+        "mu_eV": mu_ev,
+        "energies_eV": e_arr,
+        "e_above_vint_eV": e_arr + offset_ev,
+        "k_re_A_inv": np.asarray(re_p, dtype=np.float64),
+        "k_im_A_inv": np.asarray(im_p, dtype=np.float64),
+        "delta_l": delta_arr,
+    }
+
+
+def load_feff_scattering_inputs(
+    phase_files: Union[Sequence[Union[str, Path]], Dict[Union[int, str], Union[str, Path]]],
+    *,
+    energies_ext_eV: Sequence[float],
+    cluster: Cluster,
+    v0_eV: Optional[float] = None,
+    imfp_A: Optional[Union[float, Sequence[float]]] = None,
+    l_max: Optional[int] = None,
+    interp_mode: str = "k_re",
+    atom_to_type: Optional[Sequence[int]] = None,
+    radial_source: Optional[Dict[str, Any]] = None,
+    tmatrix_symmetry: Optional[Union[int, str]] = None,
+) -> Dict[str, Any]:
+    """Load FEFF ``phaseXX.dat`` files into a ``korringa`` PhaseShiftTable.
+
+    Parameters
+    ----------
+    phase_files : sequence or dict
+        Either ``[emitter_phase_path, scatterer_phase_path]`` (e.g.
+        ``["phase00.dat", "phase01.dat"]``) or a dict mapping species symbol
+        or integer ``ipot`` to file path.
+    interp_mode : {"k_re", "e_above_vint"}
+        ``"k_re"`` (default) interpolates by matching real wavevector ``k_Re``
+        computed from ``E_int = E_k + V0`` (unit-independent). ``"e_above_vint"``
+        interpolates against ``E + (Mu - Vint)``.
+    radial_source : dict, optional
+        Another ``PhaseShiftTable`` (e.g. from Taris, EDAC, or Phagen) whose
+        ``radial_dipole_minus`` / ``radial_dipole_plus`` are attached to the
+        returned table. When omitted, unit radial matrix elements are used
+        (``has_radial=False``; exact for normalized ``1s`` scans).
+    """
+    _HARTREE_EV = 27.211386245988
+    _BOHR_A = 0.529177210903
+
+    e_ext = np.asarray(energies_ext_eV, dtype=np.float64).ravel()
+    if e_ext.size == 0:
+        raise ValueError("energies_ext_eV must be non-empty.")
+    v0 = float(cluster.V0_eV if v0_eV is None else v0_eV)
+    lm = int(cluster.l_max if l_max is None else l_max)
+    n_e = e_ext.size
+    n_atoms = int(cluster.n_atoms)
+    em_idx = int(cluster.emitter_index)
+
+    if imfp_A is None:
+        from korringa.slab import tpp2m_imfp_A
+        imfp_arr = np.asarray([float(tpp2m_imfp_A(float(e), material=cluster.symbols[em_idx])) for e in e_ext], dtype=np.float64)
+    elif np.ndim(imfp_A) == 0:
+        imfp_arr = np.full(n_e, float(imfp_A), dtype=np.float64)
+    else:
+        imfp_arr = np.asarray(imfp_A, dtype=np.float64).ravel()
+        if imfp_arr.size != n_e:
+            raise ValueError(f"imfp_A length {imfp_arr.size} != energies_ext_eV length {n_e}")
+
+    k_re_arr = np.sqrt(np.maximum(e_ext + v0, 1e-6) / (_HARTREE_EV * 0.5)) / _BOHR_A
+    k_im_arr = 1.0 / (2.0 * np.maximum(imfp_arr, 1e-9))
+    k_tilde = k_re_arr + 1j * k_im_arr
+
+    parsed_list: List[Dict[str, Any]] = []
+    if isinstance(phase_files, dict):
+        key_to_type: Dict[Any, int] = {}
+        for k, path in phase_files.items():
+            key_to_type[k] = len(parsed_list)
+            parsed_list.append(parse_feff_phase_file(path))
+        if atom_to_type is not None:
+            a2t = np.asarray(atom_to_type, dtype=np.int32).ravel()
+        else:
+            a2t = np.zeros(n_atoms, dtype=np.int32)
+            for i in range(n_atoms):
+                if i == em_idx and 0 in key_to_type:
+                    a2t[i] = key_to_type[0]
+                elif cluster.symbols[i] in key_to_type:
+                    a2t[i] = key_to_type[cluster.symbols[i]]
+                elif 1 in key_to_type:
+                    a2t[i] = key_to_type[1]
+                else:
+                    a2t[i] = 0
+    else:
+        seq = list(phase_files)
+        if not seq:
+            raise ValueError("phase_files must be non-empty.")
+        parsed_list = [parse_feff_phase_file(path) for path in seq]
+        if atom_to_type is not None:
+            a2t = np.asarray(atom_to_type, dtype=np.int32).ravel()
+        elif len(parsed_list) >= 2:
+            a2t = np.ones(n_atoms, dtype=np.int32)
+            a2t[em_idx] = 0
+        else:
+            a2t = np.zeros(n_atoms, dtype=np.int32)
+
+    if a2t.size != n_atoms:
+        raise ValueError(f"atom_to_type length {a2t.size} != cluster.n_atoms {n_atoms}")
+
+    n_types = len(parsed_list)
+    delta_out = np.zeros((n_e, n_types, lm + 1), dtype=np.complex128)
+    for tid, pd in enumerate(parsed_list):
+        if interp_mode == "k_re":
+            x_grid = pd["k_re_A_inv"]
+            x_q = k_re_arr
+        elif interp_mode == "e_above_vint":
+            x_grid = pd["e_above_vint_eV"]
+            x_q = e_ext + v0
+        else:
+            raise ValueError(f"Unknown interp_mode={interp_mode!r}; expected 'k_re' or 'e_above_vint'")
+        order = np.argsort(x_grid)
+        xg = x_grid[order]
+        dg = pd["delta_l"][order]
+        n_copy = min(lm + 1, dg.shape[1])
+        for ell in range(n_copy):
+            # FEFF wraps Re(delta_l) modulo pi (atan branch cut): unwrap with period=pi before interpolating.
+            re_unwrapped = np.unwrap(dg[:, ell].real, period=np.pi)
+            delta_out[:, tid, ell] = np.interp(x_q, xg, re_unwrapped) + 1j * np.interp(x_q, xg, dg[:, ell].imag)
+
+    rad_minus = np.ones(n_e, dtype=np.complex128)
+    rad_plus = np.ones(n_e, dtype=np.complex128)
+    has_radial = False
+    if radial_source is not None:
+        rad_minus = np.asarray(radial_source["radial_dipole_minus"], dtype=np.complex128).copy()
+        rad_plus = np.asarray(radial_source["radial_dipole_plus"], dtype=np.complex128).copy()
+        has_radial = bool(radial_source.get("has_radial", True))
+
+    out: Dict[str, Any] = {
+        "energies_ext_eV": np.ascontiguousarray(e_ext, dtype=np.float64),
+        "v0_per_energy_eV": np.full(n_e, v0, dtype=np.float64),
+        "k_tilde": np.ascontiguousarray(k_tilde, dtype=np.complex128),
+        "imfp_A": np.ascontiguousarray(imfp_arr, dtype=np.float64),
+        "delta_l": np.ascontiguousarray(delta_out, dtype=np.complex128),
+        "radial_dipole_minus": np.ascontiguousarray(rad_minus, dtype=np.complex128),
+        "radial_dipole_plus": np.ascontiguousarray(rad_plus, dtype=np.complex128),
+        "v_mt0_eV": 0.0,
+        "v0_eV": v0,
+        "atom_to_type": np.ascontiguousarray(a2t, dtype=np.int32),
+        "l_max": lm,
+        "has_radial": has_radial,
+    }
+    if tmatrix_symmetry is not None:
+        out["tmatrix_symmetry"] = tmatrix_symmetry
+    return out
+
+
+def mix_scattering_inputs(
+    base_pt: Dict[str, Any],
+    *,
+    tmatrix_from: Optional[Dict[str, Any]] = None,
+    radial_from: Optional[Dict[str, Any]] = None,
+    k_from: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Return a copy of ``base_pt`` with selected components swapped from other PhaseShiftTables.
+
+    Allows exact component-by-component ablation inside ``korringa``:
+      - ``tmatrix_from``: replaces ``delta_l``, ``atom_to_type``, and ``l_max``.
+      - ``radial_from``: replaces ``radial_dipole_minus``, ``radial_dipole_plus``, and ``has_radial``.
+      - ``k_from``: replaces ``k_tilde``, ``v0_per_energy_eV``, ``v0_eV``, and ``imfp_A``.
+    """
+    out: Dict[str, Any] = {}
+    for k, v in base_pt.items():
+        if isinstance(v, np.ndarray):
+            out[k] = v.copy()
+        else:
+            out[k] = v
+
+    if tmatrix_from is not None:
+        out["delta_l"] = np.asarray(tmatrix_from["delta_l"], dtype=np.complex128).copy()
+        if "atom_to_type" in tmatrix_from:
+            out["atom_to_type"] = np.asarray(tmatrix_from["atom_to_type"], dtype=np.int32).copy()
+        if "l_max" in tmatrix_from:
+            out["l_max"] = int(tmatrix_from["l_max"])
+        if "tmatrix_symmetry" in tmatrix_from:
+            out["tmatrix_symmetry"] = tmatrix_from["tmatrix_symmetry"]
+
+    if radial_from is not None:
+        out["radial_dipole_minus"] = np.asarray(radial_from["radial_dipole_minus"], dtype=np.complex128).copy()
+        out["radial_dipole_plus"] = np.asarray(radial_from["radial_dipole_plus"], dtype=np.complex128).copy()
+        out["has_radial"] = bool(radial_from.get("has_radial", True))
+
+    if k_from is not None:
+        out["k_tilde"] = np.asarray(k_from["k_tilde"], dtype=np.complex128).copy()
+        if "v0_per_energy_eV" in k_from:
+            out["v0_per_energy_eV"] = np.asarray(k_from["v0_per_energy_eV"], dtype=np.float64).copy()
+        if "v0_eV" in k_from:
+            out["v0_eV"] = float(k_from["v0_eV"])
+        if "imfp_A" in k_from:
+            out["imfp_A"] = np.asarray(k_from["imfp_A"], dtype=np.float64).copy()
+
+    return out
+
+
 def normalize_external_phases(
     external_phases: Any,
     cluster: Optional[Cluster] = None,
@@ -3078,6 +3377,9 @@ __all__ = [
     "load_mscd_scattering_inputs",
     "load_edac_scattering_inputs",
     "load_phagen_scattering_inputs",
+    "parse_feff_phase_file",
+    "load_feff_scattering_inputs",
+    "mix_scattering_inputs",
     "is_taris_result",
     "taris_cluster_to_korringa",
     "korringa_cluster_to_taris",

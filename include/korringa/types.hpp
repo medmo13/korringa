@@ -50,7 +50,7 @@ namespace korringa {
 #ifdef KORRINGA_VERSION_STRING
 #define KORRINGA_VERSION KORRINGA_VERSION_STRING
 #else
-#define KORRINGA_VERSION "0.4.0"
+#define KORRINGA_VERSION "0.5.0"
 #endif
 #endif
 
@@ -187,7 +187,9 @@ enum class SolverMethod : int {
     OutwardSweep       = 13, // Outward geometry-grouped domain-block GS/SSOR sweep
     FGMRES_Sweep       = 14, // Outward domain-sweep preconditioned FGMRES
     RenormSeries_Omega = 15, // Arnoldi Ritz-hull omega_opt renormalized series
-    EdgeDP_DAG         = 16  // 3D DAG nilpotent Edge-DP splitting
+    EdgeDP_DAG         = 16, // 3D DAG nilpotent Edge-DP splitting
+    Block_PCOCR        = 17, // P_tilde-native complex-symmetric Block PCOCR (pair2/pair4, O(1) mem)
+    Block_PCOCR_StarTree = 18 // StarRoot(Shell-1) symmetric LDL^T + Block PCOCR (RTR & FMM)
 };
 
 enum class DeviceMode : int {

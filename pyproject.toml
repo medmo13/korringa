@@ -4,8 +4,8 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "korringa"
-version = "0.4.0"
-description = "Cross-platform C++20/SIMD/CUDA Forward, Helmholtz-Reciprocity, and Damped-FMM Photoelectron Diffraction Engine"
+version = "0.5.0"
+description = "Unified symmetry-native C++20/CUDA multiple-scattering spectroscopy platform (bundled Taris v0.2.0 + Korringa propagator, Lean 4 verified, ASE/TUI/HDF5/NOMAD/HPC/ML)"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0"]
@@ -13,13 +13,15 @@ dependencies = ["numpy>=2.0"]
 [project.optional-dependencies]
 ase = ["ase>=3.22"]
 hdf5 = ["h5py>=3.10"]
-tui = ["textual>=0.70"]
+tui = ["textual>=0.85"]
 ml = ["torch>=2.1"]
 plot = ["matplotlib>=3.8"]
+docs = ["mkdocs>=1.6", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.26"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 all = [
     "ase>=3.22",
     "h5py>=3.10",
-    "textual>=0.70",
+    "textual>=0.85",
     "torch>=2.1",
     "matplotlib>=3.8",
 ]
@@ -28,5 +30,14 @@ all = [
 korringa = "korringa.cli:main"
 
 [tool.scikit-build]
-wheel.packages = ["python/korringa"]
-cmake.args = ["-DCMAKE_BUILD_TYPE=Release", "-DENABLE_CUDA=AUTO"]
+wheel.packages = ["python/korringa", "extern/taris/python/taris"]
+cmake.args = ["-DCMAKE_BUILD_TYPE=Release", "-DENABLE_CUDA=AUTO", "-DKORRINGA_BUNDLE_TARIS=ON"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+exclude = ["paper", "build", "extern/taris"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

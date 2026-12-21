@@ -277,6 +277,8 @@ std::string method_to_string(SolverMethod m) {
         case SolverMethod::FGMRES_Sweep: return "FGMRES_Sweep";
         case SolverMethod::RenormSeries_Omega: return "RenormSeries_Omega";
         case SolverMethod::EdgeDP_DAG: return "EdgeDP_DAG";
+        case SolverMethod::Block_PCOCR: return "Block_PCOCR";
+        case SolverMethod::Block_PCOCR_StarTree: return "Block_PCOCR_StarTree";
         default: return "Unknown";
     }
 }
@@ -3240,6 +3242,14 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
         case SolverMethod::RenormSeries_Omega:
             out = solve_renorm_omega_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
                                          is_reciprocity, x_init);
+            break;
+        case SolverMethod::Block_PCOCR:
+            out = solve_block_pcocr_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
+                                        is_reciprocity, false, x_init);
+            break;
+        case SolverMethod::Block_PCOCR_StarTree:
+            out = solve_block_pcocr_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
+                                        is_reciprocity, true, x_init);
             break;
         default:
             throw std::invalid_argument("solve_ms: unsupported SolverMethod");

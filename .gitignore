@@ -26,6 +26,8 @@ dist/
 .ruff_cache/
 
 # Local output / scratch
+.cache/
+proofs/.lake/
 korringa_tui_out/
 site/
 *.h5.tmp

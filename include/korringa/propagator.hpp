@@ -85,6 +85,7 @@ struct PropagatorConfig {
     double shell_gemm_tol_A      = 1e-5; // Displacement vector quantization tolerance (A)
     int shell_min_batch          = 4;    // Min edges sharing displacement to trigger BLAS3 GEMM
     double lattice_spacing_A     = 0.0;  // > 0 activates integer-lattice offset deduplication (A)
+    double shell_gemm_max_mb     = 256.0; // B_vram/RAM cap (MB) for G_bare(+-R); excess auto-routes to L2 RTR
 
     // Rehr-Albers Directed Edge-State DP parameters
     int ra_nu                    = 3;    // Truncation order nu in [0..6], N_lambda <= 28
@@ -121,9 +122,13 @@ struct BondShell {
     std::vector<int> target_atoms; // [M_s] receiving atom a
     std::vector<int> source_atoms; // [M_s] emitting atom b
 
-    // Cached dense G0(dx, dy, dz) block [n_ch(max_la) x n_ch(max_lb)] row-major
+    // Cached dense G0(dx, dy, dz) block [n_ch(max_la) x n_ch(max_lb)] row-major.
+    // Empty when is_neg_partner == true (shares G_block of antipodal pair_shell_idx
+    // via exact Theorem 11 reciprocity G(-R) = P_tilde * G(+R)^T * P_tilde).
     std::vector<c64> G_block_f64;
     std::vector<c32> G_block_f32;
+    int pair_shell_idx = -1;
+    bool is_neg_partner = false;
 };
 
 struct RTRPlan {
@@ -175,6 +180,11 @@ struct RTRPlan {
     // Crystal Bond-Shell groups (populated when ShellGEMM or Auto selects shells)
     std::vector<BondShell> bond_shells;
     std::vector<int> leftover_edges;  // Edges below shell_min_batch evaluated via RTR
+
+    // v0.5.0 telemetry: undirected {+-R} pair compression & |cos(theta)| Wigner-d dedup
+    int n_undirected_shells = 0;      // Unique {+-R} pairs owning G_block storage (~50% reduction)
+    int n_unique_abs_theta = 0;       // Unique |cos(theta)| values computed via Wigner-d parity
+    size_t shell_gblock_bytes = 0;    // Total allocated G_block bytes (after +-R half-storage)
 
     // Integer-lattice quantization coordinates [3 * n_atoms] when lattice_spacing_A > 0
     double lattice_spacing_A = 0.0;

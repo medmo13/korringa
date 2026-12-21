@@ -38,20 +38,20 @@ def _check_licenses(repo_root: Path) -> dict[str, Any]:
     errors: list[str] = []
 
     license_path = repo_root / "LICENSE"
-    license_is_mit = False
+    license_is_gpl3 = False
     if not license_path.is_file():
         errors.append("Missing LICENSE file")
     else:
         lic_text = license_path.read_text(encoding="utf-8", errors="replace")
-        license_is_mit = (
-            "MIT License" in lic_text
-            and "Permission is hereby granted, free of charge" in lic_text
+        license_is_gpl3 = (
+            "GNU GENERAL PUBLIC LICENSE" in lic_text
+            and "Version 3" in lic_text
         )
-        if not license_is_mit:
-            errors.append("LICENSE does not match MIT License text")
+        if not license_is_gpl3:
+            errors.append("LICENSE does not match GNU GPL v3 text")
 
     pyproject_path = repo_root / "pyproject.toml"
-    pyproject_mit = False
+    pyproject_gpl3 = False
     if not pyproject_path.is_file():
         errors.append("Missing pyproject.toml")
     else:
@@ -59,34 +59,34 @@ def _check_licenses(repo_root: Path) -> dict[str, Any]:
             pdata = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
             lic_field = pdata.get("project", {}).get("license")
             if isinstance(lic_field, str):
-                pyproject_mit = "MIT" in lic_field.upper()
+                pyproject_gpl3 = "GPL-3" in lic_field.upper()
             elif isinstance(lic_field, dict):
                 if "text" in lic_field:
-                    pyproject_mit = "MIT" in str(lic_field["text"]).upper()
+                    pyproject_gpl3 = "GPL-3" in str(lic_field["text"]).upper()
                 elif lic_field.get("file") == "LICENSE":
-                    pyproject_mit = license_is_mit
-            if not pyproject_mit:
-                errors.append("pyproject.toml does not specify MIT license")
+                    pyproject_gpl3 = license_is_gpl3
+            if not pyproject_gpl3:
+                errors.append("pyproject.toml does not specify GPL-3.0-or-later license")
         except Exception as exc:
             errors.append(f"Failed to parse pyproject.toml: {exc}")
 
     citation_path = repo_root / "CITATION.cff"
-    citation_mit = False
+    citation_gpl3 = False
     if not citation_path.is_file():
         errors.append("Missing CITATION.cff")
     else:
         cff_text = citation_path.read_text(encoding="utf-8", errors="replace")
-        citation_mit = bool(
-            re.search(r"^\s*license\s*:\s*['\"]?MIT['\"]?\s*$", cff_text, re.MULTILINE)
+        citation_gpl3 = bool(
+            re.search(r"^\s*license\s*:\s*['\"]?GPL-3\.0-or-later['\"]?\s*$", cff_text, re.MULTILINE)
         )
-        if not citation_mit:
-            errors.append("CITATION.cff does not specify 'license: MIT'")
+        if not citation_gpl3:
+            errors.append("CITATION.cff does not specify 'license: GPL-3.0-or-later'")
 
     return {
         "passed": len(errors) == 0,
-        "license_mit": license_is_mit,
-        "pyproject_mit": pyproject_mit,
-        "citation_mit": citation_mit,
+        "license_gpl3": license_is_gpl3,
+        "pyproject_gpl3": pyproject_gpl3,
+        "citation_gpl3": citation_gpl3,
         "errors": errors,
     }
 

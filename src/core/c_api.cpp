@@ -115,6 +115,12 @@ int32_t method_name_to_code(const std::string& name, SolverMethod requested) noe
     if (name == "FGMRES_Sweep") return static_cast<int32_t>(SolverMethod::FGMRES_Sweep);
     if (name == "RenormSeries_Omega") return static_cast<int32_t>(SolverMethod::RenormSeries_Omega);
     if (name == "EdgeDP_DAG") return static_cast<int32_t>(SolverMethod::EdgeDP_DAG);
+    if (name == "Block_PCOCR" || name == "Block_PCOCR_pair2" || name == "Block_PCOCR_pair4") {
+        return static_cast<int32_t>(SolverMethod::Block_PCOCR);
+    }
+    if (name == "Block_PCOCR_StarTree") {
+        return static_cast<int32_t>(SolverMethod::Block_PCOCR_StarTree);
+    }
     if (name == "Reflection2D") return static_cast<int32_t>(SolverMethod::DenseLU);
     return static_cast<int32_t>(requested);
 }
@@ -142,7 +148,7 @@ korringa_status_t parse_solver_options(const korringa_solver_options_t* opts,
         return st;
     }
 
-    if (o.method_id < 0 || o.method_id > static_cast<int32_t>(SolverMethod::EdgeDP_DAG)) {
+    if (o.method_id < 0 || o.method_id > static_cast<int32_t>(SolverMethod::Block_PCOCR_StarTree)) {
         set_last_error("korringa_solver_options_t::method_id out of range");
         return KORRINGA_STATUS_INVALID_ARGUMENT;
     }

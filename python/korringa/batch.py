@@ -1126,10 +1126,45 @@ def run_batch(
     }
 
 
+def parse_shard_spec(spec: str) -> Tuple[int, int]:
+    """Parse SLURM array-job shard spec ``"i/N"`` (0-indexed ``0 <= i < N``)."""
+    parts = str(spec).strip().split("/")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid shard spec {spec!r}; expected 'i/N' (e.g. '0/4')")
+    idx, total = int(parts[0]), int(parts[1])
+    if total < 1 or idx < 0 or idx >= total:
+        raise ValueError(f"Shard spec {spec!r} out of range (require 0 <= i < N, N >= 1)")
+    return idx, total
+
+
+def shard_jobs(jobs: Sequence[BatchJob], shard: str) -> List[BatchJob]:
+    """Partition ``jobs`` across HPC/SLURM array shards using LPT snake assignment.
+
+    Sorting largest-first before round-robin assignment keeps total DOF balanced
+    across nodes so array jobs finish together without stragglers.
+    """
+    idx, total = parse_shard_spec(shard)
+    if total == 1:
+        return list(jobs)
+    ranked = sorted(jobs, key=lambda j: _estimate_job_cost(j), reverse=True)
+    return [job for pos, job in enumerate(ranked) if (pos % total) == idx]
+
+
+def _estimate_job_cost(job: BatchJob) -> int:
+    """Rough compute weight for LPT sharding: n_atoms * (l_max + 1)^2 * n_energies."""
+    cl = job.cluster
+    n_at = len(getattr(cl, "atoms", [])) if hasattr(cl, "atoms") else 1
+    l_max = int(getattr(cl, "l_max", 4))
+    n_e = max(1, len(job.energies_eV))
+    return max(1, n_at) * (l_max + 1) ** 2 * n_e
+
+
 __all__ = [
     "BatchJob",
     "BatchResult",
     "estimate_job_vram_mib",
     "load_batch_manifest",
+    "parse_shard_spec",
     "run_batch",
+    "shard_jobs",
 ]

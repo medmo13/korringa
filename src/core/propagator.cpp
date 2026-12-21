@@ -689,9 +689,16 @@ void build_bond_shells(const ClusterSpec& cluster,
 
     const bool may_use_gpu = (cfg.device != DeviceMode::CPU) && (get_cuda_backend() != nullptr);
     const bool need_gblock = may_use_gpu;
+    // B_vram / RAM auto-switch cap for G_bare(+-R); excess shells fall through to L2 RTR
+    const size_t cfg_cap_bytes = (cfg.shell_gemm_max_mb > 0.0)
+                                     ? static_cast<size_t>(cfg.shell_gemm_max_mb * 1024.0 * 1024.0)
+                                     : (192ULL * 1024ULL * 1024ULL);
     size_t max_shell_bytes = need_gblock
-                                 ? (cfg.mode == PropagatorMode::ShellGEMM ? (192ULL * 1024ULL * 1024ULL) : (128ULL * 1024ULL * 1024ULL))
-                                 : (1024ULL * 1024ULL * 1024ULL);
+                                 ? std::min(cfg_cap_bytes,
+                                            static_cast<size_t>(cfg.mode == PropagatorMode::ShellGEMM
+                                                                    ? (256ULL * 1024ULL * 1024ULL)
+                                                                    : (192ULL * 1024ULL * 1024ULL)))
+                                 : cfg_cap_bytes;
     size_t used_bytes = 0;
     size_t covered_edges = 0;
     size_t keep_groups = 0;
@@ -765,6 +772,69 @@ void build_bond_shells(const ClusterSpec& cluster,
             }
         }
     }, 1);
+
+    // Undirected {+-R_g} half-storage pairing (Theorem 11):
+    // For any antipodal pair of shells (+R, -R) with matching (l_eff, taper_weight)
+    // and compatible (la, lb) == (lb', la'), store G_block ONLY on the canonical
+    // (+R) partner; (-R) sets is_neg_partner=true and applies P_tilde G(+R)^T P_tilde.
+    plan.n_undirected_shells = 0;
+    plan.shell_gblock_bytes = 0;
+    {
+        auto hash_combine = [](uint64_t h, uint64_t v) -> uint64_t {
+            v += 0x9e3779b97f4a7c15ULL;
+            v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
+            v = v ^ (v >> 31);
+            return h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
+        };
+        std::unordered_map<uint64_t, std::vector<int>> owner_buckets;
+        owner_buckets.reserve(plan.bond_shells.size() * 2 + 1);
+        const double inv_q = 1.0 / std::max(tol_A, 1e-6);
+        const double eps = std::max(tol_A * 0.5, 1e-9);
+        for (int g = 0; g < static_cast<int>(plan.bond_shells.size()); ++g) {
+            BondShell& sh = plan.bond_shells[g];
+            double x = sh.dx, y = sh.dy, z = sh.dz;
+            if (x < -eps || (std::abs(x) <= eps && (y < -eps || (std::abs(y) <= eps && z < -eps)))) {
+                x = -x; y = -y; z = -z;
+            }
+            int qw = static_cast<int>(std::llround(static_cast<double>(sh.taper_weight) * 1e6));
+            uint64_t h = 0;
+            h = hash_combine(h, static_cast<uint64_t>(std::llround(x * inv_q)));
+            h = hash_combine(h, static_cast<uint64_t>(std::llround(y * inv_q)));
+            h = hash_combine(h, static_cast<uint64_t>(std::llround(z * inv_q)));
+            h = hash_combine(h, static_cast<uint64_t>(std::min(sh.max_la, sh.max_lb)));
+            h = hash_combine(h, static_cast<uint64_t>(std::max(sh.max_la, sh.max_lb)));
+            h = hash_combine(h, static_cast<uint64_t>(sh.l_eff));
+            h = hash_combine(h, static_cast<uint64_t>(qw));
+            auto& bkt = owner_buckets[h];
+            int matched = -1;
+            for (int cand : bkt) {
+                const BondShell& own = plan.bond_shells[cand];
+                if (own.l_eff == sh.l_eff &&
+                    std::abs(own.taper_weight - sh.taper_weight) <= 1e-6f &&
+                    own.max_la == sh.max_lb && own.max_lb == sh.max_la &&
+                    std::abs(own.dx + sh.dx) <= tol_A &&
+                    std::abs(own.dy + sh.dy) <= tol_A &&
+                    std::abs(own.dz + sh.dz) <= tol_A) {
+                    matched = cand;
+                    break;
+                }
+            }
+            if (matched >= 0 && need_gblock) {
+                sh.pair_shell_idx = matched;
+                sh.is_neg_partner = true;
+                std::vector<c64>().swap(sh.G_block_f64);
+                std::vector<c32>().swap(sh.G_block_f32);
+            } else {
+                sh.pair_shell_idx = -1;
+                sh.is_neg_partner = false;
+                bkt.push_back(g);
+                ++plan.n_undirected_shells;
+            }
+            plan.shell_gblock_bytes += sh.G_block_f64.size() * sizeof(c64) +
+                                       sh.G_block_f32.size() * sizeof(c32);
+        }
+    }
 
     plan.leftover_edges.swap(small_leftover);
 }
@@ -2797,7 +2867,14 @@ void apply_shells_gemm_impl(const RTRPlan& plan,
         int col_pad = (n_cols + 15) & ~15;
 
         if constexpr (std::is_same_v<TScalar, double>) {
-            const bool use_gblock = !sh.G_block_f64.empty() && (l_eff <= 4 || q >= 24);
+            const BondShell* g_owner = &sh;
+            bool flip_neg = false;
+            if (sh.is_neg_partner && sh.pair_shell_idx >= 0 &&
+                !plan.bond_shells[sh.pair_shell_idx].G_block_f64.empty()) {
+                g_owner = &plan.bond_shells[sh.pair_shell_idx];
+                flip_neg = true;
+            }
+            const bool use_gblock = !g_owner->G_block_f64.empty() && (l_eff <= 4 || q >= 24);
             int op_in_ch = use_gblock ? std::min(in_ch, l_cut_ch) : l_cut_ch;
             int op_out_ch = use_gblock ? std::min(out_ch, l_cut_ch) : l_cut_ch;
             thread_local RtrScratch64 sc;
@@ -2834,10 +2911,51 @@ void apply_shells_gemm_impl(const RTRPlan& plan,
             }
 
             if (use_gblock) {
-                shell_planar_gblock_gemm<double, c64>(
-                    isa, op_out_ch, op_in_ch, n_cols, col_pad,
-                    sh.G_block_f64.data(), n_ch_b, transpose, conjugate,
-                    p_re.data(), p_im.data(), o_re.data(), o_im.data());
+                if (flip_neg) {
+                    // Exact Theorem 11 antipodal action: G(-R) = P_tilde * G(+R)^T * P_tilde
+                    thread_local std::vector<double> pt_re, pt_im, ot_re, ot_im;
+                    pt_re.resize(psz); pt_im.resize(psz); ot_re.resize(psz); ot_im.resize(psz);
+                    for (int l = 0; l <= l_eff; ++l) {
+                        int base = l * l;
+                        for (int m = -l; m <= l; ++m) {
+                            int Ld = base + (m + l);
+                            int Ls = base + (-m + l);
+                            double sgn = (std::abs(m) & 1) ? -1.0 : 1.0;
+                            if (Ls < op_in_ch && Ld < op_in_ch) {
+                                const double* sr = p_re.data() + static_cast<size_t>(Ls) * col_pad;
+                                const double* si = p_im.data() + static_cast<size_t>(Ls) * col_pad;
+                                double* dr = pt_re.data() + static_cast<size_t>(Ld) * col_pad;
+                                double* di = pt_im.data() + static_cast<size_t>(Ld) * col_pad;
+                                for (int c = 0; c < n_cols; ++c) { dr[c] = sgn * sr[c]; di[c] = sgn * si[c]; }
+                            }
+                        }
+                    }
+                    shell_planar_gblock_gemm<double, c64>(
+                        isa, op_out_ch, op_in_ch, n_cols, col_pad,
+                        g_owner->G_block_f64.data(), n_channels(g_owner->max_lb),
+                        !transpose, conjugate,
+                        pt_re.data(), pt_im.data(), ot_re.data(), ot_im.data());
+                    for (int l = 0; l <= l_eff; ++l) {
+                        int base = l * l;
+                        for (int m = -l; m <= l; ++m) {
+                            int Ld = base + (m + l);
+                            int Ls = base + (-m + l);
+                            double sgn = (std::abs(m) & 1) ? -1.0 : 1.0;
+                            if (Ls < op_out_ch && Ld < op_out_ch) {
+                                const double* sr = ot_re.data() + static_cast<size_t>(Ls) * col_pad;
+                                const double* si = ot_im.data() + static_cast<size_t>(Ls) * col_pad;
+                                double* dr = o_re.data() + static_cast<size_t>(Ld) * col_pad;
+                                double* di = o_im.data() + static_cast<size_t>(Ld) * col_pad;
+                                for (int c = 0; c < n_cols; ++c) { dr[c] = sgn * sr[c]; di[c] = sgn * si[c]; }
+                            }
+                        }
+                    }
+                } else {
+                    shell_planar_gblock_gemm<double, c64>(
+                        isa, op_out_ch, op_in_ch, n_cols, col_pad,
+                        g_owner->G_block_f64.data(), n_ch_b, transpose, conjugate,
+                        p_re.data(), p_im.data(), o_re.data(), o_im.data());
+                }
             } else {
                 std::fill_n(o_re.data(), static_cast<size_t>(l_cut_ch) * col_pad, 0.0);
                 std::fill_n(o_im.data(), static_cast<size_t>(l_cut_ch) * col_pad, 0.0);
@@ -2875,7 +2993,14 @@ void apply_shells_gemm_impl(const RTRPlan& plan,
                 if (need_locks) atom_locks[tgt_atom].store(0, std::memory_order_release);
             }
         } else {
-            const bool use_gblock = !sh.G_block_f32.empty() && (l_eff <= 4 || q >= 24);
+            const BondShell* g_owner = &sh;
+            bool flip_neg = false;
+            if (sh.is_neg_partner && sh.pair_shell_idx >= 0 &&
+                !plan.bond_shells[sh.pair_shell_idx].G_block_f32.empty()) {
+                g_owner = &plan.bond_shells[sh.pair_shell_idx];
+                flip_neg = true;
+            }
+            const bool use_gblock = !g_owner->G_block_f32.empty() && (l_eff <= 4 || q >= 24);
             int op_in_ch = use_gblock ? std::min(in_ch, l_cut_ch) : l_cut_ch;
             int op_out_ch = use_gblock ? std::min(out_ch, l_cut_ch) : l_cut_ch;
             thread_local RtrScratch32 sc;
@@ -2912,10 +3037,50 @@ void apply_shells_gemm_impl(const RTRPlan& plan,
             }
 
             if (use_gblock) {
-                shell_planar_gblock_gemm<float, c32>(
-                    isa, op_out_ch, op_in_ch, n_cols, col_pad,
-                    sh.G_block_f32.data(), n_ch_b, transpose, conjugate,
-                    p_re.data(), p_im.data(), o_re.data(), o_im.data());
+                if (flip_neg) {
+                    thread_local std::vector<float> pt_re, pt_im, ot_re, ot_im;
+                    pt_re.resize(psz); pt_im.resize(psz); ot_re.resize(psz); ot_im.resize(psz);
+                    for (int l = 0; l <= l_eff; ++l) {
+                        int base = l * l;
+                        for (int m = -l; m <= l; ++m) {
+                            int Ld = base + (m + l);
+                            int Ls = base + (-m + l);
+                            float sgn = (std::abs(m) & 1) ? -1.0f : 1.0f;
+                            if (Ls < op_in_ch && Ld < op_in_ch) {
+                                const float* sr = p_re.data() + static_cast<size_t>(Ls) * col_pad;
+                                const float* si = p_im.data() + static_cast<size_t>(Ls) * col_pad;
+                                float* dr = pt_re.data() + static_cast<size_t>(Ld) * col_pad;
+                                float* di = pt_im.data() + static_cast<size_t>(Ld) * col_pad;
+                                for (int c = 0; c < n_cols; ++c) { dr[c] = sgn * sr[c]; di[c] = sgn * si[c]; }
+                            }
+                        }
+                    }
+                    shell_planar_gblock_gemm<float, c32>(
+                        isa, op_out_ch, op_in_ch, n_cols, col_pad,
+                        g_owner->G_block_f32.data(), n_channels(g_owner->max_lb),
+                        !transpose, conjugate,
+                        pt_re.data(), pt_im.data(), ot_re.data(), ot_im.data());
+                    for (int l = 0; l <= l_eff; ++l) {
+                        int base = l * l;
+                        for (int m = -l; m <= l; ++m) {
+                            int Ld = base + (m + l);
+                            int Ls = base + (-m + l);
+                            float sgn = (std::abs(m) & 1) ? -1.0f : 1.0f;
+                            if (Ls < op_out_ch && Ld < op_out_ch) {
+                                const float* sr = ot_re.data() + static_cast<size_t>(Ls) * col_pad;
+                                const float* si = ot_im.data() + static_cast<size_t>(Ls) * col_pad;
+                                float* dr = o_re.data() + static_cast<size_t>(Ld) * col_pad;
+                                float* di = o_im.data() + static_cast<size_t>(Ld) * col_pad;
+                                for (int c = 0; c < n_cols; ++c) { dr[c] = sgn * sr[c]; di[c] = sgn * si[c]; }
+                            }
+                        }
+                    }
+                } else {
+                    shell_planar_gblock_gemm<float, c32>(
+                        isa, op_out_ch, op_in_ch, n_cols, col_pad,
+                        g_owner->G_block_f32.data(), n_ch_b, transpose, conjugate,
+                        p_re.data(), p_im.data(), o_re.data(), o_im.data());
+                }
             } else {
                 std::fill_n(o_re.data(), static_cast<size_t>(l_cut_ch) * col_pad, 0.0f);
                 std::fill_n(o_im.data(), static_cast<size_t>(l_cut_ch) * col_pad, 0.0f);
@@ -3435,12 +3600,46 @@ std::shared_ptr<RTRPlan> build_rtr_plan(const ClusterSpec& cluster,
     plan->d_tables_f64.resize(static_cast<size_t>(plan->n_unique_theta) * d_stride);
     plan->d_tables_f32.resize(static_cast<size_t>(plan->n_unique_theta) * d_stride);
 
+    // Deduplicate |cos(theta)| via exact Wigner-d parity:
+    //   d^l_{m', m}(pi - theta) = (-1)^{l + m'} d^l_{m', -m}(theta)
+    // Halves double-precision Wigner-d evaluations on symmetric slabs/crystals.
+    std::vector<double> abs_ct(plan->n_unique_theta);
+    for (int it = 0; it < plan->n_unique_theta; ++it) {
+        abs_ct[it] = std::abs(std::clamp(plan->unique_cos_theta[it], -1.0, 1.0));
+    }
+    std::vector<int> abs_th_idx;
+    std::vector<double> unique_abs_ct;
+    deduplicate_values(abs_ct, cfg.enable_k3_dedup, cfg.dedup_tol, abs_th_idx, unique_abs_ct);
+    plan->n_unique_abs_theta = static_cast<int>(unique_abs_ct.size());
+
+    std::vector<double> abs_d_f64(static_cast<size_t>(plan->n_unique_abs_theta) * d_stride);
+    parallel_for(0, plan->n_unique_abs_theta, [&](int ia) {
+        double beta = std::acos(std::clamp(unique_abs_ct[ia], 0.0, 1.0));
+        math::wigner_d_all(max_lmax, beta, abs_d_f64.data() + static_cast<size_t>(ia) * d_stride);
+    }, 2);
+
     parallel_for(0, plan->n_unique_theta, [&](int it) {
         double ct = std::clamp(plan->unique_cos_theta[it], -1.0, 1.0);
-        double beta = std::acos(ct);
+        const double* src64 = abs_d_f64.data() + static_cast<size_t>(abs_th_idx[it]) * d_stride;
         double* d64 = plan->d_tables_f64.data() + static_cast<size_t>(it) * d_stride;
         float* d32 = plan->d_tables_f32.data() + static_cast<size_t>(it) * d_stride;
-        math::wigner_d_all(max_lmax, beta, d64);
+        if (ct >= 0.0) {
+            std::copy_n(src64, d_stride, d64);
+        } else {
+            // Exact reflection parity: d^l_{mp, m}(pi - theta) = (-1)^{l + mp} d^l_{mp, -m}(theta)
+            for (int l = 0; l <= max_lmax; ++l) {
+                int dim = 2 * l + 1;
+                int off = math::wigner_d_offset(l);
+                for (int mp = -l; mp <= l; ++mp) {
+                    double sgn = ((l + mp) & 1) ? -1.0 : 1.0;
+                    const double* sr = src64 + off + (mp + l) * dim;
+                    double* dr = d64 + off + (mp + l) * dim;
+                    for (int m = -l; m <= l; ++m) {
+                        dr[m + l] = sgn * sr[-m + l];
+                    }
+                }
+            }
+        }
         for (int k = 0; k < d_stride; ++k) d32[k] = static_cast<float>(d64[k]);
     }, 2);
 
@@ -3508,6 +3707,7 @@ void update_rtr_energy(RTRPlan& plan,
             int gax_stride = gax_size_per_r(plan.max_lmax);
             parallel_for(0, static_cast<int>(plan.bond_shells.size()), [&](int g) {
                 BondShell& sh = plan.bond_shells[g];
+                if (sh.is_neg_partner) return; // shares antipodal owner's G_block
                 assemble_pure_g0_block(
                     plan.max_lmax, sh.l_eff, sh.max_la, sh.max_lb, sh.taper_weight,
                     plan.d_tables_f64.data() + static_cast<size_t>(sh.theta_id) * d_stride,

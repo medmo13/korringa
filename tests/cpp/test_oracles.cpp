@@ -192,16 +192,16 @@ void test_codata_2018_and_version() {
 }
 
 void test_version_ssot_and_abi_enums() {
-    check_true(std::string_view(korringa::version()) == "0.4.0",
-               "v0.4.0 SSoT korringa::version() == '0.4.0'");
-    check_true(std::string_view(KORRINGA_VERSION) == "0.4.0",
-               "v0.4.0 SSoT KORRINGA_VERSION == '0.4.0'");
+    check_true(std::string_view(korringa::version()) == "0.5.0",
+               "v0.5.0 SSoT korringa::version() == '0.5.0'");
+    check_true(std::string_view(KORRINGA_VERSION) == "0.5.0",
+               "v0.5.0 SSoT KORRINGA_VERSION == '0.5.0'");
 #ifdef KORRINGA_VERSION_STRING
     check_true(std::string_view(korringa::version()) == std::string_view(KORRINGA_VERSION_STRING),
-               "v0.4.0 SSoT korringa::version() == KORRINGA_VERSION_STRING");
-    check_true(std::string_view(KORRINGA_VERSION_STRING) == "0.4.0",
-               "v0.4.0 generated KORRINGA_VERSION_STRING == '0.4.0'");
-    check_true(KORRINGA_ABI_SOVERSION == 0, "v0.4.0 KORRINGA_ABI_SOVERSION == 0");
+               "v0.5.0 SSoT korringa::version() == KORRINGA_VERSION_STRING");
+    check_true(std::string_view(KORRINGA_VERSION_STRING) == "0.5.0",
+               "v0.5.0 generated KORRINGA_VERSION_STRING == '0.5.0'");
+    check_true(KORRINGA_ABI_SOVERSION == 0, "v0.5.0 KORRINGA_ABI_SOVERSION == 0");
 #endif
 
     check_true(static_cast<korringa::tmatrix_symmetry_t>(korringa::TMatrixSymmetry::Auto) == -1,
@@ -2003,6 +2003,155 @@ void test_v016_cbs_35ev_and_pencil_rho() {
     }
 }
 
+void test_v050_reciprocity_pcocr_pointgroup_and_shells() {
+    std::cout << "\n[v0.5.0] Layer-6 Reciprocity, Block_PCOCR, StarRoot, ±R Half-Storage & Point-Group\n";
+    // Build a C4v symmetric 9-atom Cu(001) cluster (1 emitter + 4 NN in-plane + 4 below)
+    korringa::ClusterSpec cl;
+    cl.l_max = 3;
+    cl.V0_eV = 10.0;
+    cl.species.push_back({29, "Cu"});
+    cl.atoms.push_back({0.0, 0.0, 0.0, 29, 0, -1, -1.0, -1.0});
+    const double d = 2.556;
+    const double z_sub = -1.807;
+    cl.atoms.push_back({ d, 0.0, 0.0, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({-d, 0.0, 0.0, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({0.0,  d, 0.0, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({0.0, -d, 0.0, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({ 0.5 * d,  0.5 * d, z_sub, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({-0.5 * d,  0.5 * d, z_sub, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({ 0.5 * d, -0.5 * d, z_sub, 29, 0, -1, -1.0, -1.0});
+    cl.atoms.push_back({-0.5 * d, -0.5 * d, z_sub, 29, 0, -1, -1.0, -1.0});
+
+    // Synthetic smooth low-KE T-matrix (E_k = 20 eV, strong scattering)
+    korringa::TMatrixTable tm;
+    tm.n_types = 1;
+    tm.l_max = cl.l_max;
+    tm.energies_ext_eV = {20.0};
+    tm.k_tilde = {korringa::c64(2.8, 0.08)};
+    tm.t_bare.resize(cl.l_max + 1);
+    tm.t_thermal.resize(cl.l_max + 1);
+    const korringa::c64 phases[4] = {
+        {0.35, -0.22}, {-0.28, -0.18}, {0.42, -0.35}, {0.11, -0.05}
+    };
+    for (int l = 0; l <= cl.l_max; ++l) {
+        tm.t_bare[l] = phases[l];
+        tm.t_thermal[l] = phases[l];
+    }
+
+    korringa::PropagatorConfig pcfg;
+    pcfg.mode = korringa::PropagatorMode::PairRTR;
+    pcfg.precision = korringa::PrecisionMode::FP64;
+    pcfg.device = korringa::DeviceMode::CPU;
+    auto plan_rtr = korringa::build_rtr_plan(cl, tm.k_tilde[0], pcfg, &tm, 0, nullptr);
+
+    // Oracle 1: Live 1e-15 reciprocity probe on A_nat = P_tilde T^{-1} - P_tilde G^0
+    double asym = korringa::probe_reciprocity_symmetry(cl, plan_rtr.get(), nullptr, tm, 0, false, 1e-12);
+    check_true(std::isfinite(asym) && asym < 1e-13,
+               "v0.5.0 Layer-6 reciprocity probe |u^T A_nat v - v^T A_nat u| < 1e-13");
+
+    // Oracle 2: ±R half-storage ShellGEMM vs PairRTR across ALL 4 (transpose, conjugate) flags
+    korringa::PropagatorConfig pcfg_sh = pcfg;
+    pcfg_sh.mode = korringa::PropagatorMode::ShellGEMM;
+    pcfg_sh.shell_min_batch = 2;
+    pcfg_sh.device = korringa::DeviceMode::Auto; // activates G_block +-R half-storage when CUDA backend registered
+    auto plan_sh = korringa::build_rtr_plan(cl, tm.k_tilde[0], pcfg_sh, &tm, 0, nullptr);
+    const int N = plan_rtr->n_dim;
+    std::vector<korringa::c64> x(static_cast<size_t>(N) * 2), y_ref(static_cast<size_t>(N) * 2), y_sh(static_cast<size_t>(N) * 2);
+    for (int i = 0; i < static_cast<int>(x.size()); ++i) {
+        x[i] = korringa::c64(std::sin(0.37 * i + 0.1), std::cos(0.53 * i - 0.2));
+    }
+    for (int tr = 0; tr <= 1; ++tr) {
+        for (int cj = 0; cj <= 1; ++cj) {
+            korringa::apply_g0_cpu_f64(*plan_rtr, x.data(), y_ref.data(), 2, tr != 0, cj != 0);
+            korringa::apply_g0_cpu_f64(*plan_sh, x.data(), y_sh.data(), 2, tr != 0, cj != 0);
+            double d2 = 0.0, r2 = 0.0;
+            for (size_t i = 0; i < y_ref.size(); ++i) {
+                d2 += std::norm(y_sh[i] - y_ref[i]);
+                r2 += std::norm(y_ref[i]);
+            }
+            double rel = std::sqrt(d2 / std::max(r2, 1e-30));
+            check_true(rel < 1e-12,
+                       (std::string("v0.5.0 +-R ShellGEMM vs PairRTR (tr=") + std::to_string(tr) +
+                        ", cj=" + std::to_string(cj) + ") < 1e-12").c_str());
+        }
+    }
+
+    // Oracle 3: Block_PCOCR & Block_PCOCR_StarTree vs DenseLU FP64 (Forward & Reciprocity)
+    korringa::InitialStateSpec init;
+    init.emitter_indices = {0};
+    init.n_core = 1;
+    init.l_core = 1; // p-level (multiple m channels exercising pair2!)
+
+    korringa::SolverConfig cfg_ref;
+    cfg_ref.method = korringa::SolverMethod::DenseLU;
+    cfg_ref.precision = korringa::PrecisionMode::FP64;
+    cfg_ref.device = korringa::DeviceMode::CPU;
+    cfg_ref.thermal_tmatrix = false;
+    auto ref = korringa::solve_ms_forward(cl, init, 0, tm, 0, *plan_rtr, cfg_ref, nullptr, nullptr);
+
+    for (auto meth : {korringa::SolverMethod::Block_PCOCR, korringa::SolverMethod::Block_PCOCR_StarTree}) {
+        korringa::SolverConfig cfg = cfg_ref;
+        cfg.method = meth;
+        cfg.tol = 1e-11;
+        cfg.max_iters = 200;
+        cfg.pcocr_block_size = 2;
+        cfg.star_root_atoms = 5;
+        auto sol = korringa::solve_ms_forward(cl, init, 0, tm, 0, *plan_rtr, cfg, nullptr, nullptr);
+        double d2 = 0.0, r2 = 0.0;
+        for (size_t i = 0; i < ref.C_total.size(); ++i) {
+            d2 += std::norm(sol.C_total[i] - ref.C_total[i]);
+            r2 += std::norm(ref.C_total[i]);
+        }
+        double rel = std::sqrt(d2 / std::max(r2, 1e-30));
+        check_true(std::isfinite(rel) && rel < 1e-9,
+                   (std::string("v0.5.0 ") + sol.timings.method_used + " matches DenseLU FP64 (< 1e-9)").c_str());
+    }
+
+    // Oracle 3b: Ramsauer-Townsend zero t_l=0 exact decoupling
+    korringa::TMatrixTable tm_rt = tm;
+    tm_rt.t_bare[1] = korringa::c64(0.0, 0.0);
+    tm_rt.t_thermal[1] = korringa::c64(0.0, 0.0);
+    auto ref_rt = korringa::solve_ms_forward(cl, init, 0, tm_rt, 0, *plan_rtr, cfg_ref, nullptr, nullptr);
+    korringa::SolverConfig cfg_rt = cfg_ref;
+    cfg_rt.method = korringa::SolverMethod::Block_PCOCR_StarTree;
+    cfg_rt.tol = 1e-11;
+    cfg_rt.ramsauer_t_cutoff = 1e-12;
+    auto sol_rt = korringa::solve_ms_forward(cl, init, 0, tm_rt, 0, *plan_rtr, cfg_rt, nullptr, nullptr);
+    {
+        double d2 = 0.0, r2 = 0.0;
+        for (size_t i = 0; i < ref_rt.C_total.size(); ++i) {
+            d2 += std::norm(sol_rt.C_total[i] - ref_rt.C_total[i]);
+            r2 += std::norm(ref_rt.C_total[i]);
+        }
+        check_true(std::isfinite(d2) && std::sqrt(d2 / std::max(r2, 1e-30)) < 1e-9,
+                   "v0.5.0 Ramsauer-Townsend t_1=0 exact decoupling (< 1e-9)");
+    }
+
+    // Oracle 4: Point-group detector (C4v, C3v, C1)
+    auto pg4 = korringa::detect_surface_point_group(cl, 0, 1e-4);
+    check_true(pg4.name == "C4v" && pg4.order == 8 && pg4.n_orbits == 3,
+               "v0.5.0 point-group detector identifies Cu(001) C4v (order=8, orbits=3)");
+
+    korringa::ClusterSpec cl3;
+    cl3.l_max = 2;
+    cl3.species.push_back({29, "Cu"});
+    cl3.atoms.push_back({0.0, 0.0, 0.0, 29, 0, -1, -1.0, -1.0});
+    for (int k = 0; k < 3; ++k) {
+        double ang = 2.0 * 3.14159265358979323846 * k / 3.0;
+        cl3.atoms.push_back({2.5 * std::cos(ang), 2.5 * std::sin(ang), -1.0, 29, 0, -1, -1.0, -1.0});
+    }
+    auto pg3 = korringa::detect_surface_point_group(cl3, 0, 1e-4);
+    check_true(pg3.name == "C3v" && pg3.order == 6 && pg3.n_orbits == 2,
+               "v0.5.0 point-group detector identifies C3v (order=6, orbits=2)");
+
+    korringa::ClusterSpec cl1 = cl;
+    cl1.atoms[1].x += 0.37;
+    cl1.atoms[1].y += 0.21;
+    auto pg1 = korringa::detect_surface_point_group(cl1, 0, 1e-4);
+    check_true(pg1.name == "C1" && pg1.order == 1,
+               "v0.5.0 point-group detector falls back cleanly to C1 on broken symmetry");
+}
+
 } // namespace
 
 int main() {
@@ -2022,6 +2171,7 @@ int main() {
     test_v016_reflection_2d_sectors();
     test_v016_frame_q_and_axial_symmetry();
     test_v016_cbs_35ev_and_pencil_rho();
+    test_v050_reciprocity_pcocr_pointgroup_and_shells();
 
     if (g_failures > 0) {
         std::cerr << "\ntest_oracles FAILED with " << g_failures << " failure(s).\n";

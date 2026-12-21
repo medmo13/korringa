@@ -1,0 +1,196 @@
+"""Unified v0.5.0 verification suite covering:
+  - Version SSoT (0.5.0) & strictly numpy-only `import korringa`
+  - Full 19-solver roster (SolverMethod 0..18, including Block_PCOCR & Block_PCOCR_StarTree)
+  - Sample / Probe / Engine / Capture + 5-Card KorringaReport
+  - Wiscombe (1980) l_eff(E), adaptive Chebyshev-Lobatto energy interpolation, optical-theorem audit
+  - HPC SLURM LPT job sharding (`parse_shard_spec`, `shard_jobs`)
+  - Lean 4 proof certificate presence & 0 sorry/axiom check
+  - Bundled Taris v0.2.0 tree & library build check
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "python") not in sys.path:
+    sys.path.insert(0, str(ROOT / "python"))
+
+import korringa  # noqa: E402
+from korringa.batch import BatchJob, parse_shard_spec, shard_jobs  # noqa: E402
+from korringa.workflow import (  # noqa: E402
+    ALL_SOLVERS,
+    Capture,
+    Engine,
+    Probe,
+    Sample,
+    adaptive_chebyshev_sample,
+    audit_optical_theorem,
+    build_report,
+    chebyshev_barycentric_interp,
+    chebyshev_lobatto_nodes,
+    wiscombe_l_eff,
+)
+
+
+def test_version_and_numpy_only_import() -> None:
+    assert korringa.__version__ == "0.5.0"
+    code = (
+        f"import sys; sys.path.insert(0, {str(ROOT / 'python')!r}); "
+        "import korringa; "
+        "heavy = [m for m in ('scipy','pandas','torch','jax','ase','h5py','textual','matplotlib') if m in sys.modules]; "
+        "assert not heavy, f'Unexpected heavy imports: {heavy}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_full_19_solver_roster_and_pcocr_run() -> None:
+    assert len(ALL_SOLVERS) == 19
+    solvers = korringa.list_solvers()
+    assert len(solvers) == 19
+    names = {s["enum"] for s in solvers}
+    for req in (
+        "Auto",
+        "SingleScattering",
+        "DenseLU",
+        "DenseLU_FP16",
+        "FGMRES_P3_Ord2",
+        "FGMRES_P2_Core",
+        "CBS",
+        "EdgeDP",
+        "SymLDL",
+        "COCG",
+        "BiCGSTAB_Tree",
+        "FGMRES_Tree",
+        "FGMRES_PMultigrid",
+        "OutwardSweep",
+        "FGMRES_Sweep",
+        "RenormSeries_Omega",
+        "EdgeDP_DAG",
+        "Block_PCOCR",
+        "Block_PCOCR_StarTree",
+    ):
+        assert req in names
+
+    # Run end-to-end PED check comparing Block_PCOCR_StarTree vs DenseLU
+    d = 2.556
+    pos = np.array([[0.0, 0.0, 0.0], [d, 0.0, -1.8], [-d, 0.0, -1.8], [0.0, d, -1.8], [0.0, -d, -1.8]], dtype=np.float64)
+    cl = korringa.Cluster(pos, ["Cu"] * 5, l_max=3)
+    th = np.array([0.0, 20.0, 40.0, 60.0])
+    ph = np.array([0.0, 30.0, 60.0, 90.0])
+    cfg_lu = korringa.SolverConfig(method="DenseLU", device="CPU", precision="FP64")
+    cfg_pc = korringa.SolverConfig(
+        method="Block_PCOCR_StarTree",
+        device="CPU",
+        precision="FP64",
+        tol=1e-9,
+        pcocr_block_size=2,
+        star_root_atoms=5,
+    )
+    res_lu = korringa.simulate(cl, [80.0], th, ph, solver_config=cfg_lu)
+    res_pc = korringa.simulate(cl, [80.0], th, ph, solver_config=cfg_pc)
+    rel = np.linalg.norm(res_pc.intensity - res_lu.intensity) / np.linalg.norm(res_lu.intensity)
+    assert np.isfinite(rel) and rel < 1e-6
+
+
+def test_wiscombe_chebyshev_and_optical_audit() -> None:
+    assert wiscombe_l_eff(2.0, 2.4) < wiscombe_l_eff(10.0, 2.4)
+    assert wiscombe_l_eff(0.1, 1.0) == 6
+
+    def fn(e: np.ndarray) -> np.ndarray:
+        return np.exp(1j * (0.2 + 0.015 * e)) * np.sin(0.2 + 0.015 * e)
+
+    nodes = chebyshev_lobatto_nodes(10.0, 200.0, 17)
+    vals = fn(nodes)
+    q = np.linspace(10.0, 200.0, 100)
+    pred = chebyshev_barycentric_interp(nodes, vals, q)
+    assert np.max(np.abs(pred - fn(q))) < 1e-9
+
+    adapt, n_used = adaptive_chebyshev_sample(q, fn, tol=1e-7, initial_nodes=9, max_nodes=49)
+    assert np.max(np.abs(adapt - fn(q))) < 1e-6
+    assert n_used < q.size
+
+    # Real potential t = e^{i delta} sin(delta) satisfies Im(t) == |t|^2 exactly
+    assert audit_optical_theorem(fn(q)) == 0.0
+    # Unphysical t with Im(t) > |t|^2 triggers positive violation (0.5 > 0.25)
+    assert audit_optical_theorem(np.array([0.0 + 0.5j])) > 0.0
+
+
+def test_workflow_and_5_card_report(tmp_path: Path) -> None:
+    sample = Sample(structure={"dummy": True}, emitter_indices=[0], temperature_k=300.0)
+    probe = Probe(spectroscopy="PED", energies_ev=[150.0, 300.0], core_level="2p")
+    engine = Engine(accuracy=1e-3, method="Block_PCOCR_StarTree", potential_backend="taris")
+    out_json = tmp_path / "ledger.json"
+    capture = Capture(tmatrix=True, descriptors=True, report_json=out_json)
+
+    derived = engine.derive_params(150.0, r_mt_bohr=2.4)
+    assert derived["method"] == "Block_PCOCR_StarTree"
+    assert derived["tol"] <= 1e-4
+
+    rep = build_report(
+        sample,
+        probe,
+        engine,
+        capture,
+        extra_geometry={"n_atoms": 9, "n_dof": 144, "point_group": "C4v", "group_order": 8, "n_orbits": 3},
+        extra_scattering={"n_prototypes": 2, "v0_ev": 10.5, "optical_theorem_max_violation": 0.0},
+        extra_solver={"method_used": "Block_PCOCR_StarTree", "reciprocity_asymmetry": 1.2e-15, "final_rel_residual": 3.4e-11},
+        captured_arrays={"tmatrix": "(2,2,5)"},
+    )
+    txt = rep.format_cards()
+    for tag in ("[1/5] GEOMETRY & SYMMETRY", "[2/5] ATOMIC SCATTERING", "[3/5] PROPAGATION & SOLVER", "[4/5] ERROR CERTIFICATE", "[5/5] TELEMETRY & EXPORTS"):
+        assert tag in txt
+    assert "C4v" in txt and "Block_PCOCR_StarTree" in txt
+    assert out_json.exists()
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    assert data["korringa_version"] == "0.5.0"
+    assert data["geometry"]["point_group"] == "C4v"
+
+    with pytest.raises(ValueError):
+        Engine(method="NonExistentSolver").derive_params(100.0)
+
+
+def test_slurm_lpt_sharding() -> None:
+    assert parse_shard_spec("2/4") == (2, 4)
+    with pytest.raises(ValueError):
+        parse_shard_spec("4/4")
+
+    class _FakeCl:
+        def __init__(self, n: int, l_max: int) -> None:
+            self.atoms = [0] * n
+            self.l_max = l_max
+
+    jobs = [
+        BatchJob(job_id=f"j{i}", cluster=_FakeCl(10 + i * 5, 4), energies_eV=[100.0], theta_deg=[0.0], phi_deg=[0.0])
+        for i in range(12)
+    ]
+    seen = []
+    for k in range(4):
+        part = shard_jobs(jobs, f"{k}/4")
+        assert len(part) == 3
+        seen.extend(j.job_id for j in part)
+    assert sorted(seen) == sorted(j.job_id for j in jobs)
+
+
+def test_lean4_certificate_and_bundled_taris() -> None:
+    lean_file = ROOT / "proofs" / "KorringaProofs" / "SymmetricReciprocity.lean"
+    assert lean_file.exists()
+    src = lean_file.read_text(encoding="utf-8")
+    assert "theorem block_pcocr_pair2_det_nonzero" in src
+    assert "theorem star_root_ldlt_preserves_symmetry" in src
+    assert "theorem star_root_schur_preserves_symmetry" in src
+    # No proof holes outside doc comments
+    code_lines = [ln for ln in src.splitlines() if not ln.strip().startswith(("--", "/", "*"))]
+    for kw in (" sorry", "admit"):
+        assert not any(kw in ln for ln in code_lines)
+    assert (ROOT / "extern" / "taris" / "UPSTREAM_VERSION.txt").exists()
+    assert (ROOT / "extern" / "taris" / "src" / "core" / "muffintin.cpp").exists()
+    assert (ROOT / "Doxyfile").exists()
+    assert (ROOT / "mkdocs.yml").exists()

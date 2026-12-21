@@ -97,6 +97,26 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
                             bool adjoint_transpose,
                             const c64* X_init = nullptr);
 
+/// P_tilde-native complex-symmetric Block Preconditioned COCR (pair2/pair4,
+/// O(1) memory, zero restarts) with optional StarRoot(Shell-1) symmetric LDL^T
+/// spanning-tree preconditioner, Ramsauer-Townsend decoupling, active-channel
+/// pruning, and energy-scan Ritz-subspace recycling.
+/// Works identically with both RTRPlan and FmmPlan.
+/// Optional `recycle_basis` stores/reuses A_nat-orthonormal columns across energies.
+SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
+                                   const RTRPlan* rtr_plan,
+                                   const FmmPlan* fmm_plan,
+                                   const TMatrixTable& tmat,
+                                   int energy_idx,
+                                   const c64* B,
+                                   int q_rhs,
+                                   const SolverConfig& cfg,
+                                   bool adjoint_transpose,
+                                   bool use_star_tree = false,
+                                   const c64* X_init = nullptr,
+                                   std::vector<c64>* recycle_basis = nullptr,
+                                   int* recycle_n_cols = nullptr);
+
 /// Direct-gather 2D (+/-1, +/-1) reflection-sector solver (no full N x N materialization).
 /// Returns true and populates `out` (method_used = "Reflection2D") when exact x->-x
 /// and y->-y mirror symmetry holds on atom positions, atom_lmax, and t_diag;
@@ -239,5 +259,44 @@ bool extrapolate_vector_mpe_rre(const c64* seq,
                                 int mode,
                                 std::vector<c64>& out,
                                 double* cond_est = nullptr);
+
+/// Surface point-group symmetry descriptor detected around an emitter atom.
+/// Supports C_6v (12), C_4v (8), C_3v (6), C_2v (4), C_s (2), and C_1 (1).
+struct PointGroupInfo {
+    std::string name = "C1";
+    int order = 1;           ///< |G| = 1, 2, 4, 6, 8, or 12
+    int n_fold = 1;          ///< Rotational order n in C_nv (1 for C_s / C_1)
+    bool has_mirror = false; ///< True iff at least one vertical mirror sigma_v exists
+    int n_orbits = 0;        ///< Number of symmetry-inequivalent atom orbits
+    std::vector<int> atom_to_orbit;  ///< [n_atoms] orbit index
+    std::vector<int> orbit_rep;      ///< [n_orbits] representative atom index
+    std::vector<int> orbit_mult;     ///< [n_orbits] multiplicity (1..|G|)
+    /// Exact permutation table: perm[op * n_atoms + a] = g_op(a)
+    std::vector<int> perm;
+    /// Rotation angle alpha_op (radians) and mirror flag for each group element op in [0..order-1]
+    std::vector<double> op_angle_rad;
+    std::vector<uint8_t> op_is_mirror;
+};
+
+/// Detects exact surface point-group symmetry G in {C_6v, C_4v, C_3v, C_2v, C_s, C_1}
+/// centered at (x_em, y_em) of emitter_atom_idx, checking atomic species (Z), positions
+/// within `tol_A`, and per-atom l_max compatibility.
+/// References: Tinkham, Group Theory and Quantum Mechanics (1964);
+///             Pendry, Low Energy Electron Diffraction (1974).
+PointGroupInfo detect_surface_point_group(const ClusterSpec& cluster,
+                                          int emitter_atom_idx = 0,
+                                          double tol_A = 1e-4);
+
+/// Live Layer-6 reciprocity self-audit probe: computes
+///   rel_asym = |u^T A_nat v - v^T A_nat u| / (|u^T A_nat v| + 1e-30)
+/// for random deterministic vectors u, v on A_nat = P_tilde T^{-1} - P_tilde G^0.
+/// Exact theory guarantees rel_asym ~ 1e-15 in FP64.
+double probe_reciprocity_symmetry(const ClusterSpec& cluster,
+                                  const RTRPlan* rtr_plan,
+                                  const FmmPlan* fmm_plan,
+                                  const TMatrixTable& tmat,
+                                  int energy_idx,
+                                  bool thermal = true,
+                                  double ramsauer_t_cutoff = 1e-12);
 
 } // namespace korringa

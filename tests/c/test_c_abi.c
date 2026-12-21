@@ -31,7 +31,7 @@ static void test_version_and_globals(void) {
 
     CHECK_TRUE(abi == 1U, "korringa_abi_version() must return 1U");
     CHECK_TRUE(ver != NULL && strlen(ver) > 0, "korringa_version_string() must be non-empty");
-    CHECK_TRUE(strcmp(ver, "0.4.0") == 0, "korringa_version_string() must equal 0.4.0");
+    CHECK_TRUE(strcmp(ver, "0.5.0") == 0, "korringa_version_string() must equal 0.5.0");
     CHECK_TRUE(dev >= -1, "korringa_active_device_id() must be >= -1");
     CHECK_TRUE(korringa_last_error() != NULL, "korringa_last_error() must never be NULL");
 

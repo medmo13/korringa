@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(korringa VERSION 0.4.0 LANGUAGES CXX C)
+project(korringa VERSION 0.5.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(ENABLE_NANOBIND "Use nanobind for Python bindings when found" ON)
 option(KORRINGA_USE_MEMORY_POOL "Enable persistent CUDA workspace memory pool" ON)
+option(KORRINGA_BUNDLE_TARIS "Build bundled Taris v0.2.0 potential/T-matrix engine" ON)
 set(ENABLE_CUDA "AUTO" CACHE STRING "Enable CUDA GPU backend: AUTO, ON, or OFF")
 set_property(CACHE ENABLE_CUDA PROPERTY STRINGS "AUTO" "ON" "OFF")
 
@@ -108,6 +109,17 @@ if(KORRINGA_USE_CUDA)
         CUDA_VISIBILITY_PRESET hidden
         CXX_VISIBILITY_PRESET hidden
     )
+endif()
+
+# Bundled Taris v0.2.0 (GPL-3.0-or-later) relativistic atomic/MPSE/T-matrix engine.
+# Built alongside korringa in a single CMake invocation (CPU-only when ENABLE_CUDA=OFF).
+if(KORRINGA_BUNDLE_TARIS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/taris/CMakeLists.txt")
+    set(TARIS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(TARIS_ENABLE_CUDA ${KORRINGA_USE_CUDA} CACHE BOOL "" FORCE)
+    set(TARIS_ENABLE_NATIVE_ARCH OFF CACHE BOOL "" FORCE)
+    set(TARIS_ENABLE_SANITIZERS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(extern/taris ${CMAKE_CURRENT_BINARY_DIR}/extern_taris)
+    target_compile_definitions(korringa_core PUBLIC KORRINGA_HAS_BUNDLED_TARIS=1)
 endif()
 
 set(nanobind_FOUND OFF)
@@ -223,3 +235,6 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS _korringa LIBRARY DESTINATION korringa)
+if(TARGET taris)
+    install(TARGETS taris LIBRARY DESTINATION korringa)
+endif()

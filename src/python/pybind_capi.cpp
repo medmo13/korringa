@@ -438,6 +438,12 @@ SolverMethod parse_enum_str<SolverMethod>(const std::string& t, const char* name
         return SolverMethod::RenormSeries_Omega;
     }
     if (t == "edgedpdag" || t == "dag") return SolverMethod::EdgeDP_DAG;
+    if (t == "blockpcocr" || t == "pcocr" || t == "blockpcocrpair2" || t == "blockpcocrpair4") {
+        return SolverMethod::Block_PCOCR;
+    }
+    if (t == "blockpcocrstartree" || t == "pcocrstartree" || t == "startree") {
+        return SolverMethod::Block_PCOCR_StarTree;
+    }
     throw std::invalid_argument(std::string("Unknown ") + name + ": " + t);
 }
 
@@ -833,6 +839,7 @@ PropagatorConfig parse_prop_cfg(PyObject* obj) {
     cfg.near_neighbor_cutoff_factor = opt_double(obj, "near_neighbor_cutoff_factor", cfg.near_neighbor_cutoff_factor);
     cfg.shell_gemm_tol_A = opt_double(obj, "shell_gemm_tol_A", cfg.shell_gemm_tol_A);
     cfg.shell_min_batch = opt_int(obj, "shell_min_batch", cfg.shell_min_batch);
+    cfg.shell_gemm_max_mb = opt_double(obj, "shell_gemm_max_mb", cfg.shell_gemm_max_mb);
     cfg.lattice_spacing_A = opt_double(obj, "lattice_spacing_A", cfg.lattice_spacing_A);
     cfg.ra_nu = opt_int(obj, "ra_nu", cfg.ra_nu);
     cfg.max_scattering_order = opt_int(obj, "max_scattering_order", cfg.max_scattering_order);
@@ -899,6 +906,10 @@ SolverConfig parse_solv_cfg(PyObject* obj) {
     cfg.cbs_use_osnabrugge_shift =
         opt_bool(obj, "cbs_use_osnabrugge_shift", cfg.cbs_use_osnabrugge_shift);
     cfg.cocg_block_atoms = opt_int(obj, "cocg_block_atoms", cfg.cocg_block_atoms);
+    cfg.pcocr_block_size = opt_int(obj, "pcocr_block_size", cfg.pcocr_block_size);
+    cfg.pcocr_recycle_k = opt_int(obj, "pcocr_recycle_k", cfg.pcocr_recycle_k);
+    cfg.star_root_atoms = opt_int(obj, "star_root_atoms", cfg.star_root_atoms);
+    cfg.ramsauer_t_cutoff = opt_double(obj, "ramsauer_t_cutoff", cfg.ramsauer_t_cutoff);
     return cfg;
 }
 

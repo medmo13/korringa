@@ -126,7 +126,7 @@ def _resolve_version() -> str:
     try:
         return importlib.metadata.version("korringa")
     except importlib.metadata.PackageNotFoundError:
-        return "0.4.0"
+        return "0.5.0"
 
 
 __version__ = _resolve_version()
@@ -2246,11 +2246,29 @@ SOLVER_CATALOG: Dict[int, Dict[str, Any]] = {
         "best_regime": "3D DAG nilpotent Edge-DP splitting (forward-GS or SGS along z/radial ordering)",
         "memory_scaling": "O(N_edges * N_lambda * q)",
     },
+    17: {
+        "id": 17,
+        "name": "block_pcocr",
+        "enum": "Block_PCOCR",
+        "aliases": ["block_pcocr", "pcocr", "block_pcocr_pair2", "block_pcocr_pair4"],
+        "category": "krylov_symmetric",
+        "best_regime": "P_tilde-native (+m,-m) pair2/4 Block PCOCR (O(1) memory, zero restarts, strong low-KE)",
+        "memory_scaling": "O(N_dim * b)",
+    },
+    18: {
+        "id": 18,
+        "name": "block_pcocr_startree",
+        "enum": "Block_PCOCR_StarTree",
+        "aliases": ["block_pcocr_startree", "pcocr_startree", "startree"],
+        "category": "krylov_symmetric_tree",
+        "best_regime": "StarRoot(Shell-1) symmetric LDL^T spanning-tree + Block PCOCR (RTR & FMM, low-KE)",
+        "memory_scaling": "O(N_dim * b + N_atoms * n_ch^2)",
+    },
 }
 
 
 def list_solvers() -> List[Dict[str, Any]]:
-    """Return metadata records for all 17 registered multiple-scattering solvers (0..16)."""
+    """Return metadata records for all 19 registered multiple-scattering solvers (0..18)."""
     return [dict(SOLVER_CATALOG[k]) for k in sorted(SOLVER_CATALOG)]
 
 

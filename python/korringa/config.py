@@ -12,7 +12,7 @@ from pathlib import Path, PurePath
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
 import numpy as np
 
-KORRINGA_CONFIG_SCHEMA = "korringa.config/v0.4.0"
+KORRINGA_CONFIG_SCHEMA = "korringa.config/v0.5.0"
 _SUPPORTED_CONFIG_SCHEMAS = frozenset({
     "korringa.config/v0.1.4",
     "korringa.config/v0.1.5",
@@ -88,6 +88,7 @@ class PropagatorConfig:
     near_neighbor_cutoff_factor: float = 1.15
     shell_gemm_tol_A: float = 1e-5
     shell_min_batch: int = 4
+    shell_gemm_max_mb: float = 256.0
     lattice_spacing_A: float = 0.0
     ra_nu: int = 3
     max_scattering_order: int = 8
@@ -164,6 +165,10 @@ class SolverConfig:
     enable_reflection_symmetry: bool = False
     cbs_use_osnabrugge_shift: bool = True
     cocg_block_atoms: int = 1
+    pcocr_block_size: int = 2
+    pcocr_recycle_k: int = 0
+    star_root_atoms: int = 13
+    ramsauer_t_cutoff: float = 1e-12
 
     def to_c_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -240,6 +245,8 @@ _ENUM_VALUES: Dict[str, frozenset[str]] = {
         "fgmrespmultigrid", "pmultigrid", "pmg", "outwardsweep", "sweep",
         "fgmressweep", "gmressweep", "renormseriesomega", "omegaseries", "renormomega",
         "edgedpdag", "dag",
+        "blockpcocr", "pcocr", "blockpcocrpair2", "blockpcocrpair4",
+        "blockpcocrstartree", "pcocrstartree", "startree",
     }),
     "pol_mode": frozenset({
         "fixedlinear", "fixed", "linear", "goniometerlinear", "goniometer",
@@ -582,6 +589,10 @@ class KorringaConfig:
         _require_bool(solv.enable_reflection_symmetry, "solver.enable_reflection_symmetry")
         _require_bool(solv.cbs_use_osnabrugge_shift, "solver.cbs_use_osnabrugge_shift")
         _require_int(solv.cocg_block_atoms, "solver.cocg_block_atoms", min_val=1)
+        _require_int(solv.pcocr_block_size, "solver.pcocr_block_size", min_val=1)
+        _require_int(solv.pcocr_recycle_k, "solver.pcocr_recycle_k", min_val=0)
+        _require_int(solv.star_root_atoms, "solver.star_root_atoms", min_val=1)
+        _require_float(solv.ramsauer_t_cutoff, "solver.ramsauer_t_cutoff", min_val=0.0)
 
         # --- PostConfig ---
         post = self.post

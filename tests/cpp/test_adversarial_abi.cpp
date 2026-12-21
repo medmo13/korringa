@@ -242,8 +242,8 @@ bool test_globals_version_utf8_and_null_handles() {
     const char* ver = korringa_version_string();
     CHECK_TRUE(ver != nullptr && std::strlen(ver) > 0, "korringa_version_string() must be non-empty");
     CHECK_TRUE(is_valid_utf8(ver), "korringa_version_string() must be valid UTF-8");
-    CHECK_TRUE(ver != nullptr && std::strcmp(ver, "0.4.0") == 0,
-               "korringa_version_string() must equal '0.4.0'");
+    CHECK_TRUE(ver != nullptr && std::strcmp(ver, "0.5.0") == 0,
+               "korringa_version_string() must equal '0.5.0'");
 
     CHECK_TRUE(korringa_active_device_id() >= -1, "korringa_active_device_id() must be >= -1");
     check_last_error_contract(false, "initial korringa_last_error()");
@@ -907,7 +907,7 @@ bool test_invalid_enums() {
     const korringa_solver_options_t base_opts = make_cpu_opts();
     korringa_scan_result_t res = make_empty_result();
 
-    for (int32_t bad_m : {-1, -100, 17, 18, 99, INT32_MIN, INT32_MAX}) {
+    for (int32_t bad_m : {-1, -100, 19, 20, 99, INT32_MIN, INT32_MAX}) {
         korringa_solver_options_t o = base_opts;
         o.method_id = bad_m;
         check_status(korringa_context_run_polar_scan(ctx, 100.0, 2U, theta, phi, &o, &res),

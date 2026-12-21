@@ -1542,7 +1542,7 @@ SolverOutput solve_sym_ldl_cpu(const ClusterSpec& cluster,
     // Limit single-threaded BLAS inside OpenMP Schur loops
     SingleThreadBlasGuard blas_guard;
 
-    SymGauge g = build_sym_gauge(lay, t_diag, 1e-12);
+    SymGauge g = build_sym_gauge(lay, t_diag, std::max(0.0, cfg.ramsauer_t_cutoff));
     std::vector<int> act_idx, inact_idx;
     act_idx.reserve(N);
     for (int i = 0; i < N; ++i) {
@@ -1649,7 +1649,7 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
         return fb;
     }
 
-    SymGauge g = build_sym_gauge(lay, t_diag, 1e-12);
+    SymGauge g = build_sym_gauge(lay, t_diag, std::max(0.0, cfg.ramsauer_t_cutoff));
     if (g.all_inactive) {
         SolverOutput out;
         out.n_atoms = lay.n_atoms;
@@ -2763,6 +2763,1389 @@ bool solve_reflection_sectors_cpu(const ClusterSpec& cluster,
     out.timings.simd_isa_used = simd_isa_name(detect_cpu_capabilities().best_isa);
     if (fallback_reason_out) fallback_reason_out->clear();
     return true;
+}
+
+// ============================================================================
+// Internal Helpers: Complex LU for small b x b blocks & StarRoot(Shell-1) LDL^T
+// ============================================================================
+
+namespace {
+
+/// Solves a tiny row-major [b x b] complex linear system A * X = B (X, B are [b x m])
+/// via partial-pivoted Gaussian elimination. Returns false if singular/non-finite.
+bool solve_small_complex_lu(int b, int m, const c64* A_in, const c64* B_in, c64* X_out) {
+    if (b <= 0 || m <= 0) return false;
+    std::vector<c64> A(A_in, A_in + static_cast<size_t>(b) * b);
+    std::vector<c64> B(B_in, B_in + static_cast<size_t>(b) * m);
+    double max_a = 0.0;
+    for (const c64& v : A) {
+        if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) return false;
+        max_a = std::max(max_a, std::abs(v));
+    }
+    if (max_a <= 0.0) return false;
+    const double piv_floor = 1e-28 * max_a;
+
+    for (int k = 0; k < b; ++k) {
+        int piv = k;
+        double best = std::abs(A[static_cast<size_t>(k) * b + k]);
+        for (int i = k + 1; i < b; ++i) {
+            double v = std::abs(A[static_cast<size_t>(i) * b + k]);
+            if (v > best) {
+                best = v;
+                piv = i;
+            }
+        }
+        if (best <= piv_floor || !std::isfinite(best)) return false;
+        if (piv != k) {
+            for (int j = k; j < b; ++j) {
+                std::swap(A[static_cast<size_t>(k) * b + j], A[static_cast<size_t>(piv) * b + j]);
+            }
+            for (int j = 0; j < m; ++j) {
+                std::swap(B[static_cast<size_t>(k) * m + j], B[static_cast<size_t>(piv) * m + j]);
+            }
+        }
+        c64 diag = A[static_cast<size_t>(k) * b + k];
+        for (int i = k + 1; i < b; ++i) {
+            c64 fac = A[static_cast<size_t>(i) * b + k] / diag;
+            A[static_cast<size_t>(i) * b + k] = c64(0.0, 0.0);
+            for (int j = k + 1; j < b; ++j) {
+                A[static_cast<size_t>(i) * b + j] -= fac * A[static_cast<size_t>(k) * b + j];
+            }
+            for (int j = 0; j < m; ++j) {
+                B[static_cast<size_t>(i) * m + j] -= fac * B[static_cast<size_t>(k) * m + j];
+            }
+        }
+    }
+
+    for (int i = b - 1; i >= 0; --i) {
+        c64 diag = A[static_cast<size_t>(i) * b + i];
+        for (int j = 0; j < m; ++j) {
+            c64 s = B[static_cast<size_t>(i) * m + j];
+            for (int k = i + 1; k < b; ++k) {
+                s -= A[static_cast<size_t>(i) * b + k] * X_out[static_cast<size_t>(k) * m + j];
+            }
+            c64 xv = s / diag;
+            if (!std::isfinite(xv.real()) || !std::isfinite(xv.imag())) return false;
+            X_out[static_cast<size_t>(i) * m + j] = xv;
+        }
+    }
+    return true;
+}
+
+/// Exact complex-symmetric LDL^T factorization with symmetric rook/diagonal
+/// pivoting for a dense [n x n] row-major complex-symmetric matrix S = S^T.
+/// Preserves symmetry algebraically: P S P^T = L D L^T.
+/// Reference: Duff, Reid, Munksgaard & Nielsen (1979); Bunch & Kaufman (1977).
+struct DenseSymLDLT {
+    int n = 0;
+    std::vector<c64> L;          ///< [n x n] unit lower-triangular row-major
+    std::vector<c64> D;          ///< [n x n] block-diagonal (1x1 or 2x2) stored via pivot_sz
+    std::vector<int> piv_perm;   ///< permutation: permuted idx -> original idx
+    std::vector<int> piv_sz;     ///< block size 1, 2, or 0 (continuation of previous 2x2)
+    bool valid = false;
+
+    bool factor(int dim, const c64* S_in) {
+        n = dim;
+        valid = false;
+        if (n <= 0) return false;
+        std::vector<c64> A(static_cast<size_t>(n) * n);
+        // Symmetrize explicitly against 1e-16 roundoff
+        for (int i = 0; i < n; ++i) {
+            for (int j = i; j < n; ++j) {
+                c64 v = 0.5 * (S_in[static_cast<size_t>(i) * n + j] +
+                               S_in[static_cast<size_t>(j) * n + i]);
+                if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) return false;
+                A[static_cast<size_t>(i) * n + j] = v;
+                A[static_cast<size_t>(j) * n + i] = v;
+            }
+        }
+        L.assign(static_cast<size_t>(n) * n, c64(0.0, 0.0));
+        D.assign(static_cast<size_t>(n) * 2, c64(0.0, 0.0)); // [k*2+0] = d_kk, [k*2+1] = d_{k,k+1}
+        piv_perm.resize(n);
+        piv_sz.assign(n, 0);
+        for (int i = 0; i < n; ++i) piv_perm[i] = i;
+
+        auto sym_swap = [&](int p, int q) {
+            if (p == q) return;
+            std::swap(piv_perm[p], piv_perm[q]);
+            for (int j = 0; j < n; ++j) std::swap(A[static_cast<size_t>(p) * n + j], A[static_cast<size_t>(q) * n + j]);
+            for (int i = 0; i < n; ++i) std::swap(A[static_cast<size_t>(i) * n + p], A[static_cast<size_t>(i) * n + q]);
+            for (int j = 0; j < std::min(p, q); ++j) {
+                std::swap(L[static_cast<size_t>(p) * n + j], L[static_cast<size_t>(q) * n + j]);
+            }
+        };
+
+        const double alpha_bk = 0.6403882032022076; // (1 + sqrt(17)) / 8
+        int k = 0;
+        while (k < n) {
+            int rem = n - k;
+            if (rem == 1) {
+                c64 d = A[static_cast<size_t>(k) * n + k];
+                if (std::abs(d) < 1e-28) return false;
+                D[static_cast<size_t>(k) * 2] = d;
+                L[static_cast<size_t>(k) * n + k] = c64(1.0, 0.0);
+                piv_sz[k] = 1;
+                ++k;
+                continue;
+            }
+            // Choose largest diagonal vs off-diagonal (Bunch-Kaufman for complex-symmetric)
+            int r_max = k;
+            double d_max = std::abs(A[static_cast<size_t>(k) * n + k]);
+            for (int i = k + 1; i < n; ++i) {
+                double dv = std::abs(A[static_cast<size_t>(i) * n + i]);
+                if (dv > d_max) {
+                    d_max = dv;
+                    r_max = i;
+                }
+            }
+            if (r_max != k) sym_swap(k, r_max);
+            double abs_akk = std::abs(A[static_cast<size_t>(k) * n + k]);
+            int imax = k + 1;
+            double col_max = 0.0;
+            for (int i = k + 1; i < n; ++i) {
+                double cv = std::abs(A[static_cast<size_t>(i) * n + k]);
+                if (cv > col_max) {
+                    col_max = cv;
+                    imax = i;
+                }
+            }
+            if (std::max(abs_akk, col_max) < 1e-28) return false;
+            if (abs_akk >= alpha_bk * col_max) {
+                // 1x1 pivot
+                c64 d = A[static_cast<size_t>(k) * n + k];
+                c64 dinv = c64(1.0, 0.0) / d;
+                D[static_cast<size_t>(k) * 2] = d;
+                piv_sz[k] = 1;
+                L[static_cast<size_t>(k) * n + k] = c64(1.0, 0.0);
+                for (int i = k + 1; i < n; ++i) {
+                    L[static_cast<size_t>(i) * n + k] = A[static_cast<size_t>(i) * n + k] * dinv;
+                }
+                for (int i = k + 1; i < n; ++i) {
+                    c64 li_d = A[static_cast<size_t>(i) * n + k];
+                    for (int j = i; j < n; ++j) {
+                        c64 upd = li_d * L[static_cast<size_t>(j) * n + k];
+                        A[static_cast<size_t>(i) * n + j] -= upd;
+                        A[static_cast<size_t>(j) * n + i] = A[static_cast<size_t>(i) * n + j];
+                    }
+                }
+                ++k;
+            } else {
+                // 2x2 symmetric pivot (k, imax)
+                sym_swap(k + 1, imax);
+                c64 d00 = A[static_cast<size_t>(k) * n + k];
+                c64 d01 = A[static_cast<size_t>(k) * n + (k + 1)];
+                c64 d11 = A[static_cast<size_t>(k + 1) * n + (k + 1)];
+                c64 det = d00 * d11 - d01 * d01;
+                if (std::abs(det) < 1e-30) return false;
+                c64 idet = c64(1.0, 0.0) / det;
+                D[static_cast<size_t>(k) * 2 + 0] = d00;
+                D[static_cast<size_t>(k) * 2 + 1] = d01;
+                D[static_cast<size_t>(k + 1) * 2 + 0] = d11;
+                piv_sz[k] = 2;
+                piv_sz[k + 1] = 0;
+                L[static_cast<size_t>(k) * n + k] = c64(1.0, 0.0);
+                L[static_cast<size_t>(k + 1) * n + (k + 1)] = c64(1.0, 0.0);
+                for (int i = k + 2; i < n; ++i) {
+                    c64 a0 = A[static_cast<size_t>(i) * n + k];
+                    c64 a1 = A[static_cast<size_t>(i) * n + (k + 1)];
+                    L[static_cast<size_t>(i) * n + k] = (d11 * a0 - d01 * a1) * idet;
+                    L[static_cast<size_t>(i) * n + (k + 1)] = (-d01 * a0 + d00 * a1) * idet;
+                }
+                for (int i = k + 2; i < n; ++i) {
+                    c64 a0 = A[static_cast<size_t>(i) * n + k];
+                    c64 a1 = A[static_cast<size_t>(i) * n + (k + 1)];
+                    for (int j = i; j < n; ++j) {
+                        c64 upd = a0 * L[static_cast<size_t>(j) * n + k] +
+                                  a1 * L[static_cast<size_t>(j) * n + (k + 1)];
+                        A[static_cast<size_t>(i) * n + j] -= upd;
+                        A[static_cast<size_t>(j) * n + i] = A[static_cast<size_t>(i) * n + j];
+                    }
+                }
+                k += 2;
+            }
+        }
+        valid = true;
+        return true;
+    }
+
+    void solve(const c64* b_row, c64* x_row, int m) const {
+        std::vector<c64> w(static_cast<size_t>(n) * m);
+        // Permute b -> w
+        for (int i = 0; i < n; ++i) {
+            std::copy_n(b_row + static_cast<size_t>(piv_perm[i]) * m, m,
+                        w.data() + static_cast<size_t>(i) * m);
+        }
+        // Forward substitution L y = w
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < i; ++j) {
+                c64 lij = L[static_cast<size_t>(i) * n + j];
+                if (lij == c64(0.0, 0.0)) continue;
+                for (int c = 0; c < m; ++c) {
+                    w[static_cast<size_t>(i) * m + c] -= lij * w[static_cast<size_t>(j) * m + c];
+                }
+            }
+        }
+        // Diagonal block solve D z = y
+        int k = 0;
+        while (k < n) {
+            if (piv_sz[k] == 1) {
+                c64 dinv = c64(1.0, 0.0) / D[static_cast<size_t>(k) * 2];
+                for (int c = 0; c < m; ++c) w[static_cast<size_t>(k) * m + c] *= dinv;
+                ++k;
+            } else {
+                c64 d00 = D[static_cast<size_t>(k) * 2 + 0];
+                c64 d01 = D[static_cast<size_t>(k) * 2 + 1];
+                c64 d11 = D[static_cast<size_t>(k + 1) * 2 + 0];
+                c64 idet = c64(1.0, 0.0) / (d00 * d11 - d01 * d01);
+                for (int c = 0; c < m; ++c) {
+                    c64 y0 = w[static_cast<size_t>(k) * m + c];
+                    c64 y1 = w[static_cast<size_t>(k + 1) * m + c];
+                    w[static_cast<size_t>(k) * m + c] = (d11 * y0 - d01 * y1) * idet;
+                    w[static_cast<size_t>(k + 1) * m + c] = (-d01 * y0 + d00 * y1) * idet;
+                }
+                k += 2;
+            }
+        }
+        // Backward substitution L^T u = z
+        for (int i = n - 1; i >= 0; --i) {
+            for (int j = i + 1; j < n; ++j) {
+                c64 lji = L[static_cast<size_t>(j) * n + i];
+                if (lji == c64(0.0, 0.0)) continue;
+                for (int c = 0; c < m; ++c) {
+                    w[static_cast<size_t>(i) * m + c] -= lji * w[static_cast<size_t>(j) * m + c];
+                }
+            }
+        }
+        // Inverse permutation u -> x
+        for (int i = 0; i < n; ++i) {
+            std::copy_n(w.data() + static_cast<size_t>(i) * m, m,
+                        x_row + static_cast<size_t>(piv_perm[i]) * m);
+        }
+    }
+};
+
+/// Builds exact P_tilde-symmetric operator block A_nat[sub, sub] via RTRPlan (or
+/// fallback matrix-free probes when only FmmPlan is supplied).
+/// Convention: (G^0)^T = P_tilde G^0 P_tilde, A_nat = P_tilde T^{-1} - P_tilde G^0 = A_nat^T.
+void assemble_anat_subblock(const AtomLayout& lay,
+                            const RTRPlan* rtr_plan,
+                            const FmmPlan* fmm_plan,
+                            const SymGauge& g,
+                            const std::vector<c64>& t_diag,
+                            const std::vector<int>& sub_atoms,
+                            std::vector<c64>& sub_A_rowmajor,
+                            int& sub_dim_out) {
+    const int n_sub = static_cast<int>(sub_atoms.size());
+    int dim = 0;
+    std::vector<int> sub_off(n_sub + 1, 0);
+    for (int i = 0; i < n_sub; ++i) {
+        int a = sub_atoms[i];
+        sub_off[i] = dim;
+        dim += lay.atom_offset[a + 1] - lay.atom_offset[a];
+    }
+    sub_off[n_sub] = dim;
+    sub_dim_out = dim;
+    sub_A_rowmajor.assign(static_cast<size_t>(dim) * dim, c64(0.0, 0.0));
+    if (dim == 0) return;
+
+    // Collect full (I - T G^0) subblock into col-major buffer
+    std::vector<c64> M_col(static_cast<size_t>(dim) * dim, c64(0.0, 0.0));
+    if (rtr_plan != nullptr) {
+        assemble_subblock_cpu_f64(*rtr_plan, sub_atoms.data(), n_sub, t_diag.data(), M_col.data());
+    } else if (fmm_plan != nullptr) {
+        // Fallback: probe via FMM for tiny root subblocks (<= ~13 atoms)
+        std::vector<c64> E(static_cast<size_t>(lay.n_dim) * dim, c64(0.0, 0.0));
+        std::vector<c64> G(static_cast<size_t>(lay.n_dim) * dim, c64(0.0, 0.0));
+        for (int i = 0; i < n_sub; ++i) {
+            int a = sub_atoms[i];
+            int sz_a = lay.atom_offset[a + 1] - lay.atom_offset[a];
+            for (int k = 0; k < sz_a; ++k) {
+                E[static_cast<size_t>(lay.atom_offset[a] + k) * dim + (sub_off[i] + k)] = c64(1.0, 0.0);
+            }
+        }
+        apply_g0_fmm(*fmm_plan, E.data(), G.data(), dim, false, false);
+        for (int i = 0; i < n_sub; ++i) {
+            int a = sub_atoms[i];
+            int sz_a = lay.atom_offset[a + 1] - lay.atom_offset[a];
+            for (int k = 0; k < sz_a; ++k) {
+                int r_glob = lay.atom_offset[a] + k;
+                int r_loc = sub_off[i] + k;
+                c64 td = t_diag[r_glob];
+                for (int c_loc = 0; c_loc < dim; ++c_loc) {
+                    c64 val = -td * G[static_cast<size_t>(r_glob) * dim + c_loc];
+                    if (r_loc == c_loc) val += c64(1.0, 0.0);
+                    M_col[static_cast<size_t>(c_loc) * dim + r_loc] = val;
+                }
+            }
+        }
+    }
+
+    // Left-scale each atom block by P_tilde * T^{-1} (on inactive channels, keep P_tilde * I)
+    for (int i = 0; i < n_sub; ++i) {
+        int a = sub_atoms[i];
+        int base_g = lay.atom_offset[a];
+        int sz_a = lay.atom_offset[a + 1] - base_g;
+        for (int k = 0; k < sz_a; ++k) {
+            int r_glob = base_g + k;
+            int pr_glob = g.perm[r_glob];
+            int pr_loc = sub_off[i] + (pr_glob - base_g);
+            int r_loc = sub_off[i] + k;
+            c64 fac = g.active[pr_glob] ? (g.sign[r_glob] / t_diag[pr_glob]) : c64(g.sign[r_glob], 0.0);
+            for (int c_loc = 0; c_loc < dim; ++c_loc) {
+                sub_A_rowmajor[static_cast<size_t>(r_loc) * dim + c_loc] =
+                    fac * M_col[static_cast<size_t>(c_loc) * dim + pr_loc];
+            }
+        }
+    }
+    // Enforce exact floating-point symmetry
+    for (int i = 0; i < dim; ++i) {
+        for (int j = i + 1; j < dim; ++j) {
+            c64 v = 0.5 * (sub_A_rowmajor[static_cast<size_t>(i) * dim + j] +
+                           sub_A_rowmajor[static_cast<size_t>(j) * dim + i]);
+            sub_A_rowmajor[static_cast<size_t>(i) * dim + j] = v;
+            sub_A_rowmajor[static_cast<size_t>(j) * dim + i] = v;
+        }
+    }
+}
+
+/// StarRoot(Shell-1) symmetric LDL^T zero-fill spanning-tree preconditioner on A_nat.
+/// Groups the emitter + its 1st coordination shell into a single dense symmetric root
+/// super-node R, then connects all remaining atoms via a Prim MST zero-fill tree rooted
+/// at R. Leaf-to-root symmetric Schur elimination (S_pp -= E_pc D_cc^{-1} E_pc^T)
+/// preserves EXACT complex symmetry M^{-1} = (M^{-1})^T required by Block_PCOCR.
+struct StarRootTreePrecond {
+    int n_atoms = 0;
+    int n_dim = 0;
+    std::vector<int> root_atoms;
+    std::vector<int> root_glob_map; // [root_dim] -> global row
+    DenseSymLDLT root_ldlt;
+
+    // Non-root tree nodes ordered parent-before-child (BFS order)
+    struct TreeNode {
+        int atom = -1;
+        int parent = -1;          ///< global atom index (-1 if root)
+        int parent_is_root = 0;   ///< 1 if parent is in root_atoms
+        int sz = 0;
+        int p_sz = 0;
+        std::vector<c64> E_pc;    ///< [p_sz x sz] symmetric off-diagonal block A_nat[parent, child]
+        DenseSymLDLT diag_ldlt;   ///< factored Schur complement S_cc [sz x sz]
+    };
+    std::vector<TreeNode> nodes;  ///< BFS order (parents before children)
+    std::vector<int> atom_to_node;
+    std::vector<uint8_t> is_root_atom;
+    std::vector<int> atom_offset;
+    bool valid = false;
+
+    bool build(const ClusterSpec& cluster,
+               const AtomLayout& lay,
+               const RTRPlan* rtr_plan,
+               const FmmPlan* fmm_plan,
+               const SymGauge& g,
+               const std::vector<c64>& t_diag,
+               int anchor_atom,
+               int star_root_atoms) {
+        valid = false;
+        n_atoms = lay.n_atoms;
+        n_dim = lay.n_dim;
+        atom_offset = lay.atom_offset;
+        if (n_atoms <= 0 || n_dim <= 0) return false;
+        // Skip FMM tree edge assembly if no RTRPlan is available unless cluster is small
+        const int eff_root_n = std::clamp(star_root_atoms, 1, std::min(n_atoms, 24));
+        const int anc = std::clamp(anchor_atom, 0, n_atoms - 1);
+
+        // 1. Pick root super-node: anchor + (eff_root_n - 1) nearest neighbors
+        std::vector<std::pair<double, int>> dists;
+        dists.reserve(n_atoms);
+        const auto& pa = cluster.atoms[anc];
+        for (int a = 0; a < n_atoms; ++a) {
+            double dx = cluster.atoms[a].x - pa.x;
+            double dy = cluster.atoms[a].y - pa.y;
+            double dz = cluster.atoms[a].z - pa.z;
+            dists.push_back({dx * dx + dy * dy + dz * dz, a});
+        }
+        std::sort(dists.begin(), dists.end());
+        root_atoms.clear();
+        is_root_atom.assign(n_atoms, 0);
+        for (int i = 0; i < eff_root_n; ++i) {
+            int a = dists[i].second;
+            root_atoms.push_back(a);
+            is_root_atom[a] = 1;
+        }
+        root_glob_map.clear();
+        for (int a : root_atoms) {
+            for (int r = atom_offset[a]; r < atom_offset[a + 1]; ++r) root_glob_map.push_back(r);
+        }
+
+        // 2. Assemble dense root block A_nat[R, R]
+        std::vector<c64> root_A;
+        int root_dim = 0;
+        assemble_anat_subblock(lay, rtr_plan, fmm_plan, g, t_diag, root_atoms, root_A, root_dim);
+        if (root_dim <= 0) return false;
+
+        // 3. Build Prim MST attaching remaining atoms to root super-node R
+        std::vector<uint8_t> in_tree = is_root_atom;
+        std::vector<double> best_d2(n_atoms, std::numeric_limits<double>::infinity());
+        std::vector<int> best_par(n_atoms, -1);
+        for (int a = 0; a < n_atoms; ++a) {
+            if (in_tree[a]) continue;
+            for (int r : root_atoms) {
+                double dx = cluster.atoms[a].x - cluster.atoms[r].x;
+                double dy = cluster.atoms[a].y - cluster.atoms[r].y;
+                double dz = cluster.atoms[a].z - cluster.atoms[r].z;
+                double d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < best_d2[a]) {
+                    best_d2[a] = d2;
+                    best_par[a] = r;
+                }
+            }
+        }
+        atom_to_node.assign(n_atoms, -1);
+        nodes.clear();
+        nodes.reserve(n_atoms - eff_root_n);
+
+        // Map global atom -> offset inside root_A
+        std::vector<int> root_atom_off(n_atoms, -1);
+        int roff = 0;
+        for (int a : root_atoms) {
+            root_atom_off[a] = roff;
+            roff += atom_offset[a + 1] - atom_offset[a];
+        }
+
+        // Store per-node mutable Schur diagonal blocks
+        std::vector<std::vector<c64>> node_diag;
+        node_diag.reserve(n_atoms - eff_root_n);
+
+        const int n_attach = n_atoms - eff_root_n;
+        for (int step = 0; step < n_attach; ++step) {
+            int pick = -1;
+            double pick_d2 = std::numeric_limits<double>::infinity();
+            for (int a = 0; a < n_atoms; ++a) {
+                if (!in_tree[a] && best_d2[a] < pick_d2) {
+                    pick_d2 = best_d2[a];
+                    pick = a;
+                }
+            }
+            if (pick < 0) break;
+            in_tree[pick] = 1;
+            int par = best_par[pick];
+            TreeNode tn;
+            tn.atom = pick;
+            tn.parent = par;
+            tn.parent_is_root = is_root_atom[par];
+            tn.sz = atom_offset[pick + 1] - atom_offset[pick];
+            tn.p_sz = atom_offset[par + 1] - atom_offset[par];
+
+            // Assemble 2-atom edge block [par, pick] to extract E_pc & initial D_cc
+            std::vector<int> pair_atoms = {par, pick};
+            std::vector<c64> pair_A;
+            int pair_dim = 0;
+            assemble_anat_subblock(lay, rtr_plan, fmm_plan, g, t_diag, pair_atoms, pair_A, pair_dim);
+            tn.E_pc.assign(static_cast<size_t>(tn.p_sz) * tn.sz, c64(0.0, 0.0));
+            for (int i = 0; i < tn.p_sz; ++i) {
+                for (int j = 0; j < tn.sz; ++j) {
+                    tn.E_pc[static_cast<size_t>(i) * tn.sz + j] =
+                        pair_A[static_cast<size_t>(i) * pair_dim + (tn.p_sz + j)];
+                }
+            }
+            std::vector<c64> Dcc(static_cast<size_t>(tn.sz) * tn.sz, c64(0.0, 0.0));
+            for (int i = 0; i < tn.sz; ++i) {
+                for (int j = 0; j < tn.sz; ++j) {
+                    Dcc[static_cast<size_t>(i) * tn.sz + j] =
+                        pair_A[static_cast<size_t>(tn.p_sz + i) * pair_dim + (tn.p_sz + j)];
+                }
+            }
+            atom_to_node[pick] = static_cast<int>(nodes.size());
+            nodes.push_back(std::move(tn));
+            node_diag.push_back(std::move(Dcc));
+
+            // Update Prim frontier distances
+            for (int a = 0; a < n_atoms; ++a) {
+                if (in_tree[a]) continue;
+                double dx = cluster.atoms[a].x - cluster.atoms[pick].x;
+                double dy = cluster.atoms[a].y - cluster.atoms[pick].y;
+                double dz = cluster.atoms[a].z - cluster.atoms[pick].z;
+                double d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < best_d2[a]) {
+                    best_d2[a] = d2;
+                    best_par[a] = pick;
+                }
+            }
+        }
+
+        // 4. Bottom-up symmetric Schur elimination (leaves -> root)
+        std::vector<c64> tmp_sol;
+        for (int idx = static_cast<int>(nodes.size()) - 1; idx >= 0; --idx) {
+            TreeNode& tn = nodes[idx];
+            if (!tn.diag_ldlt.factor(tn.sz, node_diag[idx].data())) return false;
+            // Compute W^T = D_cc^{-1} E_pc^T  [sz x p_sz]
+            std::vector<c64> Et(static_cast<size_t>(tn.sz) * tn.p_sz);
+            for (int i = 0; i < tn.p_sz; ++i) {
+                for (int j = 0; j < tn.sz; ++j) {
+                    Et[static_cast<size_t>(j) * tn.p_sz + i] = tn.E_pc[static_cast<size_t>(i) * tn.sz + j];
+                }
+            }
+            tmp_sol.resize(Et.size());
+            tn.diag_ldlt.solve(Et.data(), tmp_sol.data(), tn.p_sz);
+
+            // Schur update: S_pp -= E_pc * tmp_sol  (symmetric!)
+            if (tn.parent_is_root) {
+                int pr = root_atom_off[tn.parent];
+                for (int i = 0; i < tn.p_sz; ++i) {
+                    for (int j = i; j < tn.p_sz; ++j) {
+                        c64 s(0.0, 0.0);
+                        for (int k = 0; k < tn.sz; ++k) {
+                            s += tn.E_pc[static_cast<size_t>(i) * tn.sz + k] *
+                                 tmp_sol[static_cast<size_t>(k) * tn.p_sz + j];
+                        }
+                        root_A[static_cast<size_t>(pr + i) * root_dim + (pr + j)] -= s;
+                        root_A[static_cast<size_t>(pr + j) * root_dim + (pr + i)] =
+                            root_A[static_cast<size_t>(pr + i) * root_dim + (pr + j)];
+                    }
+                }
+            } else {
+                int pid = atom_to_node[tn.parent];
+                if (pid < 0) return false;
+                auto& Spp = node_diag[pid];
+                for (int i = 0; i < tn.p_sz; ++i) {
+                    for (int j = i; j < tn.p_sz; ++j) {
+                        c64 s(0.0, 0.0);
+                        for (int k = 0; k < tn.sz; ++k) {
+                            s += tn.E_pc[static_cast<size_t>(i) * tn.sz + k] *
+                                 tmp_sol[static_cast<size_t>(k) * tn.p_sz + j];
+                        }
+                        Spp[static_cast<size_t>(i) * tn.p_sz + j] -= s;
+                        Spp[static_cast<size_t>(j) * tn.p_sz + i] = Spp[static_cast<size_t>(i) * tn.p_sz + j];
+                    }
+                }
+            }
+        }
+
+        if (!root_ldlt.factor(root_dim, root_A.data())) return false;
+        valid = true;
+        return true;
+    }
+
+    /// Applies exact symmetric preconditioner z = M^{-1} r  (r, z row-major [n_dim x m]).
+    void apply(const c64* r_row, c64* z_row, int m) const {
+        if (!valid) {
+            std::copy_n(r_row, static_cast<size_t>(n_dim) * m, z_row);
+            return;
+        }
+        std::vector<c64> w(r_row, r_row + static_cast<size_t>(n_dim) * m);
+        std::vector<c64> tmp_c, tmp_p;
+
+        // 1. Forward elimination (leaves -> root)
+        for (int idx = static_cast<int>(nodes.size()) - 1; idx >= 0; --idx) {
+            const TreeNode& tn = nodes[idx];
+            tmp_c.resize(static_cast<size_t>(tn.sz) * m);
+            tn.diag_ldlt.solve(w.data() + static_cast<size_t>(atom_offset[tn.atom]) * m, tmp_c.data(), m);
+            c64* wp = w.data() + static_cast<size_t>(atom_offset[tn.parent]) * m;
+            for (int i = 0; i < tn.p_sz; ++i) {
+                for (int c = 0; c < m; ++c) {
+                    c64 s(0.0, 0.0);
+                    for (int k = 0; k < tn.sz; ++k) {
+                        s += tn.E_pc[static_cast<size_t>(i) * tn.sz + k] *
+                             tmp_c[static_cast<size_t>(k) * m + c];
+                    }
+                    wp[static_cast<size_t>(i) * m + c] -= s;
+                }
+            }
+        }
+
+        // 2. Dense symmetric LDL^T solve on root super-node R
+        const int root_dim = static_cast<int>(root_glob_map.size());
+        std::vector<c64> rb(static_cast<size_t>(root_dim) * m);
+        std::vector<c64> rx(static_cast<size_t>(root_dim) * m);
+        for (int i = 0; i < root_dim; ++i) {
+            std::copy_n(w.data() + static_cast<size_t>(root_glob_map[i]) * m, m,
+                        rb.data() + static_cast<size_t>(i) * m);
+        }
+        root_ldlt.solve(rb.data(), rx.data(), m);
+        for (int i = 0; i < root_dim; ++i) {
+            std::copy_n(rx.data() + static_cast<size_t>(i) * m, m,
+                        z_row + static_cast<size_t>(root_glob_map[i]) * m);
+        }
+
+        // 3. Backward substitution (root -> leaves)
+        for (int idx = 0; idx < static_cast<int>(nodes.size()); ++idx) {
+            const TreeNode& tn = nodes[idx];
+            const c64* zp = z_row + static_cast<size_t>(atom_offset[tn.parent]) * m;
+            tmp_c.resize(static_cast<size_t>(tn.sz) * m);
+            std::copy_n(w.data() + static_cast<size_t>(atom_offset[tn.atom]) * m,
+                        static_cast<size_t>(tn.sz) * m, tmp_c.data());
+            for (int k = 0; k < tn.sz; ++k) {
+                for (int c = 0; c < m; ++c) {
+                    c64 s(0.0, 0.0);
+                    for (int i = 0; i < tn.p_sz; ++i) {
+                        s += tn.E_pc[static_cast<size_t>(i) * tn.sz + k] *
+                             zp[static_cast<size_t>(i) * m + c];
+                    }
+                    tmp_c[static_cast<size_t>(k) * m + c] -= s;
+                }
+            }
+            tn.diag_ldlt.solve(tmp_c.data(),
+                               z_row + static_cast<size_t>(atom_offset[tn.atom]) * m, m);
+        }
+    }
+};
+
+} // namespace
+
+// ============================================================================
+// Public: P_tilde-Native Complex-Symmetric Block PCOCR (pair2/pair4)
+//         with optional StarRoot(Shell-1) symmetric LDL^T & Ritz Recycling
+// ============================================================================
+
+SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
+                                   const RTRPlan* rtr_plan,
+                                   const FmmPlan* fmm_plan,
+                                   const TMatrixTable& tmat,
+                                   int energy_idx,
+                                   const c64* B,
+                                   int q_rhs,
+                                   const SolverConfig& cfg,
+                                   bool adjoint_transpose,
+                                   bool use_star_tree,
+                                   const c64* X_init,
+                                   std::vector<c64>* recycle_basis,
+                                   int* recycle_n_cols) {
+    auto t0 = std::chrono::steady_clock::now();
+    AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
+    const int N = lay.n_dim;
+    const size_t sz = static_cast<size_t>(N) * q_rhs;
+    const std::string mname = use_star_tree ? "Block_PCOCR_StarTree" : "Block_PCOCR";
+
+    if (N == 0 || q_rhs == 0) {
+        SolverOutput out;
+        out.n_atoms = lay.n_atoms;
+        out.n_dim = N;
+        out.q_rhs = q_rhs;
+        out.formulation_used = adjoint_transpose ? Formulation::Reciprocity : Formulation::Forward;
+        out.timings.method_used = mname;
+        out.timings.formulation_used = adjoint_transpose ? "Reciprocity" : "Forward";
+        out.timings.propagator_used = prop_name(rtr_plan, fmm_plan);
+        return out;
+    }
+
+    std::vector<c64> t_diag = build_t_diag_local(cluster, lay, tmat, energy_idx, cfg.thermal_tmatrix);
+    std::string sym_reason;
+    const bool sym_allowed = tmatrix_symmetry_allows_sym(tmat, sym_reason);
+    if (!sym_allowed || !tmatrix_is_reciprocal(tmat, energy_idx, cfg.thermal_tmatrix)) {
+        SolverOutput fb = solve_dense_lu_fallback(
+            cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx,
+            t_diag, B, q_rhs, cfg, adjoint_transpose, t0, mname + "_FallbackLU");
+        fb.timings.fallback_reason = !sym_allowed ? sym_reason : "tmatrix_not_reciprocal";
+        return fb;
+    }
+
+    const double rt_cut = std::max(0.0, cfg.ramsauer_t_cutoff);
+    SymGauge g = build_sym_gauge(lay, t_diag, rt_cut);
+    if (g.all_inactive) {
+        SolverOutput out;
+        out.n_atoms = lay.n_atoms;
+        out.n_dim = N;
+        out.q_rhs = q_rhs;
+        out.formulation_used = adjoint_transpose ? Formulation::Reciprocity : Formulation::Forward;
+        out.C_direct.assign(B, B + sz);
+        out.C_total.assign(B, B + sz);
+        out.certificate = make_cert(cluster, lay, tmat, energy_idx, rtr_plan, fmm_plan, 0.0);
+        out.timings.method_used = mname;
+        out.timings.formulation_used = adjoint_transpose ? "Reciprocity" : "Forward";
+        out.timings.propagator_used = prop_name(rtr_plan, fmm_plan);
+        return out;
+    }
+
+    // Precompute T^{-1} for active rows (0 for Ramsauer-Townsend decoupled rows)
+    std::vector<c64> t_inv(N, c64(0.0, 0.0));
+    for (int r = 0; r < N; ++r) {
+        if (g.active[r]) t_inv[r] = c64(1.0, 0.0) / t_diag[r];
+    }
+
+    // Build optional StarRoot(Shell-1) symmetric LDL^T preconditioner
+    double precond_ms = 0.0;
+    StarRootTreePrecond star_precond;
+    bool precond_active = false;
+    if (use_star_tree && lay.n_atoms <= 600) {
+        auto tp0 = std::chrono::steady_clock::now();
+        // Choose emitter/anchor atom as the row with maximum RHS energy
+        int anchor = 0;
+        double best_e = -1.0;
+        for (int a = 0; a < lay.n_atoms; ++a) {
+            double e = 0.0;
+            for (int r = lay.atom_offset[a]; r < lay.atom_offset[a + 1]; ++r) {
+                for (int c = 0; c < q_rhs; ++c) e += std::norm(B[static_cast<size_t>(r) * q_rhs + c]);
+            }
+            if (e > best_e) {
+                best_e = e;
+                anchor = a;
+            }
+        }
+        precond_active = star_precond.build(
+            cluster, lay, rtr_plan, fmm_plan, g, t_diag, anchor, cfg.star_root_atoms);
+        precond_ms = std::chrono::duration<double, std::milli>(
+                         std::chrono::steady_clock::now() - tp0).count();
+    }
+
+    // Diagonal Jacobi symmetric preconditioner fallback (D_inv = P_tilde * T, exact symmetric!)
+    auto apply_precond = [&](const c64* r_in, c64* z_out, int b) {
+        if (precond_active) {
+            star_precond.apply(r_in, z_out, b);
+        } else {
+            // Exact inverse of diagonal part P_tilde * T^{-1} is T * P_tilde (which is symmetric!)
+            parallel_for(0, N, [&](int r) {
+                int pr = g.perm[r];
+                c64 fac = g.active[r] ? (t_diag[r] * g.sign[r]) : c64(g.sign[r], 0.0);
+                const c64* src = r_in + static_cast<size_t>(pr) * b;
+                c64* dst = z_out + static_cast<size_t>(r) * b;
+                for (int c = 0; c < b; ++c) dst[c] = fac * src[c];
+            }, 256);
+        }
+    };
+
+    // Exact P_tilde-symmetric operator: A_nat = P_tilde * T^{-1} - P_tilde * G^0 = A_nat^T
+    // On Ramsauer-Townsend decoupled rows (|t_k| < cutoff), block is P_tilde * I (exact decoupling).
+    std::vector<c64> g_tmp;
+    auto apply_anat = [&](const c64* u_in, c64* y_out, int b) {
+        size_t s = static_cast<size_t>(N) * b;
+        g_tmp.resize(s);
+        apply_g0_f64(rtr_plan, fmm_plan, u_in, g_tmp.data(), b, false);
+        parallel_for(0, N, [&](int r) {
+            int pr = g.perm[r];
+            double sgn = g.sign[r];
+            c64* dst = y_out + static_cast<size_t>(r) * b;
+            if (!g.active[pr]) {
+                const c64* us = u_in + static_cast<size_t>(pr) * b;
+                for (int c = 0; c < b; ++c) dst[c] = sgn * us[c];
+            } else {
+                c64 ti = t_inv[pr];
+                const c64* us = u_in + static_cast<size_t>(pr) * b;
+                const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
+                for (int c = 0; c < b; ++c) dst[c] = sgn * (ti * us[c] - gs[c]);
+            }
+        }, 256);
+    };
+
+    // Decoupled effective RHS B_eff & transformed RHS B_nat for A_nat * Z = B_nat
+    std::vector<c64> B_eff(B, B + sz);
+    if (g.has_inactive && !adjoint_transpose) {
+        std::vector<c64> B_in(sz, c64(0.0, 0.0)), g_in(sz);
+        for (int r = 0; r < N; ++r) {
+            if (!g.active[r]) {
+                std::copy_n(B + static_cast<size_t>(r) * q_rhs, q_rhs,
+                            B_in.data() + static_cast<size_t>(r) * q_rhs);
+            }
+        }
+        apply_g0_f64(rtr_plan, fmm_plan, B_in.data(), g_in.data(), q_rhs, false);
+        for (int r = 0; r < N; ++r) {
+            if (g.active[r]) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) B_eff[off + c] += t_diag[r] * g_in[off + c];
+            }
+        }
+    }
+
+    std::vector<c64> B_nat(sz, c64(0.0, 0.0));
+    if (!adjoint_transpose) {
+        parallel_for(0, N, [&](int r) {
+            int pr = g.perm[r];
+            double sgn = g.sign[r];
+            c64 fac = g.active[pr] ? (sgn * t_inv[pr]) : c64(0.0, 0.0);
+            const c64* src = B_eff.data() + static_cast<size_t>(pr) * q_rhs;
+            c64* dst = B_nat.data() + static_cast<size_t>(r) * q_rhs;
+            for (int c = 0; c < q_rhs; ++c) dst[c] = fac * src[c];
+        }, 256);
+    } else {
+        parallel_for(0, N, [&](int r) {
+            size_t off = static_cast<size_t>(r) * q_rhs;
+            if (!g.active[r]) {
+                for (int c = 0; c < q_rhs; ++c) B_nat[off + c] = c64(0.0, 0.0);
+            } else {
+                for (int c = 0; c < q_rhs; ++c) B_nat[off + c] = B_eff[off + c];
+            }
+        }, 256);
+    }
+
+    // Active-channel pruning: skip zero-norm RHS columns immediately
+    std::vector<int> active_cols;
+    active_cols.reserve(q_rhs);
+    std::vector<double> col_norms(q_rhs, 0.0);
+    for (int c = 0; c < q_rhs; ++c) {
+        double n2 = 0.0;
+        for (int r = 0; r < N; ++r) n2 += std::norm(B_nat[static_cast<size_t>(r) * q_rhs + c]);
+        col_norms[c] = std::sqrt(n2);
+        if (col_norms[c] > 1e-30) active_cols.push_back(c);
+    }
+
+    std::vector<c64> Z_out(sz, c64(0.0, 0.0));
+    int total_iters = 0;
+    const int blk_sz = std::clamp(cfg.pcocr_block_size, 1, 4);
+    const double tol_target = std::max(1e-13, cfg.tol);
+    const int max_it = std::max(20, cfg.max_iters);
+    bool any_failed = false;
+
+    // Solve active columns in blocks of size blk_sz (pair2/pair4)
+    auto solve_block = [&](const std::vector<int>& cols_in,
+                           const std::vector<c64>& rhs_blk_init,
+                           std::vector<c64>& sol_blk,
+                           int& iters_blk,
+                           bool& ok_blk) {
+        int b = static_cast<int>(cols_in.size());
+        size_t s_blk = static_cast<size_t>(N) * b;
+        sol_blk.assign(s_blk, c64(0.0, 0.0));
+        ok_blk = true;
+        iters_blk = 0;
+
+        // Column scaling for numerical invariance across magnitudes
+        std::vector<double> csc(b, 1.0);
+        std::vector<c64> R(s_blk, c64(0.0, 0.0));
+        for (int c = 0; c < b; ++c) {
+            double mx = 0.0;
+            for (int r = 0; r < N; ++r) {
+                mx = std::max(mx, std::abs(rhs_blk_init[static_cast<size_t>(r) * b + c]));
+            }
+            csc[c] = (mx > 0.0) ? mx : 1.0;
+            for (int r = 0; r < N; ++r) {
+                R[static_cast<size_t>(r) * b + c] = rhs_blk_init[static_cast<size_t>(r) * b + c] / csc[c];
+            }
+        }
+        std::vector<double> rhs_n(b, 0.0);
+        for (int c = 0; c < b; ++c) {
+            double s2 = 0.0;
+            for (int r = 0; r < N; ++r) s2 += std::norm(R[static_cast<size_t>(r) * b + c]);
+            rhs_n[c] = std::sqrt(s2);
+        }
+
+        // Optional energy-scan Ritz subspace recycling projection (A_nat-conjugate)
+        std::vector<c64> X(s_blk, c64(0.0, 0.0));
+        if (cfg.pcocr_recycle_k > 0 && recycle_basis != nullptr && recycle_n_cols != nullptr &&
+            *recycle_n_cols > 0 && recycle_basis->size() >= static_cast<size_t>(N) * (*recycle_n_cols)) {
+            int kr = std::min(*recycle_n_cols, cfg.pcocr_recycle_k);
+            std::vector<c64> AW(static_cast<size_t>(N) * kr);
+            apply_anat(recycle_basis->data(), AW.data(), kr);
+            std::vector<c64> G_mat(static_cast<size_t>(kr) * kr, c64(0.0, 0.0));
+            std::vector<c64> F_mat(static_cast<size_t>(kr) * b, c64(0.0, 0.0));
+            for (int i = 0; i < kr; ++i) {
+                for (int j = i; j < kr; ++j) {
+                    c64 s(0.0, 0.0);
+                    for (int r = 0; r < N; ++r) {
+                        s += (*recycle_basis)[static_cast<size_t>(r) * kr + i] *
+                             AW[static_cast<size_t>(r) * kr + j];
+                    }
+                    G_mat[static_cast<size_t>(i) * kr + j] = s;
+                    G_mat[static_cast<size_t>(j) * kr + i] = s;
+                }
+                for (int c = 0; c < b; ++c) {
+                    c64 s(0.0, 0.0);
+                    for (int r = 0; r < N; ++r) {
+                        s += (*recycle_basis)[static_cast<size_t>(r) * kr + i] *
+                             R[static_cast<size_t>(r) * b + c];
+                    }
+                    F_mat[static_cast<size_t>(i) * b + c] = s;
+                }
+            }
+            std::vector<c64> coeff(static_cast<size_t>(kr) * b, c64(0.0, 0.0));
+            if (solve_small_complex_lu(kr, b, G_mat.data(), F_mat.data(), coeff.data())) {
+                for (int r = 0; r < N; ++r) {
+                    for (int c = 0; c < b; ++c) {
+                        c64 dx(0.0, 0.0), dr(0.0, 0.0);
+                        for (int i = 0; i < kr; ++i) {
+                            c64 ci = coeff[static_cast<size_t>(i) * b + c];
+                            dx += (*recycle_basis)[static_cast<size_t>(r) * kr + i] * ci;
+                            dr += AW[static_cast<size_t>(r) * kr + i] * ci;
+                        }
+                        X[static_cast<size_t>(r) * b + c] = dx;
+                        R[static_cast<size_t>(r) * b + c] -= dr;
+                    }
+                }
+            }
+        }
+
+        std::vector<c64> Z(s_blk), W(s_blk), U(s_blk), P(s_blk), Q(s_blk), Y(s_blk);
+        apply_precond(R.data(), Z.data(), b);
+        apply_anat(Z.data(), W.data(), b);
+        apply_precond(W.data(), U.data(), b);
+        P = Z;
+        Q = W;
+        Y = U;
+
+        std::vector<c64> Phi(static_cast<size_t>(b) * b), Psi(static_cast<size_t>(b) * b);
+        std::vector<c64> Phi_new(static_cast<size_t>(b) * b);
+        std::vector<c64> Alpha(static_cast<size_t>(b) * b), Beta(static_cast<size_t>(b) * b);
+        std::vector<c64> rec_accum;
+        int rec_max = (cfg.pcocr_recycle_k > 0 && recycle_basis != nullptr) ? cfg.pcocr_recycle_k : 0;
+
+        auto sym_dot = [&](const c64* A_v, const c64* B_v, c64* out_bb) {
+            for (int i = 0; i < b; ++i) {
+                for (int j = 0; j < b; ++j) {
+                    c64 s(0.0, 0.0);
+                    for (int r = 0; r < N; ++r) {
+                        s += A_v[static_cast<size_t>(r) * b + i] * B_v[static_cast<size_t>(r) * b + j];
+                    }
+                    out_bb[static_cast<size_t>(i) * b + j] = s;
+                }
+            }
+        };
+
+        sym_dot(Z.data(), W.data(), Phi.data());
+        for (int it = 0; it < max_it; ++it) {
+            // Check convergence across all columns in block
+            double max_rel = 0.0;
+            for (int c = 0; c < b; ++c) {
+                double s2 = 0.0;
+                for (int r = 0; r < N; ++r) s2 += std::norm(R[static_cast<size_t>(r) * b + c]);
+                max_rel = std::max(max_rel, std::sqrt(s2) / std::max(1e-30, rhs_n[c]));
+            }
+            if (max_rel <= tol_target) break;
+            if (!std::isfinite(max_rel)) {
+                ok_blk = false;
+                break;
+            }
+
+            sym_dot(Q.data(), Y.data(), Psi.data());
+            if (!solve_small_complex_lu(b, b, Psi.data(), Phi.data(), Alpha.data())) {
+                ok_blk = false;
+                break;
+            }
+
+            // Capture first few search vectors for optional energy-scan recycling
+            if (rec_max > 0 && static_cast<int>(rec_accum.size() / std::max(1, N)) < rec_max) {
+                int take = std::min(b, rec_max - static_cast<int>(rec_accum.size() / std::max(1, N)));
+                if (rec_accum.empty()) rec_accum.resize(static_cast<size_t>(N) * rec_max, c64(0.0, 0.0));
+                int cur_col = it * b;
+                if (cur_col + take <= rec_max) {
+                    for (int r = 0; r < N; ++r) {
+                        for (int c = 0; c < take; ++c) {
+                            rec_accum[static_cast<size_t>(r) * rec_max + (cur_col + c)] =
+                                P[static_cast<size_t>(r) * b + c];
+                        }
+                    }
+                }
+            }
+
+            // X += P * Alpha; R -= Q * Alpha; Z -= Y * Alpha
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * b;
+                for (int j = 0; j < b; ++j) {
+                    c64 dx(0.0, 0.0), dr(0.0, 0.0), dz(0.0, 0.0);
+                    for (int k = 0; k < b; ++k) {
+                        c64 akj = Alpha[static_cast<size_t>(k) * b + j];
+                        dx += P[off + k] * akj;
+                        dr += Q[off + k] * akj;
+                        dz += Y[off + k] * akj;
+                    }
+                    X[off + j] += dx;
+                    R[off + j] -= dr;
+                    Z[off + j] -= dz;
+                }
+            }, 256);
+
+            ++iters_blk;
+            // Recompute W = A_nat Z (1 matvec) and U = M^{-1} W (1 precond)
+            apply_anat(Z.data(), W.data(), b);
+            apply_precond(W.data(), U.data(), b);
+            sym_dot(Z.data(), W.data(), Phi_new.data());
+
+            // Check convergence before inverting Phi for Beta
+            max_rel = 0.0;
+            for (int c = 0; c < b; ++c) {
+                double s2 = 0.0;
+                for (int r = 0; r < N; ++r) s2 += std::norm(R[static_cast<size_t>(r) * b + c]);
+                max_rel = std::max(max_rel, std::sqrt(s2) / std::max(1e-30, rhs_n[c]));
+            }
+            if (max_rel <= tol_target) break;
+
+            if (!solve_small_complex_lu(b, b, Phi.data(), Phi_new.data(), Beta.data())) {
+                ok_blk = false;
+                break;
+            }
+            // P = Z + P * Beta; Q = W + Q * Beta; Y = U + Y * Beta
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * b;
+                c64 p_new[4], q_new[4], y_new[4];
+                for (int j = 0; j < b; ++j) {
+                    c64 sp = Z[off + j], sq = W[off + j], sy = U[off + j];
+                    for (int k = 0; k < b; ++k) {
+                        c64 bkj = Beta[static_cast<size_t>(k) * b + j];
+                        sp += P[off + k] * bkj;
+                        sq += Q[off + k] * bkj;
+                        sy += Y[off + k] * bkj;
+                    }
+                    p_new[j] = sp;
+                    q_new[j] = sq;
+                    y_new[j] = sy;
+                }
+                for (int j = 0; j < b; ++j) {
+                    P[off + j] = p_new[j];
+                    Q[off + j] = q_new[j];
+                    Y[off + j] = y_new[j];
+                }
+            }, 256);
+            Phi.swap(Phi_new);
+        }
+
+        // Update energy-scan recycle buffer with first rec_max collected vectors
+        if (ok_blk && rec_max > 0 && recycle_basis != nullptr && recycle_n_cols != nullptr &&
+            !rec_accum.empty()) {
+            *recycle_basis = std::move(rec_accum);
+            *recycle_n_cols = rec_max;
+        }
+
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) {
+                sol_blk[static_cast<size_t>(r) * b + c] = X[static_cast<size_t>(r) * b + c] * csc[c];
+            }
+        }
+    };
+
+    // Smart (+m, -m) mirror pairing (Lean 4 Theorem 12):
+    // Any C_n-isotropic column (|b^T P_tilde b| <= 1e-6 ||b||^2) is paired with its
+    // exact mirror partner p_c = P_tilde conj(b_c) (either an existing active column
+    // or synthesized on the fly) so the 2x2 Gram matrix has det = -1 != 0!
+    std::vector<uint8_t> col_done(q_rhs, 0);
+    for (size_t idx_c = 0; idx_c < active_cols.size(); ++idx_c) {
+        int c0 = active_cols[idx_c];
+        if (col_done[c0]) continue;
+        std::vector<c64> col(N), mir(N);
+        c64 b_pb(0.0, 0.0);
+        double n2 = 0.0;
+        for (int r = 0; r < N; ++r) {
+            col[r] = B_nat[static_cast<size_t>(r) * q_rhs + c0];
+            mir[r] = g.sign[r] * std::conj(B_nat[static_cast<size_t>(g.perm[r]) * q_rhs + c0]);
+            b_pb += col[r] * g.sign[r] * B_nat[static_cast<size_t>(g.perm[r]) * q_rhs + c0];
+            n2 += std::norm(col[r]);
+        }
+        if (n2 > 0.0 && std::abs(b_pb) <= 1e-6 * n2) {
+            int partner = -1;
+            for (size_t j = idx_c + 1; j < active_cols.size(); ++j) {
+                int c1 = active_cols[j];
+                if (col_done[c1]) continue;
+                c64 dot01(0.0, 0.0);
+                double n1_2 = 0.0;
+                for (int r = 0; r < N; ++r) {
+                    c64 v1 = B_nat[static_cast<size_t>(r) * q_rhs + c1];
+                    dot01 += col[r] * g.sign[r] * B_nat[static_cast<size_t>(g.perm[r]) * q_rhs + c1];
+                    n1_2 += std::norm(v1);
+                }
+                if (n1_2 > 0.0 && std::abs(dot01) > 1e-3 * std::sqrt(n2 * n1_2)) {
+                    partner = c1;
+                    break;
+                }
+            }
+            std::vector<c64> rhs_pair(static_cast<size_t>(N) * 2), sol_pair;
+            if (partner >= 0) {
+                for (int r = 0; r < N; ++r) {
+                    rhs_pair[static_cast<size_t>(r) * 2 + 0] = col[r];
+                    rhs_pair[static_cast<size_t>(r) * 2 + 1] = B_nat[static_cast<size_t>(r) * q_rhs + partner];
+                }
+                col_done[c0] = 1;
+                col_done[partner] = 1;
+                int it_b = 0;
+                bool ok_b = false;
+                solve_block({c0, partner}, rhs_pair, sol_pair, it_b, ok_b);
+                total_iters = std::max(total_iters, it_b);
+                if (!ok_b) { any_failed = true; break; }
+                for (int r = 0; r < N; ++r) {
+                    Z_out[static_cast<size_t>(r) * q_rhs + c0] = sol_pair[static_cast<size_t>(r) * 2 + 0];
+                    Z_out[static_cast<size_t>(r) * q_rhs + partner] = sol_pair[static_cast<size_t>(r) * 2 + 1];
+                }
+            } else {
+                for (int r = 0; r < N; ++r) {
+                    rhs_pair[static_cast<size_t>(r) * 2 + 0] = col[r];
+                    rhs_pair[static_cast<size_t>(r) * 2 + 1] = mir[r];
+                }
+                col_done[c0] = 1;
+                int it_b = 0;
+                bool ok_b = false;
+                solve_block({c0, c0}, rhs_pair, sol_pair, it_b, ok_b);
+                total_iters = std::max(total_iters, it_b);
+                if (!ok_b) { any_failed = true; break; }
+                for (int r = 0; r < N; ++r) {
+                    Z_out[static_cast<size_t>(r) * q_rhs + c0] = sol_pair[static_cast<size_t>(r) * 2 + 0];
+                }
+            }
+        }
+    }
+
+    // Solve remaining non-isotropic columns in blocks of size blk_sz
+    std::vector<int> rem_cols;
+    for (int c : active_cols) {
+        if (!col_done[c]) rem_cols.push_back(c);
+    }
+    for (size_t pos = 0; pos < rem_cols.size() && !any_failed;) {
+        int b = std::min(blk_sz, static_cast<int>(rem_cols.size() - pos));
+        std::vector<int> cols(rem_cols.begin() + pos, rem_cols.begin() + pos + b);
+        pos += b;
+        std::vector<c64> rhs_blk(static_cast<size_t>(N) * b), sol_blk;
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) {
+                rhs_blk[static_cast<size_t>(r) * b + c] = B_nat[static_cast<size_t>(r) * q_rhs + cols[c]];
+            }
+        }
+        int it_b = 0;
+        bool ok_b = false;
+        solve_block(cols, rhs_blk, sol_blk, it_b, ok_b);
+        total_iters = std::max(total_iters, it_b);
+        if (!ok_b) {
+            any_failed = true;
+            break;
+        }
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) {
+                Z_out[static_cast<size_t>(r) * q_rhs + cols[c]] = sol_blk[static_cast<size_t>(r) * b + c];
+            }
+        }
+    }
+
+    // Map Z_out -> X_out in original Forward or Reciprocity variables
+    std::vector<c64> X_out(sz, c64(0.0, 0.0));
+    if (!adjoint_transpose) {
+        parallel_for(0, N, [&](int r) {
+            size_t off = static_cast<size_t>(r) * q_rhs;
+            if (!g.active[r]) {
+                std::copy_n(B + off, q_rhs, X_out.data() + off);
+            } else {
+                std::copy_n(Z_out.data() + off, q_rhs, X_out.data() + off);
+            }
+        }, 256);
+    } else {
+        parallel_for(0, N, [&](int r) {
+            if (!g.active[r]) return;
+            int pr = g.perm[r];
+            c64 fac = t_inv[r] * g.sign[r];
+            const c64* src = Z_out.data() + static_cast<size_t>(pr) * q_rhs;
+            c64* dst = X_out.data() + static_cast<size_t>(r) * q_rhs;
+            for (int c = 0; c < q_rhs; ++c) dst[c] = fac * src[c];
+        }, 256);
+        if (g.has_inactive) {
+            std::vector<c64> TX(sz, c64(0.0, 0.0)), gt(sz);
+            for (int r = 0; r < N; ++r) {
+                if (g.active[r]) {
+                    size_t off = static_cast<size_t>(r) * q_rhs;
+                    for (int c = 0; c < q_rhs; ++c) TX[off + c] = t_diag[r] * X_out[off + c];
+                }
+            }
+            apply_g0_f64(rtr_plan, fmm_plan, TX.data(), gt.data(), q_rhs, true);
+            for (int r = 0; r < N; ++r) {
+                if (!g.active[r]) {
+                    size_t off = static_cast<size_t>(r) * q_rhs;
+                    for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + gt[off + c];
+                }
+            }
+        }
+    }
+
+    // Strict true-residual verification against unscaled (I - T G^0) X = B
+    std::vector<c64> true_R(sz), tmp1, tmp2;
+    eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q_rhs, adjoint_transpose,
+                      B, X_out.data(), true_R.data(), tmp1, tmp2);
+    double b_nrm = frob_norm_f64(B, sz);
+    double rel_res = (b_nrm > 0.0) ? (frob_norm_f64(true_R.data(), sz) / b_nrm) : 0.0;
+
+    // Graceful rescue: if Block_PCOCR hit breakdown or failed tolerance, fall back to COCG
+    if (any_failed || !std::isfinite(rel_res) || rel_res > std::max(1e-2, cfg.tol * 1e3)) {
+        SolverOutput rescue = solve_cocg_cpu(
+            cluster, rtr_plan, fmm_plan, tmat, energy_idx, B, q_rhs, cfg, adjoint_transpose, X_init);
+        rescue.timings.method_used = mname + "_COCG_Rescue";
+        rescue.timings.fallback_reason = any_failed ? "pcocr_block_breakdown" : "pcocr_residual_rescue";
+        return rescue;
+    }
+
+    SolverOutput out;
+    out.n_atoms = lay.n_atoms;
+    out.n_dim = N;
+    out.q_rhs = q_rhs;
+    out.formulation_used = adjoint_transpose ? Formulation::Reciprocity : Formulation::Forward;
+    out.C_direct.assign(B, B + sz);
+    out.C_total = std::move(X_out);
+    out.certificate = make_cert(cluster, lay, tmat, energy_idx, rtr_plan, fmm_plan, rel_res);
+    double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - t0).count();
+    out.timings.iterations = total_iters;
+    out.timings.final_rel_residual = rel_res;
+    out.timings.preconditioner_ms = precond_ms;
+    out.timings.solve_ms = std::max(0.0, ms - precond_ms);
+    out.timings.total_ms = ms;
+    out.timings.host_rss_mib = std::max(peak_host_rss_mib(), current_host_rss_mib());
+    out.timings.method_used = mname;
+    out.timings.device_used = "CPU";
+    out.timings.precision_used = "FP64";
+    out.timings.formulation_used = adjoint_transpose ? "Reciprocity" : "Forward";
+    out.timings.propagator_used = prop_name(rtr_plan, fmm_plan);
+    out.timings.simd_isa_used = simd_isa_name(detect_cpu_capabilities().best_isa);
+    return out;
+}
+
+// ============================================================================
+// Public: Surface Point-Group Symmetry Detector (C_6v, C_4v, C_3v, C_2v, C_s)
+// ============================================================================
+
+PointGroupInfo detect_surface_point_group(const ClusterSpec& cluster,
+                                          int emitter_atom_idx,
+                                          double tol_A) {
+    PointGroupInfo info;
+    const int n_atoms = cluster.n_atoms();
+    if (n_atoms <= 0) return info;
+    const int em = std::clamp(emitter_atom_idx, 0, n_atoms - 1);
+    const double cx = cluster.atoms[em].x;
+    const double cy = cluster.atoms[em].y;
+    const double tol2 = tol_A * tol_A;
+    constexpr double kPi = 3.14159265358979323846;
+
+    auto find_mapped = [&](int a, double ang, bool mirror_y, int& mapped_out) -> bool {
+        double dx = cluster.atoms[a].x - cx;
+        double dy = cluster.atoms[a].y - cy;
+        double dz = cluster.atoms[a].z;
+        if (mirror_y) dy = -dy;
+        double c = std::cos(ang), s = std::sin(ang);
+        double tx = cx + c * dx - s * dy;
+        double ty = cy + s * dx + c * dy;
+        int za = cluster.atoms[a].z_atomic;
+        int la = cluster.atom_lmax(a);
+        for (int b = 0; b < n_atoms; ++b) {
+            if (cluster.atoms[b].z_atomic != za || cluster.atom_lmax(b) != la) continue;
+            double ex = cluster.atoms[b].x - tx;
+            double ey = cluster.atoms[b].y - ty;
+            double ez = cluster.atoms[b].z - dz;
+            if (ex * ex + ey * ey + ez * ez <= tol2) {
+                mapped_out = b;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    auto try_group = [&](int n_fold, bool mirror, const char* name) -> bool {
+        const int order = mirror ? (2 * n_fold) : n_fold;
+        std::vector<int> perm(static_cast<size_t>(order) * n_atoms, -1);
+        std::vector<double> angs(order, 0.0);
+        std::vector<uint8_t> mirs(order, 0);
+        int op = 0;
+        for (int k = 0; k < n_fold; ++k) {
+            double ang = (2.0 * kPi * k) / static_cast<double>(n_fold);
+            angs[op] = ang;
+            mirs[op] = 0;
+            for (int a = 0; a < n_atoms; ++a) {
+                int m = -1;
+                if (!find_mapped(a, ang, false, m)) return false;
+                perm[static_cast<size_t>(op) * n_atoms + a] = m;
+            }
+            ++op;
+        }
+        if (mirror) {
+            // Try base mirror plane angle 0 (y->-y) or rotated by pi/(2*n_fold)
+            bool found_m = false;
+            for (double phi0 : {0.0, kPi / 2.0, kPi / (2.0 * n_fold)}) {
+                bool ok_all = true;
+                for (int k = 0; k < n_fold && ok_all; ++k) {
+                    double ang = 2.0 * phi0 + (2.0 * kPi * k) / static_cast<double>(n_fold);
+                    angs[n_fold + k] = ang;
+                    mirs[n_fold + k] = 1;
+                    for (int a = 0; a < n_atoms; ++a) {
+                        int m = -1;
+                        if (!find_mapped(a, ang, true, m)) {
+                            ok_all = false;
+                            break;
+                        }
+                        perm[static_cast<size_t>(n_fold + k) * n_atoms + a] = m;
+                    }
+                }
+                if (ok_all) {
+                    found_m = true;
+                    break;
+                }
+            }
+            if (!found_m) return false;
+        }
+        info.name = name;
+        info.order = order;
+        info.n_fold = n_fold;
+        info.has_mirror = mirror;
+        info.perm = std::move(perm);
+        info.op_angle_rad = std::move(angs);
+        info.op_is_mirror = std::move(mirs);
+        return true;
+    };
+
+    if (!try_group(6, true, "C6v") &&
+        !try_group(4, true, "C4v") &&
+        !try_group(3, true, "C3v") &&
+        !try_group(2, true, "C2v") &&
+        !try_group(1, true, "Cs") &&
+        !try_group(6, false, "C6") &&
+        !try_group(4, false, "C4") &&
+        !try_group(3, false, "C3") &&
+        !try_group(2, false, "C2")) {
+        try_group(1, false, "C1");
+    }
+
+    // Build orbit decomposition (N -> N_orbits ~ N / |G|)
+    info.atom_to_orbit.assign(n_atoms, -1);
+    info.orbit_rep.clear();
+    info.orbit_mult.clear();
+    for (int a = 0; a < n_atoms; ++a) {
+        if (info.atom_to_orbit[a] >= 0) continue;
+        int oid = static_cast<int>(info.orbit_rep.size());
+        info.orbit_rep.push_back(a);
+        int mult = 0;
+        for (int op = 0; op < info.order; ++op) {
+            int b = info.perm[static_cast<size_t>(op) * n_atoms + a];
+            if (info.atom_to_orbit[b] < 0) {
+                info.atom_to_orbit[b] = oid;
+                ++mult;
+            }
+        }
+        info.orbit_mult.push_back(mult);
+    }
+    info.n_orbits = static_cast<int>(info.orbit_rep.size());
+    return info;
+}
+
+// ============================================================================
+// Public: Layer-6 Live Reciprocity Symmetry Self-Audit Probe (~1e-15 FP64)
+// ============================================================================
+
+double probe_reciprocity_symmetry(const ClusterSpec& cluster,
+                                  const RTRPlan* rtr_plan,
+                                  const FmmPlan* fmm_plan,
+                                  const TMatrixTable& tmat,
+                                  int energy_idx,
+                                  bool thermal,
+                                  double ramsauer_t_cutoff) {
+    AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
+    const int N = lay.n_dim;
+    if (N <= 0) return 0.0;
+    std::vector<c64> t_diag = build_t_diag_local(cluster, lay, tmat, energy_idx, thermal);
+    SymGauge g = build_sym_gauge(lay, t_diag, std::max(0.0, ramsauer_t_cutoff));
+
+    // Deterministic splitmix64 PRNG for zero-overhead reproducible complex vectors u, v
+    uint64_t seed = 0x123456789ABCDEF0ULL;
+    auto next_u = [&]() -> double {
+        seed += 0x9e3779b97f4a7c15ULL;
+        uint64_t z = seed;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        z = z ^ (z >> 31);
+        return (static_cast<double>(z >> 11) * (1.0 / 9007199254740992.0)) * 2.0 - 1.0;
+    };
+
+    std::vector<c64> u(N), v(N), gv(N), gu(N);
+    for (int i = 0; i < N; ++i) {
+        u[i] = c64(next_u(), next_u());
+        v[i] = c64(next_u(), next_u());
+    }
+    apply_g0_f64(rtr_plan, fmm_plan, v.data(), gv.data(), 1, false);
+    apply_g0_f64(rtr_plan, fmm_plan, u.data(), gu.data(), 1, false);
+
+    c64 uAv(0.0, 0.0), vAu(0.0, 0.0);
+    for (int r = 0; r < N; ++r) {
+        int pr = g.perm[r];
+        double sgn = g.sign[r];
+        c64 Av = g.active[pr] ? (sgn * (v[pr] / t_diag[pr] - gv[pr])) : (sgn * v[pr]);
+        c64 Au = g.active[pr] ? (sgn * (u[pr] / t_diag[pr] - gu[pr])) : (sgn * u[pr]);
+        uAv += u[r] * Av;
+        vAu += v[r] * Au;
+    }
+    return std::abs(uAv - vAu) / (std::abs(uAv) + 1e-30);
 }
 
 } // namespace korringa

@@ -87,6 +87,12 @@ struct SolverConfig {
     bool enable_reflection_symmetry = false; // Direct-gather 2D (+/-1, +/-1) reflection-sector reduction
     bool cbs_use_osnabrugge_shift   = true;  // Enables Osnabrugge / g1opt complex shift rescue in solve_cbs_core
     int cocg_block_atoms            = 1;     // 1 = single-atom analytic split; >1 = multi-atom-block preconditioned COCG
+
+    // v0.4.1 -> v0.5.0 Block PCOCR, StarRoot LDL^T, Ramsauer-Townsend, and Ritz recycling controls
+    int pcocr_block_size            = 2;     // 2 for (+m,-m) pair2, 4 for pair4, 1 for unblocked
+    int pcocr_recycle_k             = 0;     // Harmonic Ritz vectors recycled across energy scans (0=off, 4..8 typical)
+    int star_root_atoms             = 13;    // Emitter + 1st coordination shell dense root super-node for StarRootTree
+    double ramsauer_t_cutoff        = 1e-12; // Threshold below which |t_l| is decoupled exactly as x_k = b_k
 };
 
 struct SolverOutput {

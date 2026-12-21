@@ -1,62 +1,39 @@
-site_name: korringa
-site_url: https://medmo13.github.io/korringa/
-site_description: Cross-platform C++20 / SIMD / optional CUDA multiple-scattering photoelectron diffraction (PED / XPD / PhD) engine
-repo_name: medmo13/korringa
+site_name: korringa v0.5.0
+site_description: Symmetry-native C++20/CUDA multiple-scattering spectroscopy platform (bundled Taris v0.2.0 + Lean 4 formal proofs)
 repo_url: https://github.com/medmo13/korringa
-edit_uri: edit/main/docs/
-copyright: Copyright &copy; 2026 Mohammed Benaissa — MIT License
-
 theme:
   name: material
-  palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: indigo
-      accent: cyan
-      toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: indigo
-      accent: cyan
-      toggle:
-        icon: material/brightness-4
-        name: Switch to light mode
   features:
     - navigation.tabs
     - navigation.sections
-    - navigation.top
     - content.code.copy
     - search.suggest
-    - search.highlight
-
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [python, extern/taris/python]
 markdown_extensions:
-  - admonition
-  - pymdownx.details
-  - pymdownx.superfences
-  - pymdownx.tabbed:
-      alternate_style: true
   - pymdownx.arithmatex:
       generic: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - tables
-  - toc:
-      permalink: true
-
+  - admonition
 extra_javascript:
-  - javascripts/mathjax.js
-  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
-
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 nav:
   - Home: index.md
-  - Getting Started:
-      - Installation: installation.md
-      - Quickstart: quickstart.md
-  - Theory & Solvers:
-      - Physics & Formulations: physics.md
-      - Multiple-Scattering Solvers: solvers.md
-      - GPU Acceleration & Precision: gpu.md
-  - Interoperability & Reference:
-      - Taris Interoperability: taris.md
-      - Python & CLI Reference: api.md
-      - Verification & Testing: verification.md
+  - Installation: installation.md
+  - Quickstart: quickstart.md
+  - Physics & Symmetry: physics.md
+  - 19 Solvers: solvers.md
+  - GPU Acceleration: gpu.md
+  - Bundled Taris: taris.md
+  - API Reference: api.md
+  - Verification & Lean 4: verification.md
+  - Wiki Mirror: wiki/Home.md

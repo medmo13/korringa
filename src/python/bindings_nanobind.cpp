@@ -223,7 +223,9 @@ NB_MODULE(_korringa, m) {
         .value("OutwardSweep", SolverMethod::OutwardSweep)
         .value("FGMRES_Sweep", SolverMethod::FGMRES_Sweep)
         .value("RenormSeries_Omega", SolverMethod::RenormSeries_Omega)
-        .value("EdgeDP_DAG", SolverMethod::EdgeDP_DAG);
+        .value("EdgeDP_DAG", SolverMethod::EdgeDP_DAG)
+        .value("Block_PCOCR", SolverMethod::Block_PCOCR)
+        .value("Block_PCOCR_StarTree", SolverMethod::Block_PCOCR_StarTree);
 
     nb::enum_<DeviceMode>(m, "DeviceMode")
         .value("Auto", DeviceMode::Auto)
@@ -436,6 +438,7 @@ NB_MODULE(_korringa, m) {
         .def_rw("near_neighbor_cutoff_factor", &PropagatorConfig::near_neighbor_cutoff_factor)
         .def_rw("shell_gemm_tol_A", &PropagatorConfig::shell_gemm_tol_A)
         .def_rw("shell_min_batch", &PropagatorConfig::shell_min_batch)
+        .def_rw("shell_gemm_max_mb", &PropagatorConfig::shell_gemm_max_mb)
         .def_rw("lattice_spacing_A", &PropagatorConfig::lattice_spacing_A)
         .def_rw("ra_nu", &PropagatorConfig::ra_nu)
         .def_rw("max_scattering_order", &PropagatorConfig::max_scattering_order)
@@ -516,7 +519,11 @@ NB_MODULE(_korringa, m) {
         .def_rw("dag_max_sweeps", &SolverConfig::dag_max_sweeps)
         .def_rw("enable_reflection_symmetry", &SolverConfig::enable_reflection_symmetry)
         .def_rw("cbs_use_osnabrugge_shift", &SolverConfig::cbs_use_osnabrugge_shift)
-        .def_rw("cocg_block_atoms", &SolverConfig::cocg_block_atoms);
+        .def_rw("cocg_block_atoms", &SolverConfig::cocg_block_atoms)
+        .def_rw("pcocr_block_size", &SolverConfig::pcocr_block_size)
+        .def_rw("pcocr_recycle_k", &SolverConfig::pcocr_recycle_k)
+        .def_rw("star_root_atoms", &SolverConfig::star_root_atoms)
+        .def_rw("ramsauer_t_cutoff", &SolverConfig::ramsauer_t_cutoff);
 
     nb::class_<DetectorGrid>(m, "DetectorGrid")
         .def(nb::init<>())

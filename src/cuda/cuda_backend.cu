@@ -2711,10 +2711,13 @@ struct RtrGpuContext {
             if (bs.taper_weight != 1.0f || bs.max_la != plan.max_lmax || bs.max_lb != plan.max_lmax) {
                 return false;
             }
+            const auto& own = (bs.is_neg_partner && bs.pair_shell_idx >= 0)
+                                  ? plan.bond_shells[bs.pair_shell_idx]
+                                  : bs;
             if constexpr (want_f32) {
-                if (bs.G_block_f32.size() != blk_elems) return false;
+                if (own.G_block_f32.size() != blk_elems) return false;
             } else {
-                if (bs.G_block_f64.size() != blk_elems) return false;
+                if (own.G_block_f64.size() != blk_elems) return false;
             }
         }
         if (total_shell_edges + plan.leftover_edges.size() != static_cast<size_t>(plan.n_edges)) {
@@ -2863,8 +2866,25 @@ struct RtrGpuContext {
             std::vector<DevC32> h_blocks(static_cast<size_t>(n_recip) * blk_elems);
             for (int b = 0; b < n_recip; ++b) {
                 const auto& bs = plan.bond_shells[rep_shells[b]];
-                std::memcpy(h_blocks.data() + static_cast<size_t>(b) * blk_elems,
-                            bs.G_block_f32.data(), blk_elems * sizeof(DevC32));
+                if (bs.is_neg_partner && bs.pair_shell_idx >= 0) {
+                    // Reconstruct G(+d) from owner G(-d) via exact parity (-1)^{l+l'}
+                    const auto& own = plan.bond_shells[bs.pair_shell_idx];
+                    DevC32* dst = h_blocks.data() + static_cast<size_t>(b) * blk_elems;
+                    for (int L = 0; L < width; ++L) {
+                        int l1 = 0, m1 = 0;
+                        L_to_lm(L, l1, m1);
+                        for (int Lp = 0; Lp < width; ++Lp) {
+                            int l2 = 0, m2 = 0;
+                            L_to_lm(Lp, l2, m2);
+                            float sgn = ((l1 + l2) & 1) ? -1.0f : 1.0f;
+                            const c32& v = own.G_block_f32[static_cast<size_t>(L) * width + Lp];
+                            dst[static_cast<size_t>(L) * width + Lp] = DevC32{sgn * v.real(), sgn * v.imag()};
+                        }
+                    }
+                } else {
+                    std::memcpy(h_blocks.data() + static_cast<size_t>(b) * blk_elems,
+                                bs.G_block_f32.data(), blk_elems * sizeof(DevC32));
+                }
             }
             d_recip_blocks_f32.upload(h_blocks.data(), h_blocks.size());
             grouped_full_bytes_f32 = static_cast<size_t>(n_shells) * blk_elems * sizeof(DevC32);
@@ -2889,8 +2909,24 @@ struct RtrGpuContext {
             std::vector<DevC64> h_blocks(static_cast<size_t>(n_recip) * blk_elems);
             for (int b = 0; b < n_recip; ++b) {
                 const auto& bs = plan.bond_shells[rep_shells[b]];
-                std::memcpy(h_blocks.data() + static_cast<size_t>(b) * blk_elems,
-                            bs.G_block_f64.data(), blk_elems * sizeof(DevC64));
+                if (bs.is_neg_partner && bs.pair_shell_idx >= 0) {
+                    const auto& own = plan.bond_shells[bs.pair_shell_idx];
+                    DevC64* dst = h_blocks.data() + static_cast<size_t>(b) * blk_elems;
+                    for (int L = 0; L < width; ++L) {
+                        int l1 = 0, m1 = 0;
+                        L_to_lm(L, l1, m1);
+                        for (int Lp = 0; Lp < width; ++Lp) {
+                            int l2 = 0, m2 = 0;
+                            L_to_lm(Lp, l2, m2);
+                            double sgn = ((l1 + l2) & 1) ? -1.0 : 1.0;
+                            const c64& v = own.G_block_f64[static_cast<size_t>(L) * width + Lp];
+                            dst[static_cast<size_t>(L) * width + Lp] = DevC64{sgn * v.real(), sgn * v.imag()};
+                        }
+                    }
+                } else {
+                    std::memcpy(h_blocks.data() + static_cast<size_t>(b) * blk_elems,
+                                bs.G_block_f64.data(), blk_elems * sizeof(DevC64));
+                }
             }
             d_recip_blocks_f64.upload(h_blocks.data(), h_blocks.size());
             grouped_full_bytes_f64 = static_cast<size_t>(n_shells) * blk_elems * sizeof(DevC64);
@@ -2917,7 +2953,7 @@ struct RtrGpuContext {
         size_t req_bytes = 0;
         for (const auto& bs : plan.bond_shells) {
             total_shell_edges += bs.target_atoms.size();
-            if (bs.taper_weight != 1.0f) return false;
+            if (bs.taper_weight != 1.0f || bs.is_neg_partner) return false;
             if constexpr (want_f32) {
                 if (bs.G_block_f32.empty()) return false;
                 req_bytes += bs.G_block_f32.size() * sizeof(DevC32);

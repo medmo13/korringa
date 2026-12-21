@@ -64,7 +64,7 @@ def _korringa_version() -> str:
     try:
         return importlib.metadata.version("korringa")
     except importlib.metadata.PackageNotFoundError:
-        return "0.4.0"
+        return "0.5.0"
 
 
 def _json_safe(obj: Any) -> Any:
