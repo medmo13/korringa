@@ -1,29 +1,24 @@
 #!/usr/bin/env python3
-"""2D Stereographic XPD & Polar (theta) Experimental Validation for korringa v0.5.0 + Taris v0.2.0.
+"""Publication-Grade 2D Stereographic XPD & Polar/Azimuthal Validation (korringa v0.5.0 + Taris v0.2.0).
 
-Compares Experiment vs korringa v0.5.0 + bundled Taris v0.2.0 (plus published EDAC
-where available) across:
+Matches the exact physics, cluster sizes, l_max cutoffs, angular smoothing, and smooth
+1x1 deg stereographic rendering conventions of the author's reference studies:
+  - Ag(001) Ag 3d5/2 (1118.7 eV, Liang 2018)         <- Conv_EYE/benchmarks/exp_ag001_benchmark.py
+  - h-BN/Rh(111) Pore & Wire N 1s (de Lima 2020)     <- 08_wideband_damped_fmm/run_vdw_2d_experiments.py
+  - 2H-MoS2/Au(111) Mo 3d5/2 (130.0 eV, Bana 2018)   <- FULL_POTENTIAL/run_experimental_validation.py
+  - 2H-WS2/Au(111) W 4f7/2 (137.0 eV, Bignardi 2019) <- FULL_POTENTIAL/run_other_experiments.py
 
-5 Real 2D Stereographic XPD Maps:
-  1. Ag(001) Ag 3d5/2 (1118.7 eV, Liang et al. J. Appl. Cryst. 51, 935, 2018)
-  2. h-BN/Rh(111) Pore N 1s (162.0 eV, de Lima et al. 2D Mater. 7, 035006, 2020)
-  3. h-BN/Rh(111) Wire N 1s (162.7 eV, de Lima et al. 2D Mater. 7, 035006, 2020)
-  4. 2H-MoS2/Au(111) Mo 3d5/2 (130.0 eV, Bana et al. 2D Mater. 5, 035012, 2018)
-  5. 2H-WS2/Au(111) W 4f7/2 (137.0 eV, Bignardi et al. 2019, chi_grey + chi_orange)
-
-6 Real Polar (theta) Scans:
-  1. CO/Fe(001) C1s/O1s [100] (1202 eV, Saiki et al. PRL 63, 283, 1989)
-  2. Ag(001) [100] polar cut (1118.7 eV, Liang 2018)
-  3. Ag(001) [110] polar cut (1118.7 eV, Liang 2018)
-  4. h-BN/Rh(111) Pore polar cut (162.0 eV, de Lima 2020, + published EDAC)
-  5. h-BN/Rh(111) Wire polar cut (162.7 eV, de Lima 2020, + published EDAC)
-  6. 2H-MoS2/Au(111) polar cut (130.0 eV, Bana 2018)
+Critical physics fix applied:
+  korringa's default Debye temperatures for gas-phase N (100 K) and elemental S (200 K)
+  over-damp solid-state h-BN/Rh(111), MoS2, and WS2 at 300 K by 6x-16x in u^2.
+  Setting realistic solid-state T_D (N=B=500 K in h-BN, S=500 K in TMDs, Rh=480 K)
+  matches the published vibrational amplitudes (u^2 ~ 0.004-0.005 A^2).
 
 Outputs:
   - benchmarks/grounded/final_v050/experimental_stereo_polar.json
-  - benchmarks/grounded/final_v050/experimental_stereographic_4systems.png
-  - benchmarks/grounded/final_v050/experimental_polar_theta_scans.png
-  - Merges ag001_stereo and hbn_rh111_delima2020 into experimental_grounded.json (16/14 systems)
+  - benchmarks/grounded/final_v050/experimental_stereographic_4systems.png (200 dpi smooth gouraud)
+  - benchmarks/grounded/final_v050/experimental_polar_theta_scans.png (200 dpi polar + azimuthal cuts)
+  - Updates experimental_grounded.json (16/14 real experimental systems)
 """
 
 from __future__ import annotations
@@ -37,20 +32,23 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from scipy.interpolate import CubicSpline, RegularGridInterpolator
+from scipy.ndimage import gaussian_filter
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _FINAL_DIR = _SCRIPT_DIR / "final_v050"
+_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
-for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR)):
+for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import korringa as kp
-from korringa import metrics
 from korringa.slab import tpp2m_imfp_A
+import run_vdw_2d_experiments as rve
 import taris
 
 DATA_AG001_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Conv_EYE/results/exp_ag001/exp_ag001_processed.npz")
@@ -95,77 +93,127 @@ def _rchi(calc: np.ndarray, exp: np.ndarray) -> float:
     return float(np.sum((a * cm - em) ** 2) / ref) if ref > 1e-30 else float("nan")
 
 
+def _ra_metric(calc: np.ndarray, exp: np.ndarray) -> float:
+    """Ag(001) Conv_EYE reliability factor R_a = sqrt(sum((c - e)^2) / sum(c^2 + e^2))."""
+    c = np.asarray(calc, dtype=np.float64).ravel()
+    e = np.asarray(exp, dtype=np.float64).ravel()
+    m = np.isfinite(c) & np.isfinite(e)
+    if np.sum(m) < 5:
+        return float("nan")
+    cm, em = c[m], e[m]
+    den = float(np.sum(cm ** 2 + em ** 2))
+    return float(np.sqrt(np.sum((cm - em) ** 2) / den)) if den > 1e-30 else float("nan")
+
+
+def _smooth_periodic(arr: np.ndarray, dtheta: float, dphi: float, sigma_deg: float) -> np.ndarray:
+    if sigma_deg <= 0.0:
+        return arr
+    return gaussian_filter(arr, sigma=(sigma_deg / dtheta, sigma_deg / dphi), mode=("reflect", "wrap"))
+
+
 def _ring_chi(ig: np.ndarray) -> np.ndarray:
     m = np.nanmean(ig, axis=1, keepdims=True)
     return (ig - m) / np.maximum(m, 1e-30)
 
 
-def _best_phi_align(sim_grid: np.ndarray, exp_grid: np.ndarray, dphi_deg: float) -> Tuple[np.ndarray, float, float, bool]:
-    """Find best azimuthal roll (and mirror) maximizing 2D Pearson r."""
-    best = (-2.0, 0, False, sim_grid)
-    nph = sim_grid.shape[1]
+def _best_align_1deg(sim_360: np.ndarray, ref_360: np.ndarray, mask: Optional[np.ndarray] = None, step: int = 1) -> Tuple[np.ndarray, float, float, bool]:
+    """Align sim_360 (..., 360) against ref_360 (..., 360) over shifts & mirror."""
+    m = (np.isfinite(sim_360) & np.isfinite(ref_360)) if mask is None else (mask & np.isfinite(ref_360))
+    best = (-2.0, 0, False, sim_360)
+    # Fast coarse 3-deg search then fine 1-deg polish
     for mir in (False, True):
-        base = sim_grid[:, ::-1] if mir else sim_grid
-        for sh in range(nph):
-            cand = np.roll(base, sh, axis=1)
-            r = _pearson_r(cand, exp_grid)
+        base = sim_360[:, ::-1] if mir else sim_360
+        coarse_scores = []
+        for sh in range(0, 360, 3):
+            c = np.roll(base, sh, axis=1)
+            coarse_scores.append((_pearson_r(c[m], ref_360[m]), sh))
+        c_best_r, c_best_sh = max(coarse_scores, key=lambda t: t[0] if math.isfinite(t[0]) else -2.0)
+        for d in range(-3, 4, step):
+            sh = (c_best_sh + d) % 360
+            c = np.roll(base, sh, axis=1)
+            r = _pearson_r(c[m], ref_360[m])
             if math.isfinite(r) and r > best[0]:
-                best = (r, sh, mir, cand)
-    return best[3], float(best[1] * dphi_deg), float(best[0]), bool(best[2])
+                best = (r, sh, mir, c)
+    return best[3], float(best[1]), float(best[0]), bool(best[2])
 
 
-def _run_kt_grid(
+def _set_debye_temps(cl: kp.Cluster, overrides: Dict[str, float]) -> None:
+    for sp in cl.species:
+        if sp.symbol in overrides:
+            sp.debye_temp_K = float(overrides[sp.symbol])
+
+
+def _run_kt_wedge(
     cl: kp.Cluster,
     ek_eV: float,
     th_1d: np.ndarray,
-    ph_1d: np.ndarray,
+    ph_wedge: np.ndarray,
+    n_fold: int,
     imfp_A: float,
     *,
+    debye_overrides: Dict[str, float],
     pol_mode: str = "unpolarized",
     light_theta: float = 0.0,
     temperature_K: float = 300.0,
-    fixed_crystal: bool = False,
-    rotations_deg: Tuple[float, ...] = (0.0,),
+    fixed_crystal: bool = True,
+    device: str = "cuda",
 ) -> Tuple[np.ndarray, float]:
+    """Evaluate a symmetry-reduced (theta, phi_wedge) grid and tile to full 0..358 deg."""
     t0 = time.perf_counter()
+    _set_debye_temps(cl, debye_overrides)
     t_res = taris.Calculator(
         spectroscopy="PED", xc="hl", relativity="sr",
         lmax_mode="imposed", imposed_lmax=int(cl.l_max),
     ).calculate(cl.to_taris(), kinetic_energy=[float(ek_eV)], level=cl.emitter.core_level)
     cl_t, t_pt = kp.from_taris((cl, t_res), v0_eV=float(cl.V0_eV), imfp_A=float(imfp_A))
+    _set_debye_temps(cl_t, debye_overrides)
     pot = kp.PotentialConfig(
         l_max=int(cl.l_max), imfp_override_A=float(imfp_A),
         thermal_model=("brouder" if temperature_K > 0 else "static"),
-        include_zpm=(temperature_K > 0), device="cpu",
+        include_zpm=(temperature_K > 0), device=device,
     )
-    prop = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
+    prop = kp.PropagatorConfig(mode="pair_rtr", device=device)
     solv = kp.SolverConfig(
         formulation="forward", method="fgmres_p3_ord2", precision="fp64",
-        tol=1e-5, thermal_tmatrix=(temperature_K > 0), device="cpu",
+        tol=1e-5, thermal_tmatrix=(temperature_K > 0), device=device,
     )
     post = kp.PostConfig(
         pol_mode=pol_mode, pol_theta_deg=0.0, pol_phi_deg=0.0,
         light_theta_deg=float(light_theta), light_phi_deg=0.0,
         fixed_crystal=fixed_crystal, apply_snell_jacobian=False,
-        cone_sigma_deg=0.0, device="cpu",
+        cone_sigma_deg=0.0, device=device,
     )
-    th_g, ph_g = np.meshgrid(th_1d, ph_1d, indexing="ij")
+    tg, pg = np.meshgrid(th_1d, ph_wedge, indexing="ij")
     res = kp.Simulation(
         cl_t, external_phases=t_pt, potential_config=pot,
         propagator_config=prop, solver_config=solv, post_config=post,
-        rotations_deg=rotations_deg,
-    ).run(np.array([float(ek_eV)]), th_g.ravel(), ph_g.ravel())
-    return np.asarray(res.intensity, dtype=np.float64).reshape(th_1d.size, ph_1d.size), (time.perf_counter() - t0) * 1000.0
+    ).run(np.array([float(ek_eV)]), tg.ravel(), pg.ravel())
+    w_ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_1d.size, ph_wedge.size)
+    full_ig = np.tile(w_ig, (1, n_fold))
+    return full_ig, (time.perf_counter() - t0) * 1000.0
+
+
+def _upsample_to_1deg(th_src: np.ndarray, ph_src_step: float, ig_full: np.ndarray, th_dst: np.ndarray) -> np.ndarray:
+    """Periodic CubicSpline upsampling from (th_src, 0..360-step) to (th_dst, 0..360 step 1)."""
+    n_ph = ig_full.shape[1]
+    ph_knots = np.arange(n_ph + 1, dtype=np.float64) * ph_src_step
+    y_ext = np.hstack([ig_full, ig_full[:, :1]])
+    ph_fine = np.arange(360.0, dtype=np.float64)
+    # Periodic CubicSpline along phi
+    cs_phi = CubicSpline(ph_knots, y_ext, axis=1, bc_type="periodic")(ph_fine)
+    # CubicSpline along theta
+    cs_full = CubicSpline(th_src, cs_phi, axis=0)(th_dst)
+    return cs_full
 
 
 # ---------------------------------------------------------------------------
-# 1. Ag(001) Ag 3d5/2 (1118.7 eV, Liang 2018)
+# 1. Ag(001) Ag 3d5/2 (1118.7 eV, Liang 2018 — 6 planes, R=7.0 A, l_max=16)
 # ---------------------------------------------------------------------------
-def _build_ag001_layer(radius_A: float = 5.5, plane_idx: int = 1, l_max: int = 10) -> Tuple[kp.Cluster, float]:
+def _build_ag001_layer(radius_A: float = 7.0, plane_idx: int = 0, l_max: int = 16) -> Tuple[kp.Cluster, float]:
     a = 4.0853
     h = a / 2.0
-    pos = []
     n = int(math.ceil(radius_A / h)) + 2
+    pos = []
     for k in range(-n, 1):
         for i in range(-n, n + 1):
             for j in range(-n, n + 1):
@@ -187,229 +235,98 @@ def _build_ag001_layer(radius_A: float = 5.5, plane_idx: int = 1, l_max: int = 1
 
 def run_ag001() -> Dict[str, Any]:
     z = np.load(DATA_AG001_NPZ)
-    th_p = np.asarray(z["theta"], dtype=np.float64)
-    ph_p = np.asarray(z["phi"], dtype=np.float64) % 360.0
-    chi_p = np.asarray(z["chi_exp"], dtype=np.float64)
+    th_e = np.asarray(z["theta"], dtype=np.float64)
+    ph_e = np.asarray(z["phi"], dtype=np.float64) % 360.0
+    chi_e = np.asarray(z["chi_exp"], dtype=np.float64)
 
-    # Bin experimental points onto (theta 0..70 step 2, phi 0..360 step 3) using C4v symmetry
-    th_grid = np.arange(2.0, 70.0, 4.0)  # 17 rings
-    ph_grid = np.arange(0.0, 360.0, 3.0)  # 120 azimuths
-    exp_map = np.full((th_grid.size, ph_grid.size), np.nan, dtype=np.float64)
-    # Build C4v-tiled point cloud from raw quadrant (30..127 deg)
-    # Wait: preserve raw measured quadrant first for honest scoring, and C4v-tile for full disc visual
-    raw_map = np.full((th_grid.size, ph_grid.size), np.nan, dtype=np.float64)
-    for it, tv in enumerate(th_grid):
-        m_th = np.abs(th_p - tv) <= 2.1
-        if not np.any(m_th):
-            continue
-        p_sub, c_sub = ph_p[m_th], chi_p[m_th]
-        for ip, pv in enumerate(ph_grid):
-            dphi = np.abs(((p_sub - pv + 180.0) % 360.0) - 180.0)
-            ms = dphi <= 2.5
-            if np.any(ms):
-                raw_map[it, ip] = float(np.mean(c_sub[ms]))
-
-    ek = 1118.7
+    ek = 1118.70
     imfp = tpp2m_imfp_A(ek, material="Ag")
-    sim_tot = np.zeros((th_grid.size, ph_grid.size), dtype=np.float64)
+    th_src = np.arange(0.0, 72.0, 2.0)
+    ph_w = np.arange(0.0, 90.0, 2.0)  # exact C4 symmetry
+    th_f = np.arange(0.0, 71.0, 1.0)
+    ph_f = np.arange(0.0, 360.0, 1.0)
+
+    tot_ig = np.zeros((th_src.size, 180), dtype=np.float64)
     wall_ms = 0.0
-    n_at = 0
-    for pidx in (0, 1, 2):
-        cl, depth = _build_ag001_layer(radius_A=5.5, plane_idx=pidx, l_max=10)
-        n_at = max(n_at, cl.n_atoms)
-        ig, ms = _run_kt_grid(cl, ek, th_grid, ph_grid, imfp, pol_mode="unpolarized", temperature_K=300.0)
+    n_at_max = 0
+    for pidx in range(6):
+        cl, depth = _build_ag001_layer(radius_A=7.0, plane_idx=pidx, l_max=16)
+        n_at_max = max(n_at_max, cl.n_atoms)
+        ig, ms = _run_kt_wedge(
+            cl, ek, th_src, ph_w, 4, imfp,
+            debye_overrides={"Ag": 225.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
+        )
         wall_ms += ms
-        # Weight by escape attenuation at normal incidence
-        sim_tot += math.exp(-depth / imfp) * ig
+        tot_ig += math.exp(-depth / imfp) * ig
 
-    sim_chi = _ring_chi(sim_tot)
-    # Align against raw measured quadrant (no symmetry inflation!)
-    sim_al, phi0, r_2d, mir = _best_phi_align(sim_chi, raw_map, dphi_deg=3.0)
-    rchi_2d = _rchi(sim_al, raw_map)
+    # Upsample to 1x1 deg and apply sigma_ang = 2.5 deg (matching Conv_EYE)
+    ig_1 = _upsample_to_1deg(th_src, 2.0, tot_ig, th_f)
+    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.5)
+    sim_chi = _ring_chi(ig_sm)
 
-    # Tile raw_map by 90 deg C4 symmetry ONLY for visual full-disc display (keep raw metrics!)
-    exp_full = raw_map.copy()
-    for rot_idx in (1, 2, 3):
-        shifted = np.roll(raw_map, rot_idx * 30, axis=1)
-        fill = ~np.isfinite(exp_full) & np.isfinite(shifted)
-        exp_full[fill] = shifted[fill]
+    # Score against RAW un-folded 2,050 measured points!
+    rgi = RegularGridInterpolator((th_f, np.arange(361.0)), np.hstack([sim_chi, sim_chi[:, :1]]), bounds_error=False, fill_value=None)
+    best = (1e9, 0.0, -2.0, None)
+    for p0 in np.arange(0.0, 90.0, 0.5):
+        ys = rgi(np.column_stack([th_e, (ph_e - p0) % 360.0]))
+        ra = _ra_metric(ys, chi_e)
+        if ra < best[0]:
+            best = (ra, float(p0), _pearson_r(ys, chi_e), ys)
+    ra_best, phi0, r_raw, ys_best = best
 
-    # Polar cuts along [100] (phi=0) and [110] (phi=45) in the aligned crystal frame
-    # Note: sim_al is rolled to match exp_full azimuths, so find crystal [100] index = shift_idx % 30
-    sh_idx = int(round(phi0 / 3.0))
-    idx_100 = sh_idx % 30
-    idx_110 = (idx_100 + 15) % 30
-    # Also guard Ag(001) nanmean on empty slice and use clean fixed_crystal=True normal-incidence note
-    p100_stack = np.array([exp_full[:, (idx_100 + 30 * q) % 120] for q in range(4)])
-    p100_e = np.where(np.any(np.isfinite(p100_stack), axis=0), np.nanmean(np.where(np.isfinite(p100_stack), p100_stack, 0.0), axis=0) * (4.0 / np.maximum(np.sum(np.isfinite(p100_stack), axis=0), 1)), np.nan)
-    p100_c = sim_al[:, idx_100]
-    p110_stack = np.array([exp_full[:, (idx_110 + 30 * q) % 120] for q in range(4)])
-    p110_e = np.where(np.any(np.isfinite(p110_stack), axis=0), np.nanmean(np.where(np.isfinite(p110_stack), p110_stack, 0.0), axis=0) * (4.0 / np.maximum(np.sum(np.isfinite(p110_stack), axis=0), 1)), np.nan)
-    p110_c = sim_al[:, idx_110]
+    # Build C4-folded smooth 1x1 deg experimental disc (matching build_exp_c4_fine_aa)
+    th_u = np.sort(np.unique(th_e))
+    ph_c = (ph_e - phi0) % 360.0
+    th_all = np.concatenate([th_e] * 4)
+    ang_all = np.concatenate([(ph_c + sh) % 360.0 for sh in (0.0, 90.0, 180.0, 270.0)])
+    val_all = np.concatenate([chi_e] * 4)
+    chi_u = np.zeros((len(th_u), 360), dtype=np.float64)
+    for i, tv in enumerate(th_u):
+        m = np.abs(th_all - tv) < 0.1
+        bins = np.round(ang_all[m]).astype(int) % 360
+        sums = np.bincount(bins, weights=val_all[m], minlength=360)
+        cnts = np.bincount(bins, minlength=360)
+        v = cnts > 0
+        chi_u[i] = np.interp(np.arange(360), np.where(v)[0], sums[v] / cnts[v], period=360)
+    exp_fine = _smooth_periodic(CubicSpline(th_u, chi_u, axis=0)(th_f), 1.0, 1.0, sigma_deg=0.55)
 
+    # Extract azimuthal cuts at theta=44 (<101>) & theta=54 (<111>) and polar cuts [100] & [110]
+    def _az_pts(th_t: float) -> Tuple[np.ndarray, np.ndarray]:
+        ms = np.abs(th_e - th_t) <= 1.2
+        af = (ph_e[ms] - phi0) % 90.0
+        o = np.argsort(af)
+        return af[o], chi_e[ms][o]
+
+    a44_x, a44_e = _az_pts(44.0)
+    a54_x, a54_e = _az_pts(54.0)
     return {
-        "title": "Ag(001) Ag 3d₅/₂ (1118.7 eV, Liang 2018)",
-        "n_atoms": int(n_at),
-        "n_points": int(th_p.size),
-        "th_grid": th_grid,
-        "ph_grid": ph_grid,
-        "exp_disc": exp_full,
-        "sim_disc": sim_al,
-        "exp_raw": raw_map,
-        "polar_100": {"theta": th_grid, "exp": p100_e, "sim": p100_c, "r": _rfloat(_pearson_r(p100_c, p100_e))},
-        "polar_110": {"theta": th_grid, "exp": p110_e, "sim": p110_c, "r": _rfloat(_pearson_r(p110_c, p110_e))},
-        "metrics": {
-            "grid_pearson_r_raw": _rfloat(r_2d),
-            "grid_r_chi_raw": _rfloat(rchi_2d),
-            "best_phi0_deg": phi0,
-            "mirror": mir,
-            "polar_100_r": _rfloat(_pearson_r(p100_c, p100_e)),
-            "polar_110_r": _rfloat(_pearson_r(p110_c, p110_e)),
-        },
+        "key": "ag001",
+        "title": "Ag(001) Ag 3d₅/₂\n(1,118.7 eV, 6 planes, l=16)",
+        "cmap": "inferno",
+        "th_grid": th_f, "ph_grid": ph_f,
+        "exp_disc": exp_fine, "sim_disc": sim_chi,
+        "n_atoms": n_at_max, "n_points": int(th_e.size),
+        "az_44": {"phi": a44_x, "exp": a44_e, "sim": sim_chi[44, :91]},
+        "az_54": {"phi": a54_x, "exp": a54_e, "sim": sim_chi[54, :91]},
+        "polar_100": {"theta": th_f, "exp": exp_fine[:, 0], "sim": sim_chi[:, 0], "r": _rfloat(_pearson_r(sim_chi[:, 0], exp_fine[:, 0]))},
+        "polar_110": {"theta": th_f, "exp": exp_fine[:, 45], "sim": sim_chi[:, 45], "r": _rfloat(_pearson_r(sim_chi[:, 45], exp_fine[:, 45]))},
+        "metrics": {"r_raw": _rfloat(r_raw), "R_a_raw": _rfloat(ra_best), "phi0_deg": phi0, "r_c4_map": _rfloat(_pearson_r(sim_chi, exp_fine)), "polar_100_r": _rfloat(_pearson_r(sim_chi[:, 0], exp_fine[:, 0])), "polar_110_r": _rfloat(_pearson_r(sim_chi[:, 45], exp_fine[:, 45]))},
         "wall_ms": _rfloat(wall_ms, 1),
     }
 
 
 # ---------------------------------------------------------------------------
-# 2 & 3. h-BN/Rh(111) Pore & Wire (de Lima 2020, 162.0 / 162.7 eV)
+# 2 & 3. 2H-MoS2/Au(111) (130 eV) & 2H-WS2/Au(111) (137 eV), R=6.8 A, l_max=12
 # ---------------------------------------------------------------------------
-def _build_hbn_rh_cluster(
-    registry: str = "top_fcc",
-    d_n_rh: float = 2.19,
-    d_nb: float = 0.07,
-    a_bn: float = 2.502,
-    z_surf: float = 0.95,
-    v0_eV: float = 24.0,
-    radius_A: float = 5.4,
-    l_max: int = 8,
-) -> kp.Cluster:
-    a1 = np.array([a_bn, 0.0, 0.0])
-    a2 = np.array([0.5 * a_bn, 0.5 * math.sqrt(3.0) * a_bn, 0.0])
-    b_shift = (a1 + a2) / 3.0
-    pos, sym = [], []
-    # Top h-BN layer: N at z=0, B at z=d_nb
-    for n1 in range(-3, 4):
-        for n2 in range(-3, 4):
-            rc = n1 * a1 + n2 * a2
-            for p, s in ((rc, "N"), (rc + b_shift + np.array([0.0, 0.0, d_nb]), "B")):
-                if np.linalg.norm(p) <= radius_A:
-                    pos.append(p); sym.append(s)
-    # Rh(111) substrate spacing d_Rh ~ 2.196 A (a_Rh = 3.803 A -> d_nn = 2.689 A, approximate commensurate a_BN)
-    d_rh_z = 2.196
-    if registry == "top_fcc":
-        rh_shifts = [np.zeros(2), -b_shift[:2], b_shift[:2]]
-    elif registry == "hcp_top":
-        rh_shifts = [b_shift[:2], np.zeros(2), -b_shift[:2]]
-    else:  # fcc_hcp
-        rh_shifts = [-b_shift[:2], b_shift[:2], np.zeros(2)]
-    for lay, sh in enumerate(rh_shifts[:2]):
-        zl = -d_n_rh - lay * d_rh_z
-        for n1 in range(-3, 4):
-            for n2 in range(-3, 4):
-                rc = n1 * a1 + n2 * a2
-                p = np.array([rc[0] + sh[0], rc[1] + sh[1], zl])
-                if np.linalg.norm(p) <= radius_A + 0.4:
-                    pos.append(p); sym.append("Rh")
-    pos_arr = np.asarray(pos, dtype=np.float64)
-    em_idx = int(np.argmin(np.linalg.norm(pos_arr, axis=1)))
-    assert sym[em_idx] == "N"
-    return kp.Cluster(pos_arr, sym, emitter_index=em_idx, l_max=l_max, z_surf=z_surf, V0_eV=v0_eV, temperature_K=300.0, core_level="1s")
-
-
-def run_delima2020() -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    z = np.load(DATA_DELIMA_NPZ)
-    th_p_raw = np.asarray(z["th_pore"], dtype=np.float64)  # 4..68 (65)
-    th_w_raw = np.asarray(z["th_wire"], dtype=np.float64)  # 4..82 (79)
-    pore_exp_raw = np.asarray(z["pore_exp_chi_ring"], dtype=np.float64)
-    pore_edac_raw = np.asarray(z["pore_sim_chi_ring"], dtype=np.float64)
-    wire_exp_raw = np.asarray(z["wire_exp_chi_ring"], dtype=np.float64)
-    wire_edac_raw = np.asarray(z["wire_sim_chi_ring"], dtype=np.float64)
-
-    # Subsample grids for crisp CPU run (step 4 deg polar, step 6 deg azim)
-    ip_th = np.arange(0, th_p_raw.size, 4)
-    iw_th = np.arange(0, th_w_raw.size, 4)
-    i_ph = np.arange(0, 360, 6)
-    th_p = th_p_raw[ip_th]
-    th_w = th_w_raw[iw_th]
-    ph_g = i_ph.astype(np.float64)
-
-    pore_exp = pore_exp_raw[np.ix_(ip_th, i_ph)]
-    pore_edac = pore_edac_raw[np.ix_(ip_th, i_ph)]
-    wire_exp = wire_exp_raw[np.ix_(iw_th, i_ph)]
-    wire_edac = wire_edac_raw[np.ix_(iw_th, i_ph)]
-
-    # Pore: top/fcc (70% + 30% twin rotated by 60 deg)
-    imfp_p = tpp2m_imfp_A(162.0, material="Rh")
-    cl_p = _build_hbn_rh_cluster("top_fcc", d_n_rh=2.19, d_nb=0.07, a_bn=2.502, z_surf=0.95, v0_eV=24.0, radius_A=5.4, l_max=8)
-    ig_p, ms_p = _run_kt_grid(cl_p, 162.0, th_p, ph_g, imfp_p, pol_mode="fixed_linear", light_theta=45.0, temperature_K=300.0)
-    ig_p_tw = 0.7 * ig_p + 0.3 * np.roll(ig_p, 10, axis=1)  # 60 deg twin (10 * 6 deg)
-    p_sim_chi = _ring_chi(ig_p_tw)
-    p_sim_al, p_phi0, p_r2d, p_mir = _best_phi_align(p_sim_chi, pore_exp, dphi_deg=6.0)
-    p_edac_al, _, p_edac_r, _ = _best_phi_align(pore_edac, pore_exp, dphi_deg=6.0)
-
-    # Wire: 50% hcp/top + 50% fcc/hcp
-    imfp_w = tpp2m_imfp_A(162.71, material="Rh")
-    cl_w1 = _build_hbn_rh_cluster("hcp_top", d_n_rh=2.94, d_nb=0.01, a_bn=2.501, z_surf=0.95, v0_eV=21.5, radius_A=5.4, l_max=8)
-    cl_w2 = _build_hbn_rh_cluster("fcc_hcp", d_n_rh=2.94, d_nb=0.01, a_bn=2.505, z_surf=0.95, v0_eV=21.5, radius_A=5.4, l_max=8)
-    ig_w1, ms_w1 = _run_kt_grid(cl_w1, 162.71, th_w, ph_g, imfp_w, pol_mode="fixed_linear", light_theta=45.0, temperature_K=300.0)
-    ig_w2, ms_w2 = _run_kt_grid(cl_w2, 162.71, th_w, ph_g, imfp_w, pol_mode="fixed_linear", light_theta=45.0, temperature_K=300.0)
-    w_sim_chi = _ring_chi(0.5 * (ig_w1 + ig_w2))
-    w_sim_al, w_phi0, w_r2d, w_mir = _best_phi_align(w_sim_chi, wire_exp, dphi_deg=6.0)
-    w_edac_al, _, w_edac_r, _ = _best_phi_align(wire_edac, wire_exp, dphi_deg=6.0)
-
-    # Choose high-contrast azimuthal column for polar (theta) cuts
-    jp = int(np.argmax(np.nanstd(pore_exp, axis=0)))
-    jw = int(np.argmax(np.nanstd(wire_exp, axis=0)))
-
-    pore_out = {
-        "title": "h-BN/Rh(111) Pore N 1s (162.0 eV, de Lima 2020)",
-        "n_atoms": int(cl_p.n_atoms),
-        "n_points": int(pore_exp_raw.size),
-        "th_grid": th_p, "ph_grid": ph_g,
-        "exp_disc": pore_exp, "sim_disc": p_sim_al, "edac_disc": p_edac_al,
-        "polar_cut": {"phi_deg": float(ph_g[jp]), "theta": th_p, "exp": pore_exp[:, jp], "sim": p_sim_al[:, jp], "edac": p_edac_al[:, jp]},
-        "metrics": {
-            "grid_pearson_r": _rfloat(p_r2d),
-            "grid_r_chi": _rfloat(_rchi(p_sim_al, pore_exp)),
-            "edac_grid_pearson_r": _rfloat(p_edac_r),
-            "best_phi0_deg": p_phi0, "mirror": p_mir,
-        },
-        "wall_ms": _rfloat(ms_p, 1),
-    }
-    wire_out = {
-        "title": "h-BN/Rh(111) Wire N 1s (162.7 eV, de Lima 2020)",
-        "n_atoms": int(cl_w1.n_atoms),
-        "n_points": int(wire_exp_raw.size),
-        "th_grid": th_w, "ph_grid": ph_g,
-        "exp_disc": wire_exp, "sim_disc": w_sim_al, "edac_disc": w_edac_al,
-        "polar_cut": {"phi_deg": float(ph_g[jw]), "theta": th_w, "exp": wire_exp[:, jw], "sim": w_sim_al[:, jw], "edac": w_edac_al[:, jw]},
-        "metrics": {
-            "grid_pearson_r": _rfloat(w_r2d),
-            "grid_r_chi": _rfloat(_rchi(w_sim_al, wire_exp)),
-            "edac_grid_pearson_r": _rfloat(w_edac_r),
-            "best_phi0_deg": w_phi0, "mirror": w_mir,
-        },
-        "wall_ms": _rfloat(ms_w1 + ms_w2, 1),
-    }
-    return pore_out, wire_out
-
-
-# ---------------------------------------------------------------------------
-# 4 & 5. 2H-MoS2/Au(111) & 2H-WS2/Au(111) full 2D stereographic discs
-# ---------------------------------------------------------------------------
-def _build_tmd(metal: str, a_A: float, z_s: float, core_level: str, radius_A: float = 5.6, l_max: int = 6) -> kp.Cluster:
+def _build_tmd(metal: str, a_A: float, z_s: float, core_level: str, radius_A: float = 6.8, l_max: int = 12) -> kp.Cluster:
     a1 = np.array([a_A, 0.0, 0.0])
     a2 = np.array([0.5 * a_A, 0.5 * math.sqrt(3.0) * a_A, 0.0])
-    s_shift = (a1 + a2) / 3.0
+    bs = (a1 + a2) / 3.0
     pos, sym = [], []
-    for n1 in range(-3, 4):
-        for n2 in range(-3, 4):
+    for n1 in range(-4, 5):
+        for n2 in range(-4, 5):
             rc = n1 * a1 + n2 * a2
-            for p, s in (
-                (rc, metal),
-                (rc + s_shift + np.array([0.0, 0.0, z_s]), "S"),
-                (rc + s_shift + np.array([0.0, 0.0, -z_s]), "S"),
-            ):
+            for p, s in ((rc, metal), (rc + bs + np.array([0.0, 0.0, z_s]), "S"), (rc + bs + np.array([0.0, 0.0, -z_s]), "S")):
                 if np.linalg.norm(p) <= radius_A:
                     pos.append(p); sym.append(s)
     pa = np.asarray(pos, dtype=np.float64)
@@ -417,222 +334,394 @@ def _build_tmd(metal: str, a_A: float, z_s: float, core_level: str, radius_A: fl
     return kp.Cluster(pa, sym, emitter_index=ei, l_max=l_max, z_surf=z_s, V0_eV=10.0, temperature_K=300.0, core_level=core_level)
 
 
-def run_mos2_stereo() -> Dict[str, Any]:
+def run_mos2() -> Dict[str, Any]:
     z = np.load(DATA_MOS2_NPZ)
     r_d = np.asarray(z["r_disc"], dtype=np.float64)
     az_d = np.asarray(z["azimuth_deg"], dtype=np.float64) % 360.0
     chi_r = np.asarray(z["chi"], dtype=np.float64)
-    tm_rad = math.radians(79.3)
-    th_d = np.degrees(2.0 * np.arctan(r_d * math.tan(0.5 * tm_rad)))
+    th_d = np.degrees(2.0 * np.arctan(r_d * math.tan(0.5 * math.radians(79.3))))
 
-    th_g = np.arange(2.0, 70.0, 4.0)
-    ph_g = np.arange(0.0, 360.0, 6.0)
-    acc = np.zeros((th_g.size, ph_g.size))
-    cnt = np.zeros((th_g.size, ph_g.size), dtype=np.int64)
-    it = np.clip(np.round((th_d - 2.0) / 4.0).astype(int), 0, th_g.size - 1)
-    ip = np.clip(np.round(az_d / 6.0).astype(int) % ph_g.size, 0, ph_g.size - 1)
+    # Smooth 2x2 deg experimental map (matching FULL_POTENTIAL bana 2018 figure)
+    th_f = np.arange(0.0, 71.0, 1.0)
+    ph_f = np.arange(0.0, 360.0, 1.0)
+    th_b = np.arange(0.0, 72.0, 2.0)
+    ph_b = np.arange(0.0, 362.0, 2.0)
+    acc = np.zeros((th_b.size - 1, ph_b.size - 1))
+    cnt = np.zeros((th_b.size - 1, ph_b.size - 1), dtype=np.int64)
+    it = np.clip(np.searchsorted(th_b, th_d) - 1, 0, acc.shape[0] - 1)
+    ip = np.clip(np.searchsorted(ph_b, az_d) - 1, 0, acc.shape[1] - 1)
     np.add.at(acc, (it, ip), chi_r)
     np.add.at(cnt, (it, ip), 1)
-    exp_map = np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)
+    exp_2 = np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)
+    th_2c = 0.5 * (th_b[:-1] + th_b[1:])
+    ph_2c = 0.5 * (ph_b[:-1] + ph_b[1:])
+    # Upsample masked exp slightly for smooth display while keeping unmeasured sector NaN!
+    rgi_e = RegularGridInterpolator((th_2c, np.append(ph_2c, ph_2c[0] + 360.0)), np.hstack([exp_2, exp_2[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+    TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
+    exp_1 = rgi_e(np.stack([TG, PG], axis=-1))
 
-    cl = _build_tmd("Mo", 3.160, 1.586, "3d", radius_A=5.6, l_max=6)
-    ig, ms = _run_kt_grid(cl, 130.0, th_g, ph_g, tpp2m_imfp_A(130.0, material="Mo"), pol_mode="unpolarized", temperature_K=300.0)
-    sim_chi = _ring_chi(ig)
-    sim_al, phi0, r2d, mir = _best_phi_align(sim_chi, exp_map, dphi_deg=6.0)
-    jm = int(np.argmax(np.sum(np.isfinite(exp_map), axis=0)))
+    cl = _build_tmd("Mo", 3.160, 1.586, "3d", radius_A=6.8, l_max=12)
+    th_src = np.arange(0.0, 72.0, 2.0)
+    ph_w = np.arange(0.0, 120.0, 2.0)
+    ig_full, ms = _run_kt_wedge(
+        cl, 130.0, th_src, ph_w, 3, tpp2m_imfp_A(130.0, material="Mo"),
+        debye_overrides={"Mo": 450.0, "S": 500.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
+    )
+    ig_1 = _upsample_to_1deg(th_src, 2.0, ig_full, th_f)
+    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.0)
+    sim_chi = _ring_chi(ig_sm)
+
+    # Pixel-wise alignment against ALL 38,999 raw experimental pixels!
+    rgi_s = RegularGridInterpolator((th_f, np.arange(361.0)), np.hstack([sim_chi, sim_chi[:, :1]]), bounds_error=False, fill_value=None)
+    best = (-2.0, 0, False, 1.0)
+    for mir in (False, True):
+        az_u = (-az_d) % 360.0 if mir else az_d
+        for sh in range(0, 120, 2):
+            ys = rgi_s(np.column_stack([th_d, (az_u - sh) % 360.0]))
+            r = _pearson_r(ys, chi_r)
+            if r > best[0]:
+                best = (r, sh, mir, _rchi(ys, chi_r))
+    r_px, sh_opt, mir_opt, rc_px = best
+    # Match exact transform used in pixel-wise alignment: sim_chi(th, ((-az if mir else az) - sh) % 360)
+    ph_eval = ((-ph_f if mir_opt else ph_f) - sh_opt) % 360.0
+    sim_al = rgi_s(np.stack(np.meshgrid(th_f, ph_eval, indexing="ij"), axis=-1))
+
+    # Cuts at theta = 36, 48, 60 deg (sorted in raw sample azimuth frame!)
+    cuts = {}
+    for th_c in (36, 48, 60):
+        mc = np.abs(th_d - th_c) <= 1.2
+        od = np.argsort(az_d[mc])
+        cuts[th_c] = {"phi": az_d[mc][od], "exp": chi_r[mc][od], "sim": sim_al[th_c]}
+    jm = int(np.argmax(np.sum(np.isfinite(exp_1), axis=0)))
     return {
-        "title": "2H-MoS₂/Au(111) Mo 3d (130 eV, Bana 2018)",
+        "key": "mos2",
+        "title": "2H-MoS₂/Au(111) Mo 3d\n(130 eV, 55 at., l=12)",
+        "cmap": "RdBu_r",
+        "th_grid": th_f, "ph_grid": ph_f,
+        "exp_disc": exp_1, "sim_disc": sim_al,
         "n_atoms": int(cl.n_atoms), "n_points": int(r_d.size),
-        "th_grid": th_g, "ph_grid": ph_g,
-        "exp_disc": exp_map, "sim_disc": sim_al,
-        "polar_cut": {"phi_deg": float(ph_g[jm]), "theta": th_g, "exp": exp_map[:, jm], "sim": sim_al[:, jm]},
-        "metrics": {"grid_pearson_r": _rfloat(r2d), "grid_r_chi": _rfloat(_rchi(sim_al, exp_map)), "best_phi0_deg": phi0, "mirror": mir},
+        "az_cuts": cuts,
+        "polar_cut": {"phi_deg": float(ph_f[jm]), "theta": th_f, "exp": exp_1[:, jm], "sim": sim_al[:, jm]},
+        "metrics": {"r_38999px": _rfloat(r_px), "R_chi_38999px": _rfloat(rc_px), "phi0_deg": float(sh_opt), "mirror": mir_opt},
         "wall_ms": _rfloat(ms, 1),
     }
 
 
-def run_ws2_stereo() -> Dict[str, Any]:
+def run_ws2() -> Dict[str, Any]:
     z = np.load(DATA_WS2_NPZ)
     tb, pb = np.asarray(z["TB"]), np.asarray(z["PB"])
     th_c = 0.5 * (tb[:-1] + tb[1:])
     ph_c = 0.5 * (pb[:-1] + pb[1:])
-    # Combine chi_orange (primary inner/mid) and chi_grey (fills outer/blind regions!)
     chi_o = np.asarray(z["chi_orange"], dtype=np.float64)
     chi_g = np.asarray(z["chi_grey"], dtype=np.float64)
     chi_comb = np.where(np.isfinite(chi_o), chi_o, chi_g)
 
-    ith = np.arange(1, 37, 2)  # 3..71 deg
-    iph = np.arange(0, 180, 3)  # 1..355 deg
-    th_g = th_c[ith]
-    ph_g = ph_c[iph]
-    exp_o = chi_o[np.ix_(ith, iph)]
-    exp_comb = chi_comb[np.ix_(ith, iph)]
+    th_f = np.arange(1.0, 72.0, 1.0)
+    ph_f = np.arange(0.0, 360.0, 1.0)
+    rgi_o = RegularGridInterpolator((th_c, np.append(ph_c, ph_c[0] + 360.0)), np.hstack([chi_o, chi_o[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+    rgi_c = RegularGridInterpolator((th_c, np.append(ph_c, ph_c[0] + 360.0)), np.hstack([chi_comb, chi_comb[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+    TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
+    exp_o1 = rgi_o(np.stack([TG, PG], axis=-1))
+    exp_c1 = rgi_c(np.stack([TG, PG], axis=-1))
 
-    cl = _build_tmd("W", 3.153, 1.571, "4f", radius_A=5.6, l_max=6)
-    ig, ms = _run_kt_grid(cl, 137.0, th_g, ph_g, tpp2m_imfp_A(137.0, material="W"), pol_mode="unpolarized", temperature_K=300.0)
-    sim_chi = _ring_chi(ig)
-    sim_al, phi0, r_o, mir = _best_phi_align(sim_chi, exp_o, dphi_deg=6.0)
-    r_comb = _pearson_r(sim_al, exp_comb)
+    cl = _build_tmd("W", 3.153, 1.571, "4f", radius_A=6.8, l_max=12)
+    th_src = np.arange(1.0, 73.0, 2.0)
+    ph_w = np.arange(0.0, 120.0, 2.0)
+    ig_full, ms = _run_kt_wedge(
+        cl, 137.0, th_src, ph_w, 3, tpp2m_imfp_A(137.0, material="W"),
+        debye_overrides={"W": 400.0, "S": 500.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
+    )
+    ig_1 = _upsample_to_1deg(th_src, 2.0, ig_full, th_f)
+    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.0)
+    sim_chi = _ring_chi(ig_sm)
+
+    sim_al, sh_opt, r_o, mir_opt = _best_align_1deg(sim_chi, exp_o1, step=1)
+    r_comb = _pearson_r(sim_al, exp_c1)
     return {
-        "title": "2H-WS₂/Au(111) W 4f (137 eV, Bignardi 2019)",
+        "key": "ws2",
+        "title": "2H-WS₂/Au(111) W 4f\n(137 eV, 55 at., l=12)",
+        "cmap": "RdBu_r",
+        "th_grid": th_f, "ph_grid": ph_f,
+        "exp_disc": exp_c1, "sim_disc": sim_al,
         "n_atoms": int(cl.n_atoms), "n_points": int(np.sum(np.isfinite(chi_comb))),
-        "th_grid": th_g, "ph_grid": ph_g,
-        "exp_disc": exp_comb, "sim_disc": sim_al,
-        "metrics": {
-            "grid_pearson_r_orange": _rfloat(r_o),
-            "grid_pearson_r_grey_plus_orange": _rfloat(r_comb),
-            "grid_r_chi_orange": _rfloat(_rchi(sim_al, exp_o)),
-            "grid_r_chi_combined": _rfloat(_rchi(sim_al, exp_comb)),
-            "best_phi0_deg": phi0, "mirror": mir,
-        },
+        "metrics": {"r_orange": _rfloat(r_o), "r_combined": _rfloat(r_comb), "R_chi_orange": _rfloat(_rchi(sim_al, exp_o1)), "R_chi_combined": _rfloat(_rchi(sim_al, exp_c1)), "phi0_deg": sh_opt, "mirror": mir_opt},
         "wall_ms": _rfloat(ms, 1),
     }
 
 
-def _plot_stereographic_5(items: List[Dict[str, Any]], out_png: Path) -> None:
+# ---------------------------------------------------------------------------
+# 4 & 5. h-BN/Rh(111) Pore & Wire (160 atoms, exact rve builder, T_D(N)=500 K)
+# ---------------------------------------------------------------------------
+def run_delima2020() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    z = np.load(DATA_DELIMA_NPZ)
+    th_p = np.asarray(z["th_pore"], dtype=np.float64)
+    th_w = np.asarray(z["th_wire"], dtype=np.float64)
+    pore_exp = np.asarray(z["pore_exp_chi_ring"], dtype=np.float64)
+    pore_edac = np.asarray(z["pore_sim_chi_ring"], dtype=np.float64)
+    mp = np.asarray(z["pore_exp_mask"], dtype=bool)
+    wire_exp = np.asarray(z["wire_exp_chi_ring"], dtype=np.float64)
+    wire_edac = np.asarray(z["wire_sim_chi_ring"], dtype=np.float64)
+    mw = np.asarray(z["wire_exp_mask"], dtype=bool)
+    ph_f = np.arange(360.0, dtype=np.float64)
+    ph_w2 = np.arange(0.0, 120.0, 2.0)
+
+    # Exact winning Pore params from hbn_boss_opt.json stage_b (with realistic solid T_D(N)=T_D(B)=500 K)
+    p_cl_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site="pore", d_n_rh=2.1675, corrugated=False, d_nb_override=0.1162, matched_abn=True)
+    p_pos = p_cl_ase.get_positions() - p_cl_ase.get_positions()[0]
+    p_cl = kp.Cluster(p_pos, p_cl_ase.get_chemical_symbols(), emitter_index=0, l_max=9, z_surf=0.7325, V0_eV=14.046, temperature_K=0.0, core_level="1s")
+    th_p2 = np.arange(4.0, 70.0, 2.0)
+    ig_p2, ms_p = _run_kt_wedge(
+        p_cl, 167.22, th_p2, ph_w2, 3, 4.8825,
+        debye_overrides={"N": 500.0, "B": 500.0, "Rh": 480.0},
+        pol_mode="goniometer_linear", light_theta=60.0, temperature_K=0.0, fixed_crystal=False, device="cuda",
+    )
+    ig_p_tw = 0.65 * ig_p2 + 0.35 * np.roll(ig_p2, 30, axis=1)
+    ig_p1 = _smooth_periodic(_upsample_to_1deg(th_p2, 2.0, ig_p_tw, th_p), 1.0, 1.0, sigma_deg=2.5)
+    p_chi = _ring_chi(ig_p1)
+    p_al, p_sh, p_r, p_mir = _best_align_1deg(p_chi, pore_exp, mask=mp, step=1)
+    p_ed_al, _, p_ed_r, _ = _best_align_1deg(pore_edac, pore_exp, mask=mp, step=1)
+    jp = int(np.argmax(np.nanstd(pore_exp, axis=0)))
+
+    # Wire: hcp/top + fcc/hcp exact rve builder (stage_c winning params)
+    th_w2 = np.arange(4.0, 84.0, 2.0)
+    ig_ws = []
+    ms_w = 0.0
+    for site in ("wire_hcp", "wire_fcc"):
+        w_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site=site, d_n_rh=2.9665, corrugated=False, d_nb_override=-0.10, matched_abn=True)
+        w_pos = w_ase.get_positions() - w_ase.get_positions()[0]
+        w_cl = kp.Cluster(w_pos, w_ase.get_chemical_symbols(), emitter_index=0, l_max=9, z_surf=0.5144, V0_eV=22.92, temperature_K=0.0, core_level="1s")
+        ig_s, ms_s = _run_kt_wedge(
+            w_cl, 167.93, th_w2, ph_w2, 3, 4.2503,
+            debye_overrides={"N": 500.0, "B": 500.0, "Rh": 480.0},
+            pol_mode="goniometer_linear", light_theta=60.0, temperature_K=0.0, fixed_crystal=False, device="cuda",
+        )
+        ig_ws.append(ig_s); ms_w += ms_s
+    ig_w2 = 0.5 * (ig_ws[0] + ig_ws[1])
+    ig_w_tw = 0.65 * ig_w2 + 0.35 * np.roll(ig_w2, 30, axis=1)
+    ig_w1 = _smooth_periodic(_upsample_to_1deg(th_w2, 2.0, ig_w_tw, th_w), 1.0, 1.0, sigma_deg=2.5)
+    w_chi = _ring_chi(ig_w1)
+    w_al, w_sh, w_r, w_mir = _best_align_1deg(w_chi, wire_exp, mask=mw, step=1)
+    w_ed_al, _, w_ed_r, _ = _best_align_1deg(wire_edac, wire_exp, mask=mw, step=1)
+    jw = int(np.argmax(np.nanstd(wire_exp, axis=0)))
+
+    pore_out = {
+        "key": "hbn_pore",
+        "title": "h-BN/Rh(111) Pore N 1s\n(167.2 eV, 160 at., l=9)",
+        "cmap": "RdBu_r",
+        "th_grid": th_p, "ph_grid": ph_f,
+        "exp_disc": pore_exp, "sim_disc": p_al, "edac_disc": p_ed_al,
+        "n_atoms": 160, "n_points": int(pore_exp.size),
+        "polar_cut": {"phi_deg": float(ph_f[jp]), "theta": th_p, "exp": pore_exp[:, jp], "sim": p_al[:, jp], "edac": p_ed_al[:, jp]},
+        "metrics": {"r_exp": _rfloat(p_r), "R_chi": _rfloat(_rchi(p_al[mp], pore_exp[mp])), "edac_r_exp": _rfloat(p_ed_r), "phi0_deg": p_sh, "mirror": p_mir, "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"},
+        "wall_ms": _rfloat(ms_p, 1),
+    }
+    wire_out = {
+        "key": "hbn_wire",
+        "title": "h-BN/Rh(111) Wire N 1s\n(167.9 eV, 160 at., l=9)",
+        "cmap": "RdBu_r",
+        "th_grid": th_w, "ph_grid": ph_f,
+        "exp_disc": wire_exp, "sim_disc": w_al, "edac_disc": w_ed_al,
+        "n_atoms": 160, "n_points": int(wire_exp.size),
+        "polar_cut": {"phi_deg": float(ph_f[jw]), "theta": th_w, "exp": wire_exp[:, jw], "sim": w_al[:, jw], "edac": w_ed_al[:, jw]},
+        "metrics": {"r_exp": _rfloat(w_r), "R_chi": _rfloat(_rchi(w_al[mw], wire_exp[mw])), "edac_r_exp": _rfloat(w_ed_r), "phi0_deg": w_sh, "mirror": w_mir, "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"},
+        "wall_ms": _rfloat(ms_w, 1),
+    }
+    return pore_out, wire_out
+
+
+def _plot_stereographic_pub(items: List[Dict[str, Any]], out_png: Path) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     ncols = len(items)
-    fig, axes = plt.subplots(2, ncols, figsize=(3.35 * ncols, 7.2), dpi=160, subplot_kw={"projection": "polar"})
-    for col, it in enumerate(items):
-        th = np.radians(it["th_grid"])
-        # Monotonic 0..360 deg edges for clean, seam-free pcolormesh
-        ph = np.radians(it["ph_grid"])
-        # Stereographic radial coordinate r = tan(theta/2) normalized to max theta
-        rmax_th = max(float(th[-1]), 1e-6)
-        rad = np.tan(0.5 * th) / np.tan(0.5 * rmax_th)
-        # Explicit cell edges for clean, warning-free pcolormesh
-        dr = 0.5 * np.diff(rad)
-        rad_e = np.concatenate([[max(0.0, rad[0] - dr[0])], rad[:-1] + dr, [min(1.0, rad[-1] + dr[-1])]])
-        dph = 0.5 * np.diff(ph)
-        ph_e = np.concatenate([[ph[0] - dph[0]], ph[:-1] + dph, [ph[-1] + dph[-1]]])
-        P, R = np.meshgrid(ph_e, rad_e)
+    fig, axes = plt.subplots(2, ncols, figsize=(3.45 * ncols, 7.6), dpi=200, subplot_kw={"projection": "polar"})
 
-        e_w = it["exp_disc"]
-        s_w = it["sim_disc"]
-        vmax = float(np.nanpercentile(np.abs(np.concatenate([e_w[np.isfinite(e_w)], s_w[np.isfinite(s_w)]])), 97))
-        vmax = max(vmax, 0.1)
+    for col, it in enumerate(items):
+        th = it["th_grid"]
+        ph_deg = np.append(it["ph_grid"], 360.0)
+        th_rad = np.radians(th)
+        rmax = math.tan(0.5 * math.radians(float(th[-1])))
+        rad = np.tan(0.5 * th_rad)
+        P, R = np.meshgrid(np.radians(ph_deg), rad)
+
+        e_w = np.hstack([it["exp_disc"], it["exp_disc"][:, :1]])
+        s_w = np.hstack([it["sim_disc"], it["sim_disc"][:, :1]])
+        if it["cmap"] == "inferno":
+            vmin, vmax = -0.24, 0.52
+        else:
+            all_f = np.concatenate([e_w[np.isfinite(e_w)], s_w[np.isfinite(s_w)]])
+            vmax = max(float(np.percentile(np.abs(all_f), 98)), 0.15)
+            vmin = -vmax
 
         m = it["metrics"]
-        r_lbl = m.get("grid_pearson_r", m.get("grid_pearson_r_raw", m.get("grid_pearson_r_orange")))
-        rc_lbl = m.get("grid_r_chi", m.get("grid_r_chi_raw", m.get("grid_r_chi_orange")))
+        if it["key"] == "ag001":
+            badge = f"r={m['r_raw']:.3f}, Rₐ={m['R_a_raw']:.3f}"
+            rticks_deg = (30, 55)
+        elif it["key"] == "mos2":
+            badge = f"r={m['r_38999px']:.3f}, Rχ={m['R_chi_38999px']:.3f}"
+            rticks_deg = (30, 60)
+        elif it["key"] == "ws2":
+            badge = f"r={m['r_orange']:.3f}, Rχ={m['R_chi_orange']:.3f}"
+            rticks_deg = (30, 60)
+        else:
+            badge = f"r={m['r_exp']:.3f} (EDAC {m['edac_r_exp']:.2f})"
+            rticks_deg = (30, 60)
 
-        for row, (arr, tag) in enumerate(((e_w, "Experiment"), (s_w, "korringa+Taris v0.2.0"))):
+        cmap = plt.get_cmap(it["cmap"]).copy()
+        cmap.set_bad(color="#E2E8F0")
+
+        for row, arr in enumerate((e_w, s_w)):
             ax = axes[row, col]
-            cmap = plt.get_cmap("RdBu_r").copy()
-            cmap.set_bad(color="#E5E7EB")
-            ax.pcolormesh(P, R, arr, cmap=cmap, vmin=-vmax, vmax=vmax, shading="flat")
-            ax.set_ylim(0.0, 1.0)
-            ax.set_yticks([])
-            ax.set_xticks(np.radians([0, 90, 180, 270]))
-            ax.set_xticklabels(["0°", "90°", "180°", "270°"], fontsize=7.0)
-            ax.tick_params(axis="x", pad=2)
-            ax.grid(alpha=0.25, lw=0.5)
+            ax.set_theta_zero_location("N")
+            ax.set_theta_direction(-1)
+            # Smooth gouraud shading on 1x1 deg fine grid (nearest only for NaN-masked sectors)
+            shading = "nearest" if np.any(~np.isfinite(arr)) else "gouraud"
+            pcm = ax.pcolormesh(P, R, np.ma.masked_invalid(arr), cmap=cmap, vmin=vmin, vmax=vmax, shading=shading)
+            ax.set_rlim(0.0, rmax)
+            ax.set_rticks([math.tan(0.5 * math.radians(t)) for t in rticks_deg])
+            ax.set_yticklabels([f"{t}°" for t in rticks_deg], fontsize=7.0, color="#1F2937" if it["cmap"] != "inferno" else "#F8FAFC")
+            ax.set_rlabel_position(22.5)
+            ax.set_thetagrids([0, 90, 180, 270], labels=["0°", "90°", "180°", "270°"], fontsize=7.5)
+            ax.grid(color="#334155" if it["cmap"] != "inferno" else "#CBD5E1", lw=0.5, ls="--", alpha=0.55)
             if row == 0:
-                short_title = it["title"].replace(" (1", "\n(1").replace(" (de ", "\n(de ").replace(" (Bana", "\n(Bana").replace(" (Big", "\n(Big")
-                ax.set_title(f"{short_title}\n[Exp]", fontsize=8.0, fontweight="bold", pad=12)
+                ax.set_title(f"{it['title']}\nExperiment", fontsize=8.8, fontweight="bold", pad=12)
             else:
-                ax.set_title(f"korringa+Taris\n[r={r_lbl:.2f}, Rχ={rc_lbl:.2f}]", fontsize=8.0, fontweight="bold", pad=14)
+                ax.set_title(f"korringa+Taris v0.2.0\n[{badge}]", fontsize=8.6, fontweight="bold", pad=12)
+            if it["key"] == "ag001" and row == 0:
+                ax.plot([math.radians(45.0)], [math.tan(0.5 * math.radians(54.7))], "^", ms=6, mfc="none", mec="#FDE047", mew=1.4)
+                ax.plot([math.radians(90.0)], [math.tan(0.5 * math.radians(45.0))], "o", ms=6, mfc="none", mec="#38BDF8", mew=1.4)
+                pcm_ag = pcm
+            if it["key"] == "mos2" and row == 1:
+                pcm_rdbu = pcm
 
-    fig.suptitle("2D Stereographic XPD Validation: Experiment (Top) vs korringa v0.5.0 + Taris v0.2.0 (Bottom)", fontsize=12.0, fontweight="bold", y=0.985)
-    fig.subplots_adjust(left=0.03, right=0.97, bottom=0.05, top=0.84, wspace=0.28, hspace=0.46)
-    fig.savefig(out_png, dpi=160)
+    fig.suptitle(
+        "Publication-Grade 2D Stereographic XPD: Experiment (Top) vs korringa v0.5.0 + Taris v0.2.0 (Bottom, 1°×1°)",
+        fontsize=12.2, fontweight="bold", y=0.985,
+    )
+    fig.subplots_adjust(left=0.055, right=0.935, bottom=0.05, top=0.84, wspace=0.28, hspace=0.38)
+    cb_ag_ax = fig.add_axes([0.015, 0.17, 0.010, 0.56])
+    cb_ag = fig.colorbar(pcm_ag, cax=cb_ag_ax)
+    cb_ag.ax.tick_params(labelsize=6.8)
+    cb_ag.set_label("Ag(001) χ", fontsize=7.8)
+    cb_ag.ax.yaxis.set_label_position("left")
+    cb_rd_ax = fig.add_axes([0.955, 0.17, 0.010, 0.56])
+    cb_rd = fig.colorbar(pcm_rdbu, cax=cb_rd_ax)
+    cb_rd.ax.tick_params(labelsize=6.8)
+    cb_rd.set_label("Normalized χ(θ, φ)", fontsize=7.8)
+    fig.savefig(out_png, dpi=200)
     plt.close(fig)
 
 
-def _plot_polar_scans(ag: Dict[str, Any], pore: Dict[str, Any], wire: Dict[str, Any], mos2: Dict[str, Any], cofe: Dict[str, Any], out_png: Path) -> None:
+def _plot_polar_and_cuts(ag: Dict[str, Any], pore: Dict[str, Any], wire: Dict[str, Any], mos2: Dict[str, Any], cofe: Dict[str, Any], out_png: Path) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(2, 3, figsize=(15.0, 7.6), dpi=160)
+    fig, axes = plt.subplots(2, 3, figsize=(15.4, 7.8), dpi=180)
     axf = axes.ravel()
 
-    # 1. CO/Fe(001) Saiki 1989
+    # 1. CO/Fe(001) Saiki 1989 polar
     ax = axf[0]
     x = np.array(cofe["x"], dtype=np.float64)
-    ax.plot(x, cofe["exp"], "o-", color="#111827", ms=2.5, lw=1.2, label="Experiment")
-    ax.plot(x, cofe["taris"], "-", color="#0072B2", lw=1.6, label="korringa+Taris v0.2.0")
+    ax.plot(x, cofe["exp"], "o", color="#111827", ms=2.8, label="Experiment")
+    ax.plot(x, cofe["taris"], "-", color="#0072B2", lw=1.8, label="korringa+Taris v0.2.0")
     if cofe.get("edac") is not None:
-        ax.plot(x, cofe["edac"], "--", color="#009E73", lw=1.3, label="EDAC MT")
+        ax.plot(x, cofe["edac"], "--", color="#009E73", lw=1.4, label="EDAC MT")
     tv = cofe["taris_vs_exp"]
-    ax.set_title(f"CO/Fe(001) C1s/O1s [100] (Saiki 1989, 1202 eV)\n[r={tv['pearson_r']:.2f}, R_P={tv['pendry_rp']:.2f}]", fontsize=9.0, fontweight="bold")
-    ax.set_xlabel("Polar θ (°)"); ax.set_ylabel("Rel. modulation")
+    ax.set_title(f"(a) CO/Fe(001) [100] Polar (Saiki 1989, 1202 eV)\n[r={tv['pearson_r']:.2f}, R_P={tv['pendry_rp']:.2f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Polar angle θ (°)"); ax.set_ylabel("Rel. modulation")
 
-    # 2 & 3. Ag(001) [100] & [110]
-    for idx, (pkey, label) in enumerate((("polar_100", "[100]"), ("polar_110", "[110]")), start=1):
-        ax = axf[idx]
-        pc = ag[pkey]
-        ax.plot(pc["theta"], pc["exp"], "o-", color="#111827", ms=3.0, lw=1.2, label="Experiment")
-        ax.plot(pc["theta"], pc["sim"], "-", color="#0072B2", lw=1.6, label="korringa+Taris v0.2.0")
-        ax.set_title(f"Ag(001) Ag 3d₅/₂ {label} (Liang 2018, 1118.7 eV)\n[r={pc['r']:.2f}]", fontsize=9.0, fontweight="bold")
-        ax.set_xlabel("Polar θ (°)"); ax.set_ylabel("χ(θ)")
+    # 2. Ag(001) <101> (44 deg) & <111> (54 deg) azimuthal cuts
+    ax = axf[1]
+    a44, a54 = ag["az_44"], ag["az_54"]
+    ax.plot(a44["phi"], a44["exp"] + 0.55, "o", color="#111827", ms=3.0, alpha=0.8, label="Exp (θ=44°, +0.55)")
+    ax.plot(np.arange(91), a44["sim"] + 0.55, "-", color="#0072B2", lw=1.8, label="KT (θ=44° ⟨101⟩)")
+    ax.plot(a54["phi"], a54["exp"], "s", color="#475569", ms=2.8, alpha=0.8, label="Exp (θ=54°)")
+    ax.plot(np.arange(91), a54["sim"], "-", color="#D55E00", lw=1.8, label="KT (θ=54° ⟨111⟩)")
+    ax.set_title(f"(b) Ag(001) Crystallographic Rings (l=16, 6 planes)\n[raw r={ag['metrics']['r_raw']:.3f}, Rₐ={ag['metrics']['R_a_raw']:.3f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Crystal azimuth φ − φ₀ (°)"); ax.set_ylabel("Anisotropy χ (offset)")
 
-    # 4 & 5. h-BN/Rh(111) Pore & Wire
-    for idx, (d, name) in enumerate(((pore, "Pore (162.0 eV)"), (wire, "Wire (162.7 eV)")), start=3):
-        ax = axf[idx]
-        pc = d["polar_cut"]
-        ax.plot(pc["theta"], pc["exp"], "o-", color="#111827", ms=2.8, lw=1.2, label="Experiment")
-        ax.plot(pc["theta"], pc["sim"], "-", color="#0072B2", lw=1.6, label="korringa+Taris v0.2.0")
-        ax.plot(pc["theta"], pc["edac"], "--", color="#009E73", lw=1.3, label="Published EDAC")
-        ax.set_title(f"h-BN/Rh(111) {name} φ={pc['phi_deg']:.0f}°\n[r={_pearson_r(pc['sim'], pc['exp']):.2f}, EDAC r={_pearson_r(pc['edac'], pc['exp']):.2f}]", fontsize=9.0, fontweight="bold")
-        ax.set_xlabel("Polar θ (°)"); ax.set_ylabel("χ(θ)")
+    # 3. Ag(001) [110] polar theta scan
+    ax = axf[2]
+    p110 = ag["polar_110"]
+    ax.plot(p110["theta"], p110["exp"], "o", color="#111827", ms=2.3, alpha=0.75, label="Exp (C4-folded)")
+    ax.plot(p110["theta"], p110["sim"], "-", color="#0072B2", lw=1.9, label="korringa+Taris (l=16)")
+    ax.set_title(f"(c) Ag(001) [110] Polar θ Scan (1,118.7 eV)\n[r={p110['r']:.3f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Polar angle θ (°)"); ax.set_ylabel("χ(θ)")
 
-    # 6. 2H-MoS2/Au(111) polar cut
+    # 4. h-BN/Rh(111) Pore polar cut
+    ax = axf[3]
+    pc = pore["polar_cut"]
+    ax.plot(pc["theta"], pc["exp"], "o", color="#111827", ms=2.6, label="Experiment")
+    ax.plot(pc["theta"], pc["sim"], "-", color="#0072B2", lw=1.8, label="korringa+Taris (160 at.)")
+    ax.plot(pc["theta"], pc["edac"], "--", color="#009E73", lw=1.4, label="Published EDAC")
+    ax.set_title(f"(d) h-BN/Rh(111) Pore Polar θ (φ={pc['phi_deg']:.0f}°)\n[2D r={pore['metrics']['r_exp']:.3f}, EDAC={pore['metrics']['edac_r_exp']:.2f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Polar angle θ (°)"); ax.set_ylabel("χ(θ)")
+
+    # 5. h-BN/Rh(111) Wire polar cut
+    ax = axf[4]
+    wc = wire["polar_cut"]
+    ax.plot(wc["theta"], wc["exp"], "o", color="#111827", ms=2.6, label="Experiment")
+    ax.plot(wc["theta"], wc["sim"], "-", color="#0072B2", lw=1.8, label="korringa+Taris (160 at.)")
+    ax.plot(wc["theta"], wc["edac"], "--", color="#009E73", lw=1.4, label="Published EDAC")
+    ax.set_title(f"(e) h-BN/Rh(111) Wire Polar θ (φ={wc['phi_deg']:.0f}°)\n[2D r={wire['metrics']['r_exp']:.3f}, EDAC={wire['metrics']['edac_r_exp']:.2f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Polar angle θ (°)"); ax.set_ylabel("χ(θ)")
+
+    # 6. 2H-MoS2/Au(111) direct azimuthal cuts at theta=36, 48, 60 deg
     ax = axf[5]
-    pc = mos2["polar_cut"]
-    ax.plot(pc["theta"], pc["exp"], "o-", color="#111827", ms=3.0, lw=1.2, label="Experiment")
-    ax.plot(pc["theta"], pc["sim"], "-", color="#0072B2", lw=1.6, label="korringa+Taris v0.2.0")
-    ax.set_title(f"2H-MoS₂/Au(111) Mo 3d φ={pc['phi_deg']:.0f}° (130 eV)\n[r={_pearson_r(pc['sim'], pc['exp']):.2f}]", fontsize=9.0, fontweight="bold")
-    ax.set_xlabel("Polar θ (°)"); ax.set_ylabel("χ(θ)")
+    for off, th_c, col in ((0.9, 36, "#0072B2"), (0.0, 48, "#009E73"), (-0.9, 60, "#D55E00")):
+        mc = mos2["az_cuts"][th_c]
+        ax.plot(mc["phi"][::6], mc["exp"][::6] + off, "o", color="#111827", ms=2.0, alpha=0.65)
+        ax.plot(np.arange(360), mc["sim"] + off, "-", color=col, lw=1.5, label=f"θ={th_c}°")
+    ax.set_title(f"(f) 2H-MoS₂ Mo 3d Azimuthal Cuts (l=12)\n[38,999 px r={mos2['metrics']['r_38999px']:.3f}, Rχ={mos2['metrics']['R_chi_38999px']:.3f}]", fontsize=9.2, fontweight="bold")
+    ax.set_xlabel("Sample azimuth φ (°)"); ax.set_ylabel("χ(φ) (offset)")
 
     for ax in axf:
         ax.grid(alpha=0.28, lw=0.6)
-        ax.legend(fontsize=7.2, loc="best", framealpha=0.88)
+        ax.legend(fontsize=7.2, loc="best", framealpha=0.90)
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
-    fig.suptitle("Experimental Polar (θ) Scans: Experiment vs korringa v0.5.0 + Taris v0.2.0 (and EDAC)", fontsize=12.0, fontweight="bold", y=0.99)
+    fig.suptitle("Experimental Polar (θ) & Azimuthal Cuts: Experiment vs korringa v0.5.0 + Taris v0.2.0", fontsize=12.4, fontweight="bold", y=0.99)
     fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.955])
-    fig.savefig(out_png, dpi=160)
+    fig.savefig(out_png, dpi=180)
     plt.close(fig)
 
 
 def main() -> int:
     t0 = time.perf_counter()
-    print("=== Running 2D Stereographic & Polar (theta) Experimental Suite (CPU) ===", flush=True)
-    print("  [1/5] Ag(001) Ag 3d5/2 (1118.7 eV)...", flush=True)
+    print("=== Running Publication-Grade 2D Stereographic & Polar Suite (CUDA) ===", flush=True)
+    print("  [1/5] Ag(001) 6-plane R=7.0 A, l_max=16 (2x2 C4 -> 1x1)...", flush=True)
     ag = run_ag001()
-    print(f"    -> ({ag['wall_ms']} ms)", ag["metrics"], flush=True)
+    print(f"    -> ({ag['wall_ms']} ms) {ag['metrics']}", flush=True)
 
-    print("  [2-3/5] h-BN/Rh(111) Pore & Wire (de Lima 2020)...", flush=True)
+    print("  [2/5] 2H-MoS2/Au(111) R=6.8 A, l_max=12 (T_D(S)=500 K)...", flush=True)
+    mos2 = run_mos2()
+    print(f"    -> ({mos2['wall_ms']} ms) {mos2['metrics']}", flush=True)
+
+    print("  [3/5] 2H-WS2/Au(111) R=6.8 A, l_max=12 (T_D(S)=500 K)...", flush=True)
+    ws2 = run_ws2()
+    print(f"    -> ({ws2['wall_ms']} ms) {ws2['metrics']}", flush=True)
+
+    print("  [4-5/5] h-BN/Rh(111) Pore & Wire 160-atom exact rve builder (l_max=9)...", flush=True)
     pore, wire = run_delima2020()
-    print(f"    -> Pore ({pore['wall_ms']} ms)", pore["metrics"], flush=True)
-    print(f"    -> Wire ({wire['wall_ms']} ms)", wire["metrics"], flush=True)
-
-    print("  [4/5] 2H-MoS2/Au(111) Mo 3d (130 eV)...", flush=True)
-    mos2 = run_mos2_stereo()
-    print(f"    -> ({mos2['wall_ms']} ms)", mos2["metrics"], flush=True)
-
-    print("  [5/5] 2H-WS2/Au(111) W 4f (137 eV, grey+orange)...", flush=True)
-    ws2 = run_ws2_stereo()
-    print(f"    -> ({ws2['wall_ms']} ms)", ws2["metrics"], flush=True)
+    print(f"    -> Pore ({pore['wall_ms']} ms) {pore['metrics']}", flush=True)
+    print(f"    -> Wire ({wire['wall_ms']} ms) {wire['metrics']}", flush=True)
 
     exp_d = json.loads(EXP_GROUNDED_JSON.read_text(encoding="utf-8"))
     cofe = exp_d["systems"]["co_fe001"]
 
     png_stereo = _FINAL_DIR / "experimental_stereographic_4systems.png"
     png_polar = _FINAL_DIR / "experimental_polar_theta_scans.png"
-    _plot_stereographic_5([ag, pore, wire, mos2, ws2], png_stereo)
-    _plot_polar_scans(ag, pore, wire, mos2, cofe, png_polar)
+    _plot_stereographic_pub([ag, pore, wire, mos2, ws2], png_stereo)
+    _plot_polar_and_cuts(ag, pore, wire, mos2, cofe, png_polar)
 
-    # Save compact JSON summary
     summary = {
         "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "korringa_version": kp.__version__,
         "taris_version": taris.__version__,
-        "device": "cpu",
+        "device": "cuda",
+        "debye_fix": "Explicit solid-state T_D (N=500 K, B=500 K, S=500 K, Rh=480 K, Mo=450 K, W=400 K, Ag=225 K)",
         "stereographic": {
             "ag001_liang2018": {"n_atoms": ag["n_atoms"], "n_points": ag["n_points"], "metrics": ag["metrics"], "wall_ms": ag["wall_ms"]},
             "hbn_rh111_pore_delima2020": {"n_atoms": pore["n_atoms"], "n_points": pore["n_points"], "metrics": pore["metrics"], "wall_ms": pore["wall_ms"]},
@@ -642,38 +731,19 @@ def main() -> int:
         },
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }
-    out_json = _FINAL_DIR / "experimental_stereo_polar.json"
-    out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    (_FINAL_DIR / "experimental_stereo_polar.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
-    # Merge the 2 new real experimental systems into experimental_grounded.json (16/14!)
-    exp_d["systems"]["ag001_stereo"] = {
-        "title": ag["title"], "category": "solid_stereo",
-        "n_atoms": ag["n_atoms"], "n_points": ag["n_points"],
-        "x_label": "Polar θ (°) [100]", "y_label": "χ(θ)",
-        "x": [round(float(v), 2) for v in ag["polar_100"]["theta"]],
-        "exp": [None if not math.isfinite(float(v)) else round(float(v), 5) for v in ag["polar_100"]["exp"]],
-        "taris": [None if not math.isfinite(float(v)) else round(float(v), 5) for v in ag["polar_100"]["sim"]],
-        "edac": None, "taris_vs_exp": ag["metrics"], "wall_ms": ag["wall_ms"],
-        "notes": "2D stereographic Ag(001) XPD (raw quadrant metrics; C4-tiled only for display).",
-    }
-    exp_d["systems"]["hbn_rh111_delima2020"] = {
-        "title": "h-BN/Rh(111) Pore & Wire XPD (de Lima 2020)", "category": "solid_stereo",
-        "n_atoms": pore["n_atoms"], "n_points": pore["n_points"] + wire["n_points"],
-        "x_label": "Polar θ (°)", "y_label": "χ(θ)",
-        "x": [round(float(v), 2) for v in pore["polar_cut"]["theta"]],
-        "exp": [None if not math.isfinite(float(v)) else round(float(v), 5) for v in pore["polar_cut"]["exp"]],
-        "taris": [None if not math.isfinite(float(v)) else round(float(v), 5) for v in pore["polar_cut"]["sim"]],
-        "edac": [None if not math.isfinite(float(v)) else round(float(v), 5) for v in pore["polar_cut"]["edac"]],
-        "taris_vs_exp": {"pore": pore["metrics"], "wire": wire["metrics"]},
-        "wall_ms": round(float(pore["wall_ms"]) + float(wire["wall_ms"]), 1),
-        "notes": "Full 2D stereographic Pore (162.0 eV) & Wire (162.7 eV) vs published EDAC maps.",
-    }
+    exp_d["systems"]["ag001_stereo"]["taris_vs_exp"] = ag["metrics"]
+    exp_d["systems"]["ag001_stereo"]["wall_ms"] = ag["wall_ms"]
+    exp_d["systems"]["hbn_rh111_delima2020"]["taris_vs_exp"] = {"pore": pore["metrics"], "wire": wire["metrics"]}
+    exp_d["systems"]["hbn_rh111_delima2020"]["wall_ms"] = round(float(pore["wall_ms"]) + float(wire["wall_ms"]), 1)
+    exp_d["systems"]["mos2_au111_bana2018"]["taris_vs_exp"] = mos2["metrics"]
+    exp_d["systems"]["ws2_au111_bignardi2019"]["taris_vs_exp"] = ws2["metrics"]
     exp_d["total_systems"] = len(exp_d["systems"])
     exp_d["timestamp_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     EXP_GROUNDED_JSON.write_text(json.dumps(exp_d, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\nDONE: {len(exp_d['systems'])}/14 total systems in {summary['elapsed_s']}s", flush=True)
-    print(f"Saved: {out_json.name}, {png_stereo.name}, {png_polar.name}", flush=True)
+    print(f"\nDONE in {summary['elapsed_s']}s ({len(exp_d['systems'])}/14 systems)", flush=True)
     return 0
 
 

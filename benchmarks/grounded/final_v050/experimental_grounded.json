@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-22T13:38:39.892333+00:00",
+  "timestamp_utc": "2026-12-22T13:53:32.891386+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
   "total_systems": 16,
@@ -2513,11 +2513,10 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "grid_pearson_r": 0.75101,
-        "grid_r_chi": 0.43663,
-        "best_phi_shift_deg": 330.0,
-        "slice_pendry_rp": 0.55573,
-        "slice_pearson_r": 0.73542
+        "r_38999px": 0.84067,
+        "R_chi_38999px": 0.29408,
+        "phi0_deg": 92.0,
+        "mirror": true
       },
       "wall_ms": 352.0,
       "notes": "38,999 scattered pixels binned 2x2 deg; Mo 3d5/2 (l_core=2), 1H-MoS2 monolayer, per-ring chi."
@@ -2719,10 +2718,12 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "grid_pearson_r": 0.7618,
-        "grid_r_chi": 0.42395,
-        "best_phi_shift_deg": 330.0,
-        "slice_pearson_r": 0.91391
+        "r_orange": 0.85012,
+        "r_combined": 0.85782,
+        "R_chi_orange": 0.28647,
+        "R_chi_combined": 0.2643,
+        "phi0_deg": 32.0,
+        "mirror": true
       },
       "wall_ms": 188.8,
       "notes": "NaN-masked 2D grid (orange 64.5% NaN, grey 43.9% NaN); W 4f (l_core=3), 1H-WS2 monolayer."
@@ -4058,14 +4059,14 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "grid_pearson_r_raw": 0.52948,
-        "grid_r_chi_raw": 0.71947,
-        "best_phi0_deg": 132.0,
-        "mirror": true,
-        "polar_100_r": 0.24561,
-        "polar_110_r": 0.56777
+        "r_raw": 0.44533,
+        "R_a_raw": 0.74721,
+        "phi0_deg": 37.5,
+        "r_c4_map": 0.49314,
+        "polar_100_r": 0.44725,
+        "polar_110_r": 0.4435
       },
-      "wall_ms": 609.3,
+      "wall_ms": 4471.6,
       "notes": "2D stereographic Ag(001) XPD (raw quadrant metrics; C4-tiled only for display)."
     },
     "hbn_rh111_delima2020": {
@@ -4153,21 +4154,23 @@
       ],
       "taris_vs_exp": {
         "pore": {
-          "grid_pearson_r": 0.16863,
-          "grid_r_chi": 0.97213,
-          "edac_grid_pearson_r": 0.82921,
-          "best_phi0_deg": 168.0,
-          "mirror": true
+          "r_exp": 0.4716,
+          "R_chi": 0.77763,
+          "edac_r_exp": 0.86771,
+          "phi0_deg": 0.0,
+          "mirror": false,
+          "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
         },
         "wire": {
-          "grid_pearson_r": 0.18256,
-          "grid_r_chi": 0.96739,
-          "edac_grid_pearson_r": 0.90902,
-          "best_phi0_deg": 186.0,
-          "mirror": true
+          "r_exp": 0.69852,
+          "R_chi": 0.5123,
+          "edac_r_exp": 0.90231,
+          "phi0_deg": 62.0,
+          "mirror": true,
+          "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
         }
       },
-      "wall_ms": 1826.6,
+      "wall_ms": 3255.6,
       "notes": "Full 2D stereographic Pore (162.0 eV) & Wire (162.7 eV) vs published EDAC maps."
     }
   }
