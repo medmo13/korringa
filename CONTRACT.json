@@ -1,0 +1,255 @@
+{
+  "schema_version": "1.0",
+  "project": "korringa",
+  "target_release": "0.5.0",
+  "baseline_commit": "67c7d99",
+  "ssot": {
+    "version_file": "CMakeLists.txt",
+    "version_regex": "project\\(korringa\\s+VERSION\\s+([0-9]+\\.[0-9]+\\.[0-9]+)",
+    "license_file": "pyproject.toml",
+    "canonical_license": "GPL-3.0-or-later",
+    "types_header": "include/korringa/types.hpp",
+    "docs_to_sync": [
+      "README.md",
+      "docs/taris.md",
+      "docs/verification.md",
+      "docs/index.md"
+    ],
+    "wiki_home": "docs/wiki/Home.md",
+    "wiki_min_bytes": 1024,
+    "citation_required_globs": [
+      "src/core/*.cpp",
+      "src/cuda/*.cu"
+    ],
+    "citation_regex": "(Phys\\.\\s*Rev\\.|J\\.\\s*Phys\\.|Comput\\.\\s*Phys\\.|SIAM|Surf\\.\\s*Sci\\.|Appl\\.\\s*Opt\\.|arXiv|Brouder|Pendry|Rehr|Greengard|Saad|Korringa|Osnabrugge|Hedin|Tanuma|Slater|Barton|Jennings|Wynn|Cheng|Bunch|Kaufman|Wiscombe|DOI|doi:)"
+  },
+  "host_idle_guard": {
+    "max_load1_ratio": 0.35,
+    "max_gpu_util_pct": 20
+  },
+  "git_staging_bans": [
+    "^paper/",
+    "^build/",
+    "^\\.cache/",
+    "^proofs/\\.lake/"
+  ],
+  "forbidden_patterns": [
+    {
+      "label": "paper/pub1_cpc hard bans (zero autodiff/torch/jax/veloxped)",
+      "paths": [
+        "paper/pub1_cpc/main.tex",
+        "paper/pub1_cpc/supp.tex",
+        "paper/pub1_cpc/numbers.tex",
+        "paper/pub1_cpc/highlights.txt",
+        "paper/pub1_cpc/cover_letter.txt"
+      ],
+      "patterns": ["\\bautodiff\\b", "\\bautograd\\b", "\\btorch\\b", "\\bjax\\b", "\\bveloxped\\b"],
+      "ignore_case": true
+    },
+    {
+      "label": "README.md stale v0.4.0 / MIT / autodiff / veloxped drift",
+      "paths": ["README.md"],
+      "patterns": [
+        "pendry_rp_with_grad",
+        "\\bveloxped\\b",
+        "License-MIT",
+        "License: MIT",
+        "MIT License",
+        "version-0\\.4\\.0",
+        "VERSION 0\\.4\\.0",
+        "korringa\\.config/v0\\.4\\.0"
+      ],
+      "ignore_case": false
+    },
+    {
+      "label": "docs/taris.md stale MIT license claim",
+      "paths": ["docs/taris.md"],
+      "patterns": ["MIT License"],
+      "ignore_case": false
+    }
+  ],
+  "benchmark_coverage": {
+    "scaling_json": "benchmarks/grounded/final_v050/solver_scaling.json",
+    "scorecard_json": "benchmarks/grounded/final_v050/scorecard.json",
+    "experimental_json": "benchmarks/grounded/final_v050/experimental_grounded.json",
+    "required_solvers_v050": {
+      "SingleScattering": "korringa_cpu_ss",
+      "DenseLU": "korringa_cpu_dense_lu",
+      "DenseLU_FP16": "korringa_cuda_dense_lu_fp16",
+      "FGMRES_P3_Ord2": "korringa_cpu_fgmres_p3_ord2",
+      "FGMRES_P2_Core": "korringa_cpu_fgmres_p2_core",
+      "CBS": "korringa_cpu_cbs",
+      "EdgeDP": "korringa_cpu_edgedp",
+      "SymLDL": "korringa_cpu_sym_ldl",
+      "COCG": "korringa_cpu_cocg",
+      "BiCGSTAB_Tree": "korringa_cpu_bicgstab_tree",
+      "FGMRES_Tree": "korringa_cpu_fgmres_tree",
+      "FGMRES_PMultigrid": "korringa_cpu_fgmres_pmultigrid",
+      "OutwardSweep": "korringa_cpu_outward_sweep",
+      "FGMRES_Sweep": "korringa_cpu_fgmres_sweep",
+      "RenormSeries_Omega": "korringa_cpu_renorm_omega",
+      "EdgeDP_DAG": "korringa_cpu_edgedp_dag",
+      "Block_PCOCR": "korringa_cpu_block_pcocr",
+      "Block_PCOCR_StarTree": "korringa_cpu_pcocr_startree"
+    },
+    "required_extra_solver_keys": [
+      "korringa_cuda_sym_ldl_fp32",
+      "korringa_cuda_fgmres_p3_mixed",
+      "korringa_cpu_shell_gemm",
+      "korringa_cuda_fmm_octree",
+      "korringa_cpu_fmm_octree",
+      "mscd_v137"
+    ],
+    "required_propagators": ["PairRTR", "ShellGEMM", "FmmOctree"],
+    "min_max_cluster_n": 10000,
+    "require_low_ke_regime_ev_max": 50.0,
+    "required_experimental_count": 14
+  },
+  "items": [
+    {
+      "id": "BLIND-01", "section": "1_blind_spots", "title": "Sample/Probe/Engine/Capture workflow executor & exports",
+      "source": "CHANGELOG.md:17, turn #49-50", "target_release": "0.5.0", "status": "partial",
+      "proof": "python/korringa/workflow.py:251-362 has no run() executor and is not imported by __init__.py or cli.py",
+      "checks": {
+        "wired_in": ["python/korringa/__init__.py", "python/korringa/cli.py"],
+        "symbols_required": ["Sample", "Probe", "Engine", "Capture"],
+        "e2e_test": "tests/test_v050_unified.py::test_workflow_and_5_card_report",
+        "forbid_mock_only": true,
+        "must_call_real": ["Simulation", "_korringa", "run_ped_scan"]
+      }
+    },
+    {
+      "id": "BLIND-02", "section": "1_blind_spots", "title": "5-Card KorringaReport live integration",
+      "source": "CHANGELOG.md:17, turn #49", "target_release": "0.5.0", "status": "partial",
+      "proof": "python/korringa/report.py:106 never returned by Simulation.run() or CLI; workflow.py:291 defaults to C1",
+      "checks": {
+        "wired_in": ["python/korringa/__init__.py"],
+        "symbols_required": ["KorringaReport"]
+      }
+    },
+    {
+      "id": "BLIND-03", "section": "1_blind_spots", "title": "detect_surface_point_group Python binding & solver wiring",
+      "source": "CHANGELOG.md:14, next_articles.md:22", "target_release": "0.5.0", "status": "partial",
+      "proof": "src/core/solvers_sym.cpp:3887 exists & tested in test_oracles.cpp:2131-2150, but 0 refs in bindings/python/solver.cpp",
+      "checks": {
+        "bound_in": ["src/python/bindings_nanobind.cpp", "src/python/pybind_capi.cpp"],
+        "symbols_required": ["detect_surface_point_group"]
+      }
+    },
+    {
+      "id": "BLIND-04", "section": "1_blind_spots", "title": "README.md synced to v0.5.0 / GPL-3.0-or-later / 0-autodiff",
+      "source": "CHANGELOG.md:8-9, turn #54", "target_release": "0.5.0", "status": "stale",
+      "proof": "README.md:6-7,28,39,144 still say 0.4.0, MIT License, pendry_rp_with_grad"
+    },
+    {
+      "id": "BLIND-05", "section": "1_blind_spots", "title": "docs/ synced to v0.5.0 / GPL-3.0-or-later / 19 SolverMethod enums",
+      "source": "CHANGELOG.md:8-9,18", "target_release": "0.5.0", "status": "stale",
+      "proof": "docs/taris.md:5-7 says MIT License; docs/verification.md:45 says 17 solvers"
+    },
+    {
+      "id": "BLIND-06", "section": "1_blind_spots", "title": "GitHub Wiki populated beyond stub",
+      "source": "turn #49, CHANGELOG.md:18", "target_release": "0.5.0", "status": "stale",
+      "proof": "docs/wiki/Home.md is a 413-byte stub"
+    },
+    {
+      "id": "BLIND-07", "section": "1_blind_spots", "title": "Legacy BENCHMARK_REPORT.md replaced/synced with final_v050",
+      "source": "turn #34, #53", "target_release": "0.5.0", "status": "stale",
+      "proof": "benchmarks/BENCHMARK_REPORT.md still dated Dec 5 (pre-v0.1.3)"
+    },
+    {
+      "id": "BLIND-08", "section": "1_blind_spots", "title": "paper/next_articles.md matches paper/pub1_cpc scope",
+      "source": "next_articles.md:30,87", "target_release": "0.5.0", "status": "stale",
+      "proof": "next_articles.md promises 10k+ atoms & PRB/PRX while paper/pub1_cpc is CPC capped at N=1000 pair_rtr"
+    },
+    {
+      "id": "BLIND-09", "section": "1_blind_spots", "title": "run_solver_scaling_bench.py covers all solvers, propagators & MSCD",
+      "source": "turn #11, #51, #86", "target_release": "0.5.0", "status": "stale",
+      "proof": "benchmarks/grounded/run_solver_scaling_bench.py:189 hardcodes pair_rtr, stops at N=1000, omits 11/18 solvers"
+    },
+    {
+      "id": "BLIND-10", "section": "1_blind_spots", "title": "Low-KE rho>1 (5-50 eV) flagship stress benchmark",
+      "source": "next_articles.md:30, session 90c27016", "target_release": "0.5.0", "status": "missing",
+      "proof": "final_v050/solver_scaling.json only runs Cu(001) 2p Ek=150 eV"
+    },
+
+    {"id": "SLV-00", "section": "2a_solvers", "title": "SolverMethod::Auto router calibrated after ShellGEMM BLAS fix", "source": "types.hpp:174, propagator.cpp:724", "target_release": "0.5.0", "status": "partial", "proof": "propagator.cpp:724 n_atoms>=180 not re-swept uncontended after 9.0x fix"},
+    {"id": "SLV-01", "section": "2a_solvers", "title": "SolverMethod::SingleScattering (CPU+GPU)", "source": "types.hpp:175", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented CPU+CUDA (L12473); not in final_v050/"},
+    {"id": "SLV-02", "section": "2a_solvers", "title": "SolverMethod::DenseLU (CPU+GPU)", "source": "types.hpp:176", "target_release": "0.5.0", "status": "verified", "proof": "Verified CPU N<=225, GPU N<=75 in final_v050/solver_scaling.json"},
+    {"id": "SLV-03", "section": "2a_solvers", "title": "SolverMethod::DenseLU_FP16 (TensorCore GPU)", "source": "types.hpp:177, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented CUDA L12487 (honest CPU fallback); not in final_v050/"},
+    {"id": "SLV-04", "section": "2a_solvers", "title": "SolverMethod::FGMRES_P3_Ord2 (CPU+GPU FP64/FP32/Mixed)", "source": "types.hpp:178", "target_release": "0.5.0", "status": "verified", "proof": "Verified CPU+GPU FP64/FP32 to N=1000 in final_v050/ (Mixed added in 67c7d99)"},
+    {"id": "SLV-05", "section": "2a_solvers", "title": "SolverMethod::FGMRES_P2_Core (CPU+GPU)", "source": "types.hpp:179, Conv_EYE", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented CPU+CUDA L12492; not in final_v050/"},
+    {"id": "SLV-06", "section": "2a_solvers", "title": "SolverMethod::CBS (CPU+GPU)", "source": "types.hpp:180, session 234c0ca6 (04)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented CPU+CUDA L12530; not in final_v050/"},
+    {"id": "SLV-07", "section": "2a_solvers", "title": "SolverMethod::EdgeDP (+ Wynn/Pade)", "source": "types.hpp:181, session 234c0ca6 (01)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented CPU solver.cpp:4368; not in final_v050/"},
+    {"id": "SLV-08", "section": "2a_solvers", "title": "SolverMethod::SymLDL (CPU+GPU FP32/__half2 FP16)", "source": "types.hpp:182, session 90c27016", "target_release": "0.5.0", "status": "partial", "proof": "CPU in final_v050/; GPU solve_sym_ldl_gpu_impl at cuda_backend.cu:13149 omitted from final_v050/"},
+    {"id": "SLV-09", "section": "2a_solvers", "title": "SolverMethod::COCG (CPU)", "source": "types.hpp:183, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_sym.cpp:1618; not in final_v050/"},
+    {"id": "SLV-10", "section": "2a_solvers", "title": "SolverMethod::BiCGSTAB_Tree (CPU)", "source": "types.hpp:184, session 90c27016", "target_release": "0.5.0", "status": "verified", "proof": "Verified CPU N<=369 in final_v050/solver_scaling.json"},
+    {"id": "SLV-11", "section": "2a_solvers", "title": "SolverMethod::FGMRES_Tree (CPU)", "source": "types.hpp:185, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_krylov_ext.cpp:1098; not in final_v050/"},
+    {"id": "SLV-12", "section": "2a_solvers", "title": "SolverMethod::FGMRES_PMultigrid (CPU)", "source": "types.hpp:186, session 234c0ca6 (06)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_krylov_ext.cpp:1135; not in final_v050/"},
+    {"id": "SLV-13", "section": "2a_solvers", "title": "SolverMethod::OutwardSweep (CPU)", "source": "types.hpp:187, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_series_ext.cpp:1039; not in final_v050/"},
+    {"id": "SLV-14", "section": "2a_solvers", "title": "SolverMethod::FGMRES_Sweep (CPU)", "source": "types.hpp:188, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_series_ext.cpp:1113; not in final_v050/"},
+    {"id": "SLV-15", "section": "2a_solvers", "title": "SolverMethod::RenormSeries_Omega (+ MPE/RRE)", "source": "types.hpp:189, session 234c0ca6 (01)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_series_ext.cpp:885,1299; not in final_v050/"},
+    {"id": "SLV-16", "section": "2a_solvers", "title": "SolverMethod::EdgeDP_DAG (CPU)", "source": "types.hpp:190, session 234c0ca6 (05)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solver.cpp:4365; not in final_v050/"},
+    {"id": "SLV-17", "section": "2a_solvers", "title": "SolverMethod::Block_PCOCR (pair2/4, CPU)", "source": "types.hpp:191, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_sym.cpp:3304; not in final_v050/"},
+    {"id": "SLV-18", "section": "2a_solvers", "title": "SolverMethod::Block_PCOCR_StarTree (LAPACK+BLAS3 post-67c7d99)", "source": "types.hpp:192, commit 67c7d99", "target_release": "0.5.0", "status": "code_only", "proof": "Upgraded to zsytrf/zsytrs+zgemm in 67c7d99; final_v050/ row is pre-LAPACK"},
+
+    {"id": "PRP-01", "section": "2b_propagators", "title": "PropagatorMode::PairRTR", "source": "types.hpp:166", "target_release": "0.5.0", "status": "verified", "proof": "Used across all final_v050/ runs"},
+    {"id": "PRP-02", "section": "2b_propagators", "title": "PropagatorMode::ShellGEMM (+-R_g half-storage, Thm 11)", "source": "types.hpp:167, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "propagator.cpp:776,2857; not benchmarked in final_v050/"},
+    {"id": "PRP-03", "section": "2b_propagators", "title": "PropagatorMode::FmmOctree (Wideband Damped FMM, CPU+CUDA)", "source": "types.hpp:168, session 234c0ca6 (08)", "target_release": "0.5.0", "status": "code_only", "proof": "fmm.cpp:1496 & cuda_backend.cu:6781-7006; 0 FMM rows in final_v050/"},
+    {"id": "PRP-04", "section": "2b_propagators", "title": "Energy-scan Ritz recycling (pcocr_recycle_k)", "source": "session 90c27016, next_articles.md:29", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented in solvers_sym.cpp; no multi-E benchmark in final_v050/"},
+    {"id": "ALG-01", "section": "2b_propagators", "title": "GPU Block_PCOCR (FP32 batched G0 + FP64 outer O(1) VRAM)", "source": "session 90c27016, next_articles.md:28", "target_release": "0.5.1", "status": "missing", "proof": "cuda_backend.cu:12536 returns false after CBS"},
+    {"id": "ALG-02", "section": "2b_propagators", "title": "Combined Tree + Cheb4 + RRE/MPE12 / Deflated Tree+AutoCheb", "source": "session 90c27016 r4_final_shootout", "target_release": "0.5.1", "status": "missing", "proof": "0 hits for cheb4/auto_cheb/tree_cheb in src/include/python"},
+    {"id": "ALG-03", "section": "2b_propagators", "title": "sigma_xz parity-split Wigner-d in propagator.cpp", "source": "session 90c27016, next_articles.md:25", "target_release": "0.5.1", "status": "missing", "proof": "Only in fmm.cpp:1496; 0 hits in src/core/propagator.cpp"},
+    {"id": "ALG-04", "section": "2b_propagators", "title": "APEX-PED Columns=6 fused warp kernel", "source": "master_plan 4.1", "target_release": "0.5.1", "status": "missing", "proof": "0 hits in src/cuda/cuda_backend.cu"},
+    {"id": "ALG-05", "section": "2b_propagators", "title": "FMM3D single fmm_eps knob", "source": "master_plan 4.1", "target_release": "0.5.1", "status": "missing", "proof": "0 hits in include/src/python"},
+    {"id": "ALG-06", "section": "2b_propagators", "title": "Layered Transfer Matrix Method (TMM)", "source": "turn #86 query", "target_release": "future", "status": "missing", "proof": "0 TMM refs in session 234c0ca6 (25804 FMM refs) and 0 in korringa"},
+    {"id": "ALG-07", "section": "2b_propagators", "title": "Borel-Pade, Faber polynomial, QMC paths (02/03/07)", "source": "session 234c0ca6", "target_release": "deferred", "status": "deferred", "proof": "Superseded by FGMRES-P3, CBS, and FmmOctree"},
+
+    {"id": "PHY-01", "section": "3_physics", "title": "Bundled extern/taris (Taris v0.2.0, KORRINGA_BUNDLE_TARIS=ON)", "source": "CHANGELOG.md:8, turn #44", "target_release": "0.5.0", "status": "verified", "proof": "CMakeLists.txt:10,116-121; UPSTREAM_VERSION.txt present"},
+    {"id": "PHY-02", "section": "3_physics", "title": "Taris O(N) cell-list, Wiscombe l_eff, l_base<=5 wf pruning", "source": "CHANGELOG.md:15, turn #47", "target_release": "0.5.0", "status": "verified", "proof": "extern/taris/src/core/muffintin.cpp:727, continuum.cpp:1455,1627"},
+    {"id": "PHY-03", "section": "3_physics", "title": "Thermal static T=0, Debye T_D, Brouder DW + UserWarning guard", "source": "turn #11, commit 67c7d99", "target_release": "0.5.0", "status": "verified", "proof": "python/korringa/__init__.py:40,1152-1162; case09 300K DW R_P=2.37e-5"},
+    {"id": "PHY-04", "section": "3_physics", "title": "Thermal CorrelatedDebyeEdge & thermal_mc.py", "source": "turn #11", "target_release": "0.5.0", "status": "code_only", "proof": "solver.cpp:4300 & thermal_mc.py; absent from final_v050/scorecard.json"},
+    {"id": "PHY-05", "section": "3_physics", "title": "Anisotropic 3x3 MSD tensor U_a & phonopy covariance", "source": "FUTURE_ROADMAP.md:19, next_articles.md Art 5", "target_release": "0.9.0", "status": "deferred", "proof": "Scoped to Companion Article 5 / v0.9.0+"},
+    {"id": "PHY-06", "section": "3_physics", "title": "Polarization & frame toggles (fixed_crystal, Snell, LCP/RCP/unpol)", "source": "turn #18, #55", "target_release": "0.5.0", "status": "verified", "proof": "10/10 Layer-1 static cases in final_v050/scorecard.json"},
+    {"id": "PHY-07", "section": "3_physics", "title": "I_FREE surface DW, CSKZ2J, FRAME_Q pole-free rotation", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "Verified in post.cpp, adjoint.cpp, propagator.cpp"},
+    {"id": "PHY-08", "section": "3_physics", "title": "Peer interchange (EDAC, MsSpec/Phagen, FEFF6L)", "source": "turn #8, #11, #56, #60", "target_release": "0.5.0", "status": "verified", "proof": "final_v050/interchange_results.json & feff_exafs_parity.json"},
+    {"id": "PHY-09", "section": "3_physics", "title": "MSCD v1.37 in final_v050 grounded benchmarks", "source": "turn #2, #12", "target_release": "0.5.0", "status": "missing", "proof": "0 hits for mscd in benchmarks/grounded/"},
+    {"id": "PHY-10", "section": "3_physics", "title": "14 real experimental datasets Tier-B matrix", "source": "master_plan 2 lock #8", "target_release": "0.6.0", "status": "partial", "proof": "4/14 in final_v050/experimental_grounded.json; 10/14 absent"},
+    {"id": "PHY-11", "section": "3_physics", "title": "Audit dummy 100 K Debye temps for N/O in crystal.py", "source": "co-evolution note", "target_release": "0.5.0", "status": "partial", "proof": "Pending audit/documentation"},
+    {"id": "PHY-12", "section": "3_physics", "title": "Relativistic SO Kramers Q=-Q^T / sp magnetic / Dirac 2x2", "source": "next_articles.md Art 2, turn #41", "target_release": "0.6.0", "status": "deferred", "proof": "Strictly excluded from v0.5.0"},
+
+    {"id": "ECO-01", "section": "4_ecosystem", "title": "KORRINGA_USE_MEMORY_POOL, -fno-fast-math, .clang-{format,tidy}", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "CMakeLists.txt, cuda_backend.hpp, .clang-format, .clang-tidy"},
+    {"id": "ECO-02", "section": "4_ecosystem", "title": "copy_struct_from_user, tmatrix_symmetry_t, C17/C23 ABI", "source": "master_plan 4.1, 6", "target_release": "0.5.0", "status": "verified", "proof": "c_api.cpp, korringa.h; test_c_abi_c17/c23 & test_adversarial_abi PASS"},
+    {"id": "ECO-03", "section": "4_ecosystem", "title": "~index reciprocal GPU table & 2D reflection sectors", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "cuda_backend.cu & solvers_sym.cpp"},
+    {"id": "ECO-04", "section": "4_ecosystem", "title": "DWR ErrorCertificate (z^* r) & as_linear_operator", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "solver.cpp, c_api.cpp, __init__.py"},
+    {"id": "ECO-05", "section": "4_ecosystem", "title": "SU(2) Taylor/outer_exact, Core-8, g1opt/pencil rho, Bessel/P_smtx", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "All verified present across src/core/ & include/korringa/"},
+    {"id": "ECO-06", "section": "4_ecosystem", "title": "korringa.fit (CMA-ES -> L-BFGS-B, lmfit, errors.csv, history.info)", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "python/korringa/fit.py (85 KB); tested in test_v032_fit_and_tier_b.py"},
+    {"id": "ECO-07", "section": "4_ecosystem", "title": "Taris ecosystem parity (nomad, hdf5, descriptors, batch, surface, viz, tui)", "source": "turn #33, #44", "target_release": "0.5.0", "status": "verified", "proof": "All 7 modules + test suites + HT batch 24/24 OK (93.0 jobs/s, 0 OOM)"},
+    {"id": "ECO-08", "section": "4_ecosystem", "title": "korringa_citation_set_t 256-bit runtime BibTeX export", "source": "master_plan 4.1, 6 v0.8.0", "target_release": "0.8.0", "status": "missing", "proof": "0 hits in src/include/python"},
+    {"id": "ECO-09", "section": "4_ecosystem", "title": "Autodiff / dlpack / ml.{torch,jax} (excluded from Paper 1)", "source": "turn #33, #54, next_articles.md Art 3", "target_release": "0.7.0", "status": "deferred", "proof": "0 hits in paper/pub1_cpc/; deferred to Companion Article 3"},
+    {"id": "ECO-10", "section": "4_ecosystem", "title": "Complex-contour XANES/LEED, FP-KKR Voronoi, NEON/Accelerate, E1-E2, TF", "source": "FUTURE_ROADMAP.md, next_articles.md Art 4", "target_release": "0.8.0+", "status": "deferred", "proof": "Explicitly deferred out of v0.5.0"},
+
+    {"id": "DOC-01", "section": "5_docs_tests", "title": "Inline comments & scientific refs in every src/core/*.cpp & cuda_backend.cu", "source": "turn #1, #49", "target_release": "0.5.0", "status": "partial", "proof": "threading_blas.cpp, math_special.cpp, c_api.cpp have 0 refs; solvers_sym.cpp has 1"},
+    {"id": "DOC-02", "section": "5_docs_tests", "title": "Doxygen & MkDocs built/verified (--strict)", "source": "turn #49, CHANGELOG.md:18", "target_release": "0.5.0", "status": "partial", "proof": "Doxyfile & mkdocs.yml exist; tools not installed locally so never built"},
+    {"id": "DOC-03", "section": "5_docs_tests", "title": "DocBook documentation", "source": "turn #49", "target_release": "0.5.0", "status": "missing", "proof": "0 hits in docs/, .github/, scripts/"},
+    {"id": "TST-01", "section": "5_docs_tests", "title": "12/12 ctest (3 presets incl. ASan+UBSan) & cleanroom --audit-libs", "source": "turn #34-35", "target_release": "0.5.0", "status": "verified", "proof": "12/12 ctest PASS, cleanroom passed=true (9 artifacts)"},
+    {"id": "TST-02", "section": "5_docs_tests", "title": "Lean 4 formal proof certificate (0 sorry)", "source": "next_articles.md:31, CHANGELOG.md:16", "target_release": "0.5.0", "status": "verified", "proof": "9/9 lake build jobs, 0 sorry"},
+    {"id": "TST-03", "section": "5_docs_tests", "title": "Full 255+ pytest uncontended green", "source": "turn #34-35", "target_release": "0.5.0", "status": "partial", "proof": "62/62 targeted passed post-67c7d99; full uncontended rerun pending"},
+    {"id": "CON-01", "section": "5_docs_tests", "title": "Zero autodiff/torch/jax in paper/pub1_cpc/", "source": "turn #54", "target_release": "0.5.0", "status": "verified", "proof": "grep returns 0 hits across main.tex/supp.tex/numbers.tex/highlights/cover_letter"},
+    {"id": "CON-02", "section": "5_docs_tests", "title": "Zero veloxped; paper/, build/, .cache/, proofs/.lake/ out of Git", "source": "turn #12, global rules", "target_release": "0.5.0", "status": "verified", "proof": "check_cleanroom.py + .gitignore + pre-commit hook"},
+    {"id": "PAP-01", "section": "5_docs_tests", "title": "Compiled CPC manuscript (main.pdf 13p + supp.pdf 5p + zip)", "source": "turn #34, #67", "target_release": "0.5.0", "status": "verified", "proof": "0 LaTeX errors, 0 forbidden terms, submission_v050 zip 5.0 MB"},
+    {"id": "UX-01", "section": "5_docs_tests", "title": "RAM-to-RAM flow & explicit Capture physical file dumps", "source": "turn #49", "target_release": "0.5.0", "status": "partial", "proof": "Simulation.run() is RAM-to-RAM; workflow.Capture does not trigger dumps"},
+
+    {"id": "META-01", "section": "6_meta", "title": "Cleanroom script (licenses, DAGs, numpy-only, ldd)", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "scripts/check_cleanroom.py --audit-libs passed=true"},
+    {"id": "META-02", "section": "6_meta", "title": "Taris v0.1.8/v0.2.0 read-only boundary preserved", "source": "turn #19, #33", "target_release": "0.5.0", "status": "verified", "proof": "Upstream Taris untouched; bundled read-only snapshot in extern/taris/"},
+    {"id": "META-03", "section": "6_meta", "title": "Zero-warning C++20/CUDA builds (cpu-release, asan-ubsan, cuda-release)", "source": "turn #35, master_plan", "target_release": "0.5.0", "status": "verified", "proof": "All 3 builds + install ok at 67c7d99"},
+    {"id": "META-04", "section": "6_meta", "title": "Visual inspection & inline PNG proof discipline", "source": "turn #36, learning_proposal.md", "target_release": "0.5.0", "status": "verified", "proof": "Global rule + fig1/fig5 verified via read_file"},
+    {"id": "META-05", "section": "6_meta", "title": "Multi-article boundary locked (Paper 1 vs Articles 2-5)", "source": "turn #41, next_articles.md", "target_release": "0.5.0", "status": "verified", "proof": "paper/next_articles.md separates Paper 1 from Kramers/AD/XANES/Phonons"},
+    {"id": "META-06", "section": "6_meta", "title": "CUDA FP32 eff_tol clamp + MixedFP32_FP64 telemetry", "source": "commit 67c7d99", "target_release": "0.5.0", "status": "verified", "proof": "cuda_backend.cu + test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning"},
+    {"id": "META-07", "section": "6_meta", "title": "LAPACK zsytrf_/zsytrs_ + BLAS3 zgemm_ StarRootTreePrecond", "source": "commit 67c7d99", "target_release": "0.5.0", "status": "verified", "proof": "solvers_sym.cpp:2839-3390; 12/12 ctest & 62/62 pytest PASS"},
+    {"id": "META-08", "section": "6_meta", "title": "ShellGEMM SingleThreadBlasGuard (9.0x idle fix)", "source": "commit 67c7d99", "target_release": "0.5.0", "status": "verified", "proof": "propagator.cpp:2857"},
+    {"id": "META-09", "section": "6_meta", "title": "CPU Block-PCOCR StarTree empty fallback_reason fix", "source": "commit 67c7d99", "target_release": "0.5.0", "status": "verified", "proof": "solver.cpp:3392; verified by test_v050_unified.py"},
+    {"id": "META-10", "section": "6_meta", "title": "Automated contract gate (CONTRACT.json + check_contract.py + global rule)", "source": "turn #88", "target_release": "0.5.0", "status": "verified", "proof": "CONTRACT.json, scripts/check_contract.py, scripts/run_gate.py, .githooks/pre-commit, ci.yml"},
+    {"id": "META-11", "section": "6_meta", "title": "Idle-host benchmark guard preventing contended overwrites", "source": "turn #88", "target_release": "0.5.0", "status": "verified", "proof": "scripts/check_contract.py --check-host-idle"},
+    {"id": "META-12", "section": "6_meta", "title": "v0.1.x->v0.5.0 incremental versioning SSoT in CMakeLists.txt", "source": "turn #19, #25", "target_release": "0.5.0", "status": "verified", "proof": "CMakeLists.txt project(korringa VERSION 0.5.0)"}
+  ]
+}

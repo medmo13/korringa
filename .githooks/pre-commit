@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+python3 scripts/check_contract.py --staged-only
+python3 scripts/check_cleanroom.py >/dev/null
