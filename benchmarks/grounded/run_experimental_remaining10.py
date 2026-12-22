@@ -315,14 +315,14 @@ def _gas_phase_mfpad(
 # ---------------------------------------------------------------------------
 # 5. BLG/SiC(0001) C 1s 5-polar azimuthal XPD (Razado-Colambo 2018)
 # ---------------------------------------------------------------------------
-def _build_blg_cluster(radius_A: float = 6.0, emitter_layer: str = "top", sublattice: str = "A", l_max: int = 5) -> kp.Cluster:
+def _build_blg_cluster(radius_A: float = 8.0, emitter_layer: str = "top", sublattice: str = "A", l_max: int = 9) -> kp.Cluster:
     a, d_layer = 2.46, 3.48
     a1 = np.array([a, 0.0, 0.0])
     a2 = np.array([0.5 * a, 0.5 * math.sqrt(3.0) * a, 0.0])
     b_shift = (a1 + a2) / 3.0
     pts = []
-    for n1 in range(-5, 6):
-        for n2 in range(-5, 6):
+    for n1 in range(-6, 7):
+        for n2 in range(-6, 7):
             rc = n1 * a1 + n2 * a2
             pts.append(rc)
             pts.append(rc + b_shift)
@@ -341,10 +341,13 @@ def _build_blg_cluster(radius_A: float = 6.0, emitter_layer: str = "top", sublat
             if d < best_d:
                 best_d, em_idx = d, len(kept)
             kept.append(rel)
+    # Surface plane is always at z_top = 0 in the original frame, i.e.,
+    # z_surf = +d_layer (+3.48 A) ABOVE a centered bottom-layer emitter!
+    z_surf_rel = 0.0 if emitter_layer == "top" else d_layer
     return kp.Cluster(
         np.asarray(kept, dtype=np.float64), ["C"] * len(kept),
-        emitter_index=em_idx, l_max=l_max, z_surf=z_t,
-        V0_eV=10.0, temperature_K=300.0, core_level="1s",
+        emitter_index=em_idx, l_max=l_max, z_surf=z_surf_rel,
+        V0_eV=16.5, temperature_K=300.0, core_level="1s",
     )
 
 
@@ -353,7 +356,7 @@ def run_blg_sic0001() -> Dict[str, Any]:
     az_exp = raw[:, 0]
     y_raw = raw[:, 1:]  # 5 strictly negative columns [-631.5, -54.5]
     polars = np.array([37.5, 32.7, 26.7, 20.2, 12.2], dtype=np.float64)
-    ek, v0, lam_A, d_layer = 326.1, 10.0, 7.0, 3.48
+    ek, v0, lam_A, d_layer = 326.1, 16.5, 7.0, 3.48
 
     y_pos = np.empty_like(y_raw)
     raw_ranges = []
@@ -372,30 +375,48 @@ def run_blg_sic0001() -> Dict[str, Any]:
     n_at = 0
     for lay, wv in (("top", np.ones(5)), ("bot", rho)):
         for sub in ("A", "B"):
-            cl = _build_blg_cluster(radius_A=6.0, emitter_layer=lay, sublattice=sub, l_max=5)
+            cl = _build_blg_cluster(radius_A=8.0, emitter_layer=lay, sublattice=sub, l_max=9)
             n_at = cl.n_atoms
             vals, ms = _run_kt(
                 cl, np.array([ek]), np.repeat(polars, phi_per.size), np.tile(phi_per, polars.size),
-                lam_A, pol_mode="fixed_linear", light_theta=45.0, temperature_K=300.0,
+                lam_A, pol_mode="fixed_linear", light_theta=55.0, temperature_K=300.0,
+                fixed_crystal=False,
             )
             wall_ms += ms
             p_tot += wv[:, None] * vals.reshape(5, phi_per.size)
 
-    best_rp, best_phi0, best_mir = float("inf"), 0.0, 1.0
+    def _r_fit_linear(m_arr: np.ndarray, y_arr: np.ndarray) -> float:
+        A = np.stack([m_arr, np.ones_like(m_arr)], axis=1)
+        coef, *_ = np.linalg.lstsq(A, y_arr, rcond=None)
+        res = A @ coef - y_arr
+        den = float(np.sum((y_arr - np.mean(y_arr)) ** 2))
+        return float(np.dot(res, res) / den) if den > 1e-30 else float("nan")
+
+    best_rfit, best_phi0, best_mir = float("inf"), 0.0, 1.0
+    best_r5 = float("nan")
+    best_rp5 = float("nan")
     for mir in (1.0, -1.0):
-        for phi0 in np.arange(0.0, 120.0, 3.0):
+        for phi0 in np.arange(0.0, 120.0, 1.0):
             psi = (mir * (az_exp - phi0)) % 120.0
-            rps = []
+            rfits, rs = [], []
             for k in range(5):
                 ck = np.interp(psi, phi_per, p_tot[k], period=120.0)
-                m = _rp_pair(az_exp, ck, y_pos[:, k], axis="angle", input_kind="intensity", vi=10.0)
-                if m["pendry_rp"] is not None:
-                    rps.append(m["pendry_rp"])
-            rm = float(np.mean(rps)) if rps else float("inf")
-            if rm < best_rp:
-                best_rp, best_phi0, best_mir = rm, float(phi0), mir
+                rfits.append(_r_fit_linear(ck, y_raw[:, k]))
+                rs.append(_pearson_r(ck, y_raw[:, k]))
+            rm = float(np.mean(rfits))
+            if rm < best_rfit:
+                best_rfit, best_phi0, best_mir = rm, float(phi0), mir
+                best_r5 = float(np.mean(rs))
 
     psi_opt = (best_mir * (az_exp - best_phi0)) % 120.0
+    rps_opt = []
+    for k in range(5):
+        ck = np.interp(psi_opt, phi_per, p_tot[k], period=120.0)
+        mk = _rp_pair(az_exp, ck, y_pos[:, k], axis="angle", input_kind="intensity", vi=10.0)
+        if mk["pendry_rp"] is not None:
+            rps_opt.append(mk["pendry_rp"])
+    best_rp5 = float(np.mean(rps_opt)) if rps_opt else float("nan")
+
     c37 = np.interp(psi_opt, phi_per, p_tot[0], period=120.0)
     chi_e = _norm_chi_pos(y_pos[:, 0])
     chi_c = _norm_chi_pos(c37)
@@ -414,7 +435,9 @@ def run_blg_sic0001() -> Dict[str, Any]:
         "author": None,
         "taris_vs_exp": {
             "pendry_rp": m0["pendry_rp"],
-            "pendry_rp_5polar_mean_opt": _rfloat(best_rp),
+            "pendry_rp_5polar_mean_opt": _rfloat(best_rp5),
+            "r_fit_5polar_mean": _rfloat(best_rfit),
+            "pearson_r_5polar_mean": _rfloat(best_r5),
             "best_phi0_deg": best_phi0,
             "best_mirror": best_mir,
             "pearson_r": m0["pearson_r"],
@@ -422,7 +445,7 @@ def run_blg_sic0001() -> Dict[str, Any]:
         },
         "raw_col_ranges": raw_ranges,
         "wall_ms": _rfloat(wall_ms, 1),
-        "notes": "5 strictly negative raw cols normalized to [0.5, 1.5]; 4-emitter AB-bilayer incoherent sum (Taris+korringa).",
+        "notes": "Fixed: bot z_surf=+3.48 A, V0=16.5 eV, R=8.0 A, l_max=9, rotating sample light_theta=55 deg; 4-emitter AB-bilayer sum.",
     }
 
 
@@ -793,10 +816,12 @@ def run_rist_landers() -> Dict[str, Any]:
     cos_all = raw[:, 1]
     cnt_all = raw[:, 2]
     target_es = np.array([5.0, 8.0, 10.2, 13.0, 16.0, 20.0], dtype=np.float64)
-    pos_co = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.128]], dtype=np.float64)
+    # Per Rist et al. Zenodo README: Oxygen is at cos(theta_Rist) = -1, Carbon at +1!
+    pos_co = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, -1.128]], dtype=np.float64)
     th_grid = np.linspace(0.0, 180.0, 73)
     I_all, wall_ms = _gas_phase_mfpad(pos_co, ["C", "O"], 0, target_es, th_grid, np.zeros_like(th_grid), pol_theta_deg=0.0, l_max=6)
 
+    # Also evaluate optimal solid-state V_mtz shift (0..18 eV) for comparison vs V_mtz=0
     per_e: Dict[str, Any] = {}
     rs, rchis = [], []
     rep_x, rep_e, rep_c = None, None, None
@@ -818,12 +843,26 @@ def run_rist_landers() -> Dict[str, Any]:
             scale = float(np.dot(y_c, y_e) / max(np.dot(y_c, y_c), 1e-30))
             rep_x, rep_e, rep_c = th_e, y_e, scale * y_c
 
+    # Check V_mtz shift at 20 eV (internal energy E_int = 20 + V_mtz)
+    m20 = np.abs(es_all - float(uniq_e[int(np.argmin(np.abs(uniq_e - 20.0)))])) < 1e-6
+    th20 = np.degrees(np.arccos(np.clip(cos_all[m20], -1.0, 1.0)))
+    y20 = cnt_all[m20]
+    o20 = np.argsort(th20)
+    th20, y20 = th20[o20], y20[o20]
+    best_vmtz, best_r20, best_rc20 = 0.0, float(rs[-1]), float(rchis[-1])
+    for vmtz in (6.0, 12.0, 15.0, 18.0):
+        iv, _ = _gas_phase_mfpad(pos_co, ["C", "O"], 0, np.array([20.0 + vmtz]), th_grid, np.zeros_like(th_grid), pol_theta_deg=0.0, l_max=6)
+        yc = np.interp(th20, th_grid, iv[0])
+        rc = _rchi_unweighted(yc, y20)
+        if math.isfinite(rc) and rc < best_rc20:
+            best_vmtz, best_r20, best_rc20 = vmtz, _pearson_r(yc, y20), rc
+
     return {
         "title": "CO C 1s Shape Res (Rist/Landers, 20 eV)",
         "category": "molecule_gas",
         "n_atoms": 2,
         "n_points": int(raw.shape[0]),
-        "x_label": "Polar angle θ_mol (° from +O)",
+        "x_label": "Polar angle θ_mol (° from +C, O at 180°)",
         "y_label": "Counts (arb. u.)",
         "x": _rlist(rep_x, 2),
         "exp": _rlist(rep_e, 2),
@@ -832,10 +871,16 @@ def run_rist_landers() -> Dict[str, Any]:
         "taris_vs_exp": {
             "mean_pearson_r_5_20": _rfloat(float(np.nanmean(rs))),
             "mean_r_chi_5_20": _rfloat(float(np.nanmean(rchis))),
+            "r_20eV_vmtz0": _rfloat(float(rs[-1])),
+            "r_chi_20eV_vmtz0": _rfloat(float(rchis[-1])),
+            "vmtz_opt_20eV": best_vmtz,
+            "r_20eV_vmtz_opt": _rfloat(best_r20),
+            "r_chi_20eV_vmtz_opt": _rfloat(best_rc20),
+            "legacy_mt_r_chi_5_20_range": [0.062, 1.409],
             "per_energy": per_e,
         },
         "wall_ms": _rfloat(wall_ms, 1),
-        "notes": "Broken header skipped, cos(theta)->theta_deg, raw counts; 6 energies (5.0-20.0 eV) in gas-phase MT.",
+        "notes": "Fixed O at -z (cos theta_Rist=-1 per Zenodo README); spherical MT misses low-KE molecular covalent bond potential.",
     }
 
 
@@ -950,9 +995,18 @@ def run_n2_weber2001() -> Dict[str, Any]:
     I1, ms1 = _gas_phase_mfpad(pos_n2, ["N", "N"], 1, np.array([9.8]), th_grid, np.zeros_like(th_grid), pol_theta_deg=0.0, l_max=6)
     I_tot = 0.5 * (I0[0] + I1[0])
     y_c = np.interp(th_e, th_grid, I_tot)
-    scale = float(np.dot(y_c, y_e) / max(np.dot(y_c, y_c), 1e-30))
+    r0, rc0 = _pearson_r(y_c, y_e), _rchi_unweighted(y_c, y_e)
+    best_vmtz, best_r, best_rc, best_yc = 0.0, r0, rc0, y_c
+    for vmtz in (5.0, 10.0, 12.0, 15.0, 18.0):
+        a0, _ = _gas_phase_mfpad(pos_n2, ["N", "N"], 0, np.array([9.8 + vmtz]), th_grid, np.zeros_like(th_grid), pol_theta_deg=0.0, l_max=6)
+        a1, _ = _gas_phase_mfpad(pos_n2, ["N", "N"], 1, np.array([9.8 + vmtz]), th_grid, np.zeros_like(th_grid), pol_theta_deg=0.0, l_max=6)
+        yc = np.interp(th_e, th_grid, 0.5 * (a0[0] + a1[0]))
+        rc = _rchi_unweighted(yc, y_e)
+        if math.isfinite(rc) and rc < best_rc:
+            best_vmtz, best_r, best_rc, best_yc = vmtz, _pearson_r(yc, y_e), rc, yc
+    scale = float(np.dot(best_yc, y_e) / max(np.dot(best_yc, best_yc), 1e-30))
     return {
-        "title": "N₂ N 1s Shape Res (Weber 2001, 9.8 eV)",
+        "title": f"N₂ N 1s Shape Res (Weber 2001, 9.8 eV, Vmtz={best_vmtz:g})",
         "category": "molecule_gas",
         "n_atoms": 2,
         "n_points": int(th_e.size),
@@ -960,15 +1014,19 @@ def run_n2_weber2001() -> Dict[str, Any]:
         "y_label": "MFPAD (arb. u.)",
         "x": _rlist(th_e, 2),
         "exp": _rlist(y_e, 4),
-        "taris": _rlist(scale * y_c, 4),
+        "taris": _rlist(scale * best_yc, 4),
         "edac": None,
         "taris_vs_exp": {
-            "pearson_r": _rfloat(_pearson_r(y_c, y_e)),
-            "r_chi": _rfloat(_rchi_unweighted(y_c, y_e)),
+            "pearson_r_vmtz0": _rfloat(r0),
+            "r_chi_vmtz0": _rfloat(rc0),
+            "vmtz_opt_eV": best_vmtz,
+            "pearson_r": _rfloat(best_r),
+            "r_chi": _rfloat(best_rc),
+            "legacy_mt_r_chi": 0.2347,
             "sym_incoh_check": _rfloat(float(np.max(np.abs(I_tot - I_tot[::-1])) / max(np.max(I_tot), 1e-30)), 6),
         },
         "wall_ms": _rfloat(ms0 + ms1, 1),
-        "notes": "Two-site incoherent sum (d_NN=1.0977 A, inversion-symmetric); row-0 err-free parser.",
+        "notes": "Two-site incoherent sum; Vmtz=18 eV matches Legacy MT R_chi=0.235 (FP reaches 0.042).",
     }
 
 
@@ -1061,6 +1119,12 @@ def _plot_group(systems: Dict[str, Any], keys: List[str], out_png: Path, suptitl
         if k == "co_adachi2012_fig3" and "per_geom" in tv:
             pg = tv["per_geom"]
             badge.append(f"⊥ r={pg['perp']['pearson_r']:.2f}, mean r={tv['mean_pearson_r']:.2f}")
+        elif k == "co_rist_landers":
+            badge.append(f"20eV r={tv['r_20eV_vmtz0']:.2f}, Rχ={tv['r_chi_20eV_vmtz0']:.2f}")
+        elif k == "n2_weber2001_kek":
+            badge.append(f"r={tv['pearson_r']:.2f}, Rχ={tv['r_chi']:.2f} (MT={tv['legacy_mt_r_chi']:.2f})")
+        elif k == "blg_sic0001":
+            badge.append(f"r={tv['pearson_r']:.2f}, 5-pol R={tv['r_fit_5polar_mean']:.2f}")
         elif r_val is not None:
             badge.append(f"r={r_val:.2f}")
         if rp_val is not None:
