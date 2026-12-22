@@ -2513,13 +2513,20 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "r_38999px": 0.84067,
-        "R_chi_38999px": 0.29408,
-        "phi0_deg": 92.0,
-        "mirror": true
+        "r_38999px": 0.88811,
+        "R_chi_38999px": 0.21212,
+        "phi0_deg": 90.0,
+        "mirror": false,
+        "r_vs_paper_sim": 0.82746
       },
       "wall_ms": 352.0,
-      "notes": "38,999 scattered pixels binned 2x2 deg; Mo 3d5/2 (l_core=2), 1H-MoS2 monolayer, per-ring chi."
+      "notes": "38,999 scattered pixels binned 2x2 deg; Mo 3d5/2 (l_core=2), 1H-MoS2 monolayer, per-ring chi.",
+      "edac_vs_exp": {
+        "r_38999px": 0.88507,
+        "R_chi_38999px": 0.21699,
+        "r_vs_paper_sim": 0.85108,
+        "wall_ms": 12176.6
+      }
     },
     "ws2_au111_bignardi2019": {
       "title": "2H-WS\u2082/Au(111) W 4f XPD (Bignardi 2019, \u03b8=27\u00b0)",
@@ -2718,15 +2725,22 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "r_orange": 0.85012,
-        "r_combined": 0.85782,
-        "R_chi_orange": 0.28647,
-        "R_chi_combined": 0.2643,
-        "phi0_deg": 32.0,
-        "mirror": true
+        "r_orange": 0.89205,
+        "r_combined": 0.88514,
+        "R_chi_orange": 0.22119,
+        "R_chi_combined": 0.21669,
+        "phi0_deg": 91.0,
+        "mirror": false,
+        "r_vs_paper_sim": 0.89585
       },
       "wall_ms": 188.8,
-      "notes": "NaN-masked 2D grid (orange 64.5% NaN, grey 43.9% NaN); W 4f (l_core=3), 1H-WS2 monolayer."
+      "notes": "NaN-masked 2D grid (orange 64.5% NaN, grey 43.9% NaN); W 4f (l_core=3), 1H-WS2 monolayer.",
+      "edac_vs_exp": {
+        "r_orange": 0.90668,
+        "R_chi_orange": 0.19409,
+        "r_vs_paper_sim": 0.95008,
+        "wall_ms": 6798.6
+      }
     },
     "co_adachi2012_fig2": {
       "title": "CO C 1s MFPAD || (Adachi 2012 Fig. 2, 150 eV)",
@@ -4059,15 +4073,23 @@
       ],
       "edac": null,
       "taris_vs_exp": {
-        "r_raw": 0.44533,
-        "R_a_raw": 0.74721,
-        "phi0_deg": 37.5,
-        "r_c4_map": 0.49314,
-        "polar_100_r": 0.44725,
-        "polar_110_r": 0.4435
+        "r_raw": 0.57947,
+        "R_a_raw": 0.68523,
+        "phi0_deg": 38.0,
+        "r_c4_map": 0.61236,
+        "polar_100_r": 0.53622,
+        "polar_110_r": 0.67129
       },
       "wall_ms": 4471.6,
-      "notes": "2D stereographic Ag(001) XPD (raw quadrant metrics; C4-tiled only for display)."
+      "notes": "2D stereographic Ag(001) XPD (raw quadrant metrics; C4-tiled only for display).",
+      "edac_vs_exp": {
+        "r_raw": 0.56626,
+        "R_a_raw": 0.70324,
+        "phi0_deg": 38.0,
+        "r_c4_map": 0.58939,
+        "r_vs_paper": 0.91131,
+        "wall_ms": 132886.3
+      }
     },
     "hbn_rh111_delima2020": {
       "title": "h-BN/Rh(111) Pore & Wire XPD (de Lima 2020)",
@@ -4154,24 +4176,43 @@
       ],
       "taris_vs_exp": {
         "pore": {
-          "r_exp": 0.4716,
-          "R_chi": 0.77763,
+          "r_exp": 0.82902,
+          "R_chi": 0.31276,
           "edac_r_exp": 0.86771,
           "phi0_deg": 0.0,
           "mirror": false,
-          "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
+          "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=500 K, T_D(Rh)=480 K",
+          "r_vs_paper_sim": 0.85696
         },
         "wire": {
-          "r_exp": 0.69852,
-          "R_chi": 0.5123,
+          "r_exp": 0.77977,
+          "R_chi": 0.39196,
           "edac_r_exp": 0.90231,
-          "phi0_deg": 62.0,
-          "mirror": true,
-          "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
+          "phi0_deg": 1.0,
+          "mirror": false,
+          "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=248 K (SI Table 1), T_D(Rh)=480 K",
+          "r_vs_paper_sim": 0.83118
         }
       },
       "wall_ms": 3255.6,
-      "notes": "Full 2D stereographic Pore (162.0 eV) & Wire (162.7 eV) vs published EDAC maps."
+      "notes": "Full 2D stereographic Pore (162.0 eV) & Wire (162.7 eV) vs published EDAC maps.",
+      "edac_fresh_vs_exp": {
+        "pore": {
+          "r_exp": 0.89293,
+          "R_chi": 0.20269,
+          "r_vs_pub_edac": 0.87643,
+          "pub_edac_r_exp": 0.86771,
+          "wall_ms": 1447.0
+        },
+        "wire": {
+          "r_exp": 0.8406,
+          "R_chi": 0.29341,
+          "r_vs_pub_edac": 0.87891,
+          "pub_edac_r_exp": 0.90231,
+          "wall_ms": 2137.9
+        }
+      }
     }
-  }
+  },
+  "stereo_synced_from": "2026-12-22T16:12:29.490758+00:00"
 }

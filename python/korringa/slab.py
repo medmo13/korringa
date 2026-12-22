@@ -27,6 +27,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 
+from .config import FmmConfig, PostConfig, PotentialConfig, PropagatorConfig, SolverConfig
 from .crystal import (
     Cluster,
     Emitter,
@@ -1530,6 +1531,158 @@ def check_slab_convergence(
     )
 
 
+def run_multilayer_slab(
+    plane_clusters: Sequence[Cluster],
+    energies_eV: Sequence[float],
+    theta_deg: Sequence[float],
+    phi_deg: Sequence[float],
+    *,
+    plane_weights: Optional[Sequence[float]] = None,
+    potential_config: Optional[PotentialConfig] = None,
+    propagator_config: Optional[PropagatorConfig] = None,
+    fmm_config: Optional[FmmConfig] = None,
+    solver_config: Optional[SolverConfig] = None,
+    post_config: Optional[PostConfig] = None,
+    external_phases: Optional[Any] = None,
+    **run_kwargs: Any,
+) -> np.ndarray:
+    """Run depth-resolved slab plane clusters and sum intensities **without** double IMFP attenuation.
+
+    ``korringa`` (like ``EDAC``) already applies ``exp(-(z_surf - z_a) / imfp)`` internally
+    to each emitter plane via ``cluster.z_surf``. Multiplying plane results by an external
+    ``exp(-depth / imfp)`` factor double-counts damping and suppresses deep forward-focusing peaks.
+    Use ``plane_weights`` only for non-IMFP stoichiometry or site-occupancy weights.
+    """
+    from . import Simulation
+
+    planes = list(plane_clusters)
+    if not planes:
+        raise ValueError("run_multilayer_slab requires at least one plane cluster")
+    if plane_weights is None:
+        weights = [1.0] * len(planes)
+    else:
+        weights = [float(w) for w in plane_weights]
+        if len(weights) != len(planes):
+            raise ValueError(f"plane_weights length {len(weights)} != len(plane_clusters) {len(planes)}")
+
+    total: Optional[np.ndarray] = None
+    for cl, w in zip(planes, weights):
+        if w == 0.0:
+            continue
+        sim = Simulation(
+            cl,
+            potential_config=potential_config,
+            propagator_config=propagator_config,
+            fmm_config=fmm_config,
+            solver_config=solver_config,
+            post_config=post_config,
+            external_phases=external_phases,
+        )
+        res = sim.run(energies_eV, theta_deg, phi_deg, **run_kwargs)
+        intens = np.asarray(res.intensity, dtype=np.float64)
+        total = (w * intens) if total is None else (total + w * intens)
+    assert total is not None
+    return total
+
+
+def run_molecule_mfpad(
+    cluster: Cluster,
+    energies_eV: Sequence[float],
+    theta_deg: Sequence[float],
+    phi_deg: Sequence[float],
+    *,
+    potential_config: Optional[PotentialConfig] = None,
+    propagator_config: Optional[PropagatorConfig] = None,
+    fmm_config: Optional[FmmConfig] = None,
+    solver_config: Optional[SolverConfig] = None,
+    post_config: Optional[PostConfig] = None,
+    external_phases: Optional[Any] = None,
+    equator_eps_deg: float = 0.15,
+    **run_kwargs: Any,
+) -> np.ndarray:
+    """Evaluate a gas-phase MFPAD over the full ``[0, 180]`` deg polar sphere via exact ``R_y(pi)`` splitting.
+
+    Because the compiled C++ slab propagator enforces ``theta_ext_deg in [0, 90] deg`` to
+    prevent grazing-angle surface refraction singularities, this helper evaluates the upper
+    hemisphere (``theta <= 90``) directly and evaluates the lower hemisphere (``theta > 90``)
+    on an exact ``R_y(pi)``-rotated copy of ``cluster`` at ``theta' = 180 - theta``,
+    ``phi' = 180 - phi``, clamping angles within ``equator_eps_deg`` of ``90 deg``.
+    """
+    from . import Simulation
+
+    e_arr = np.asarray(energies_eV, dtype=np.float64).ravel()
+    th_arr = np.asarray(theta_deg, dtype=np.float64)
+    ph_arr = np.asarray(phi_deg, dtype=np.float64)
+    if th_arr.size != ph_arr.size:
+        raise ValueError(f"theta_deg and phi_deg must have equal size, got {th_arr.size} vs {ph_arr.size}")
+    th_flat = th_arr.ravel()
+    ph_flat = ph_arr.ravel()
+    if np.any(~np.isfinite(th_flat)) or np.any(th_flat < 0.0) or np.any(th_flat > 180.0):
+        raise ValueError("run_molecule_mfpad: theta_deg must be finite and within [0, 180] deg")
+
+    eps = max(float(equator_eps_deg), 1e-4)
+    upper_mask = th_flat <= 90.0
+    lower_mask = ~upper_mask
+
+    out = np.empty((e_arr.size, th_flat.size), dtype=np.float64)
+    if np.any(upper_mask):
+        th_u = np.minimum(th_flat[upper_mask], 90.0 - eps)
+        ph_u = ph_flat[upper_mask]
+        sim_u = Simulation(
+            cluster,
+            potential_config=potential_config,
+            propagator_config=propagator_config,
+            fmm_config=fmm_config,
+            solver_config=solver_config,
+            post_config=post_config,
+            external_phases=external_phases,
+        )
+        res_u = sim_u.run(e_arr, th_u, ph_u, **run_kwargs)
+        out[:, upper_mask] = np.asarray(res_u.intensity, dtype=np.float64).reshape(e_arr.size, -1)
+
+    if np.any(lower_mask):
+        # Exact R_y(pi): (x, y, z) -> (-x, y, -z); direction (th, ph) -> (180 - th, 180 - ph)
+        pos_r = cluster.positions.copy()
+        pos_r[:, 0] = -pos_r[:, 0]
+        pos_r[:, 2] = -pos_r[:, 2]
+        cl_r = Cluster(
+            pos_r,
+            list(cluster.symbols),
+            emitter_index=int(cluster.emitter_index),
+            l_max=int(cluster.l_max),
+            z_surf=float(cluster.z_surf),
+            V0_eV=float(cluster.V0_eV),
+            temperature_K=float(cluster.temperature_K),
+            core_level=str(cluster.emitter.core_level),
+        )
+        for sp_src, sp_dst in zip(cluster.species, cl_r.species):
+            sp_dst.debye_temp_K = float(sp_src.debye_temp_K)
+        th_l = np.minimum(180.0 - th_flat[lower_mask], 90.0 - eps)
+        ph_l = (180.0 - ph_flat[lower_mask]) % 360.0
+        post_l = post_config
+        if post_config is not None and post_config.use_pol_vec:
+            pv = post_config.pol_vec
+            post_l = PostConfig(
+                **{
+                    **post_config.__dict__,
+                    "pol_vec": (-complex(pv[0]), complex(pv[1]), -complex(pv[2])),
+                }
+            )
+        sim_l = Simulation(
+            cl_r,
+            potential_config=potential_config,
+            propagator_config=propagator_config,
+            fmm_config=fmm_config,
+            solver_config=solver_config,
+            post_config=post_l,
+            external_phases=external_phases,
+        )
+        res_l = sim_l.run(e_arr, th_l, ph_l, **run_kwargs)
+        out[:, lower_mask] = np.asarray(res_l.intensity, dtype=np.float64).reshape(e_arr.size, -1)
+
+    return out
+
+
 __all__ = [
     "SlabDimensions",
     "SlabConvergenceStep",
@@ -1540,6 +1693,8 @@ __all__ = [
     "SlabCarver",
     "carve_slab",
     "check_slab_convergence",
+    "run_multilayer_slab",
+    "run_molecule_mfpad",
     "symmetry_rotations_from_rotations_mirrors",
     "symmetry_rotations_c3v",
     "symmetry_rotations_c4v",

@@ -177,7 +177,15 @@ class SolverConfig:
 
 @dataclass
 class PostConfig:
-    """Light polarization, photon geometry, surface barrier model, and detector output options."""
+    """Light polarization, photon geometry, surface barrier model, and detector output options.
+
+    Angle sign convention for ``pol_mode="goniometer_linear"``:
+      ``korringa`` evaluates the beam direction in the crystal frame using
+      ``e_th = theta + light_theta_deg`` (matching ``MsSpec`` ``src_theta``), which has the
+      **opposite sign** to ``EDAC``'s ``movable cluster`` convention (``e_th = theta - beta``).
+      Use :meth:`from_edac_beta` to match a fixed synchrotron beam-to-analyzer angle ``beta``
+      directly (e.g. PEARL ``beta=60`` -> ``light_theta_deg=-60.0``).
+    """
 
     pol_mode: str = "fixed_linear"
     pol_theta_deg: float = 0.0
@@ -199,6 +207,14 @@ class PostConfig:
     store_detector_amps: bool = False
     store_per_emitter: bool = False
     device: str = "auto"
+
+    @classmethod
+    def from_edac_beta(cls, beta_deg: float, **kwargs: Any) -> "PostConfig":
+        """Construct a ``goniometer_linear`` PostConfig matching EDAC ``movable cluster`` + ``beta``."""
+        kwargs.setdefault("pol_mode", "goniometer_linear")
+        kwargs.setdefault("light_theta_deg", -float(beta_deg))
+        kwargs.setdefault("fixed_crystal", False)
+        return cls(**kwargs)
 
     def to_c_dict(self) -> Dict[str, Any]:
         d = asdict(self)

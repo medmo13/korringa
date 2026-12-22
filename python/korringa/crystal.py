@@ -51,9 +51,10 @@ def _json_safe_crystal(obj: Any) -> Any:
 
 # Complete Z=1..92 element metadata:
 # Z -> (symbol, mass_amu, debye_temp_K, density_g_cm3, n_valence)
-# Note: Light gas elements (N, O, F, Br, Po, At, Ra) use nominal 100 K molecular-solid
-# fallback Debye temperatures. For chemisorbed light adsorbates (e.g., CO/Ni, h-BN/Ni),
-# pass explicit element- or substrate-coupled `debye_temp_K` values for accurate DW damping.
+# Note: Light covalent/compound non-metals (N, O, S) use 500 K solid-state defaults
+# (suitable for h-BN, oxides, and TMDs) instead of 100 K molecular-gas fallbacks, which
+# over-damp room-temperature slabs by 6x-16x in <u^2>. For physisorbed layers (e.g.,
+# h-BN/Rh(111) wire, ~248 K) or molecular solids, pass explicit `debye_temp_K` values.
 _ELEMENT_TABLE: Dict[int, Tuple[str, float, float, float, float]] = {
     1: ("H", 1.008, 120.0, 0.089, 1.0),
     2: ("He", 4.0026, 50.0, 0.145, 2.0),
@@ -61,8 +62,8 @@ _ELEMENT_TABLE: Dict[int, Tuple[str, float, float, float, float]] = {
     4: ("Be", 9.0122, 1440.0, 1.85, 2.0),
     5: ("B", 10.81, 1480.0, 2.34, 3.0),
     6: ("C", 12.011, 2230.0, 2.267, 4.0),
-    7: ("N", 14.007, 100.0, 1.026, 5.0),
-    8: ("O", 15.999, 100.0, 1.429, 6.0),
+    7: ("N", 14.007, 500.0, 1.026, 5.0),
+    8: ("O", 15.999, 500.0, 1.429, 6.0),
     9: ("F", 18.998, 100.0, 1.505, 7.0),
     10: ("Ne", 20.180, 75.0, 1.44, 8.0),
     11: ("Na", 22.990, 158.0, 0.968, 1.0),
@@ -70,7 +71,7 @@ _ELEMENT_TABLE: Dict[int, Tuple[str, float, float, float, float]] = {
     13: ("Al", 26.982, 428.0, 2.70, 3.0),
     14: ("Si", 28.085, 645.0, 2.33, 4.0),
     15: ("P", 30.974, 300.0, 1.823, 5.0),
-    16: ("S", 32.06, 200.0, 2.07, 6.0),
+    16: ("S", 32.06, 500.0, 2.07, 6.0),
     17: ("Cl", 35.45, 115.0, 1.56, 7.0),
     18: ("Ar", 39.948, 92.0, 1.40, 8.0),
     19: ("K", 39.098, 91.0, 0.862, 1.0),

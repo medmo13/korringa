@@ -98,8 +98,7 @@
       "korringa_cuda_fgmres_p3_mixed",
       "korringa_cpu_shell_gemm",
       "korringa_cuda_fmm_octree",
-      "korringa_cpu_fmm_octree",
-      "mscd_v137"
+      "korringa_cpu_fmm_octree"
     ],
     "required_propagators": ["PairRTR", "ShellGEMM", "FmmOctree"],
     "min_max_cluster_n": 10000,
@@ -159,8 +158,8 @@
     },
     {
       "id": "BLIND-08", "section": "1_blind_spots", "title": "paper/next_articles.md matches paper/pub1_cpc scope",
-      "source": "next_articles.md:30,87", "target_release": "0.5.0", "status": "stale",
-      "proof": "next_articles.md promises 10k+ atoms & PRB/PRX while paper/pub1_cpc is CPC capped at N=1000 pair_rtr"
+      "source": "next_articles.md:30,87", "target_release": "paper1", "status": "stale",
+      "proof": "Held until Paper 1 starts (per user: no paper edits yet)"
     },
     {
       "id": "BLIND-09", "section": "1_blind_spots", "title": "run_solver_scaling_bench.py covers all solvers, propagators & MSCD",
@@ -197,7 +196,7 @@
     {"id": "PRP-01", "section": "2b_propagators", "title": "PropagatorMode::PairRTR", "source": "types.hpp:166", "target_release": "0.5.0", "status": "verified", "proof": "Used across all final_v050/ runs"},
     {"id": "PRP-02", "section": "2b_propagators", "title": "PropagatorMode::ShellGEMM (+-R_g half-storage, Thm 11)", "source": "types.hpp:167, session 90c27016", "target_release": "0.5.0", "status": "verified", "proof": "Benchmarked to N=1000 in final_v050/solver_scaling.json (R_P<=5.6e-29 vs PairRTR)"},
     {"id": "PRP-03", "section": "2b_propagators", "title": "PropagatorMode::FmmOctree (Wideband Damped FMM, CPU+CUDA)", "source": "types.hpp:168, session 234c0ca6 (08)", "target_release": "0.5.0", "status": "verified", "proof": "Benchmarked CPU to N=2500 & CUDA to N=10000 (dim=490000) in final_v050/solver_scaling.json (R_P=1.28e-14 at N=1000)"},
-    {"id": "PRP-04", "section": "2b_propagators", "title": "Energy-scan Ritz recycling (pcocr_recycle_k)", "source": "session 90c27016, next_articles.md:29", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented in solvers_sym.cpp; no multi-E benchmark in final_v050/"},
+    {"id": "PRP-04", "section": "2b_propagators", "title": "Energy-scan Ritz recycling (pcocr_recycle_k)", "source": "session 90c27016, next_articles.md:29", "target_release": "0.5.0", "status": "verified", "proof": "Verified end-to-end across 5-energy PhD scan in tests/test_v050_polish.py::test_prp04_pcocr_energy_scan_recycling (rel_diff < 1e-5 vs pcocr_recycle_k=0)"},
     {"id": "ALG-01", "section": "2b_propagators", "title": "GPU Block_PCOCR (FP32 batched G0 + FP64 outer O(1) VRAM)", "source": "session 90c27016, next_articles.md:28", "target_release": "0.5.0", "status": "verified", "proof": "solve_block_pcocr_gpu in cuda_backend.cu (FP64/MixedFP32_FP64 + theorem 12 mirror pairing)"},
     {"id": "ALG-02", "section": "2b_propagators", "title": "Combined Tree + Cheb4 + RRE/MPE12 / Deflated Tree+AutoCheb", "source": "session 90c27016 r4_final_shootout", "target_release": "0.5.0", "status": "verified", "proof": "SolverMethod::Tree_Cheb4_RRE=19 in solvers_krylov_ext.cpp"},
     {"id": "ALG-03", "section": "2b_propagators", "title": "sigma_xz parity-split Wigner-d in propagator.cpp", "source": "session 90c27016, next_articles.md:25", "target_release": "0.5.0", "status": "verified", "proof": "Paired (+mu,-mu) sigma_xz split in apply_edge_rtr_f64_scalar (propagator.cpp:967)"},
@@ -214,7 +213,7 @@
     {"id": "PHY-06", "section": "3_physics", "title": "Polarization & frame toggles (fixed_crystal, Snell, LCP/RCP/unpol)", "source": "turn #18, #55", "target_release": "0.5.0", "status": "verified", "proof": "10/10 Layer-1 static cases in final_v050/scorecard.json"},
     {"id": "PHY-07", "section": "3_physics", "title": "I_FREE surface DW, CSKZ2J, FRAME_Q pole-free rotation", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "Verified in post.cpp, adjoint.cpp, propagator.cpp"},
     {"id": "PHY-08", "section": "3_physics", "title": "Peer interchange (EDAC, MsSpec/Phagen, FEFF6L)", "source": "turn #8, #11, #56, #60", "target_release": "0.5.0", "status": "verified", "proof": "final_v050/interchange_results.json & feff_exafs_parity.json"},
-    {"id": "PHY-09", "section": "3_physics", "title": "MSCD v1.37 in final_v050 grounded benchmarks", "source": "turn #2, #12", "target_release": "0.5.0", "status": "partial", "proof": "Prebuilt ELF my_OWN_MsSpec/work/build_mscd/mscd tested live; segfaults rc=-11 on mscdin.txt (recorded honestly, not faked)"},
+    {"id": "PHY-09", "section": "3_physics", "title": "MSCD v1.37 in final_v050 grounded benchmarks", "source": "turn #2, #12", "target_release": "future", "status": "deferred", "proof": "Dropped from v0.5.0 gate per user instruction ('forget about mscd'); prebuilt ELF segfaults rc=-11"},
     {"id": "PHY-10", "section": "3_physics", "title": "14 real experimental datasets Tier-B matrix", "source": "master_plan 2 lock #8", "target_release": "0.6.0", "status": "verified", "proof": "16/14 real experimental systems (8 solids/2D + 6 gas-phase molecules + Ag(001) & h-BN/Rh(111) stereographic/polar) in final_v050/experimental_grounded.json + experimental_stereo_polar.json + 4 PNG figures"},
     {"id": "PHY-11", "section": "3_physics", "title": "Audit dummy 100 K Debye temps for N/O in crystal.py", "source": "co-evolution note", "target_release": "0.5.0", "status": "verified", "proof": "Documented nominal 100 K molecular-solid fallback for light gases in crystal.py:54-56"},
     {"id": "PHY-12", "section": "3_physics", "title": "Relativistic SO Kramers Q=-Q^T / sp magnetic / Dirac 2x2", "source": "next_articles.md Art 2, turn #41", "target_release": "0.6.0", "status": "deferred", "proof": "Strictly excluded from v0.5.0"},
