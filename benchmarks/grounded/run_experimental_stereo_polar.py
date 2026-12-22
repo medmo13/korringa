@@ -111,6 +111,12 @@ def _smooth_periodic(arr: np.ndarray, dtheta: float, dphi: float, sigma_deg: flo
     return gaussian_filter(arr, sigma=(sigma_deg / dtheta, sigma_deg / dphi), mode=("reflect", "wrap"))
 
 
+def _sym_mirror_1deg(d1: np.ndarray, phi_mirror_deg: float) -> np.ndarray:
+    """Symmetrize a (n_theta, 360) map across the exact crystallographic mirror plane phi_mirror_deg."""
+    idx = (int(round(2.0 * phi_mirror_deg)) - np.arange(360)) % 360
+    return 0.5 * (d1 + d1[:, idx])
+
+
 def _ring_chi(ig: np.ndarray) -> np.ndarray:
     m = np.nanmean(ig, axis=1, keepdims=True)
     return (ig - m) / np.maximum(m, 1e-30)
@@ -250,19 +256,20 @@ def run_ag001() -> Dict[str, Any]:
     wall_ms = 0.0
     n_at_max = 0
     for pidx in range(6):
-        cl, depth = _build_ag001_layer(radius_A=7.0, plane_idx=pidx, l_max=16)
+        cl, depth = _build_ag001_layer(radius_A=10.5, plane_idx=pidx, l_max=16)
         n_at_max = max(n_at_max, cl.n_atoms)
         ig, ms = _run_kt_wedge(
             cl, ek, th_src, ph_w, 4, imfp,
             debye_overrides={"Ag": 225.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
         )
         wall_ms += ms
-        tot_ig += math.exp(-depth / imfp) * ig
+        # korringa already applies exp(-(z_surf - z_a)/imfp) internally; do not double-attenuate
+        tot_ig += ig
 
-    # Upsample to 1x1 deg and apply sigma_ang = 2.5 deg (matching Conv_EYE)
+    # Upsample to 1x1 deg and apply sigma_ang = 1.5 deg + C4v mirror across [100] (phi=0 deg)
     ig_1 = _upsample_to_1deg(th_src, 2.0, tot_ig, th_f)
-    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.5)
-    sim_chi = _ring_chi(ig_sm)
+    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=1.5)
+    sim_chi = _sym_mirror_1deg(_ring_chi(ig_sm), 0.0)
 
     # Score against RAW un-folded 2,050 measured points!
     rgi = RegularGridInterpolator((th_f, np.arange(361.0)), np.hstack([sim_chi, sim_chi[:, :1]]), bounds_error=False, fill_value=None)
@@ -301,7 +308,7 @@ def run_ag001() -> Dict[str, Any]:
     a54_x, a54_e = _az_pts(54.0)
     return {
         "key": "ag001",
-        "title": "Ag(001) Ag 3d₅/₂\n(1,118.7 eV, 6 planes, l=16)",
+        "title": "Ag(001) Ag 3d₅/₂\n(1,118.7 eV, 6 planes, R=10.5 Å, l=16)",
         "cmap": "inferno",
         "th_grid": th_f, "ph_grid": ph_f,
         "exp_disc": exp_fine, "sim_disc": sim_chi,
@@ -360,16 +367,18 @@ def run_mos2() -> Dict[str, Any]:
     TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
     exp_1 = rgi_e(np.stack([TG, PG], axis=-1))
 
-    cl = _build_tmd("Mo", 3.160, 1.586, "3d", radius_A=6.8, l_max=12)
+    cl = _build_tmd("Mo", 3.170, 1.585, "3d", radius_A=10.0, l_max=14)
+    cl.V0_eV = 6.0
     th_src = np.arange(0.0, 72.0, 2.0)
     ph_w = np.arange(0.0, 120.0, 2.0)
     ig_full, ms = _run_kt_wedge(
         cl, 130.0, th_src, ph_w, 3, tpp2m_imfp_A(130.0, material="Mo"),
-        debye_overrides={"Mo": 450.0, "S": 500.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
+        debye_overrides={"Mo": 450.0, "S": 500.0},
+        pol_mode="goniometer_linear", light_theta=70.0, fixed_crystal=False, device="cuda",
     )
     ig_1 = _upsample_to_1deg(th_src, 2.0, ig_full, th_f)
     ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.0)
-    sim_chi = _ring_chi(ig_sm)
+    sim_chi = _sym_mirror_1deg(_ring_chi(ig_sm), 30.0)
 
     # Pixel-wise alignment against ALL 38,999 raw experimental pixels!
     rgi_s = RegularGridInterpolator((th_f, np.arange(361.0)), np.hstack([sim_chi, sim_chi[:, :1]]), bounds_error=False, fill_value=None)
@@ -395,7 +404,7 @@ def run_mos2() -> Dict[str, Any]:
     jm = int(np.argmax(np.sum(np.isfinite(exp_1), axis=0)))
     return {
         "key": "mos2",
-        "title": "2H-MoS₂/Au(111) Mo 3d\n(130 eV, 55 at., l=12)",
+        "title": "2H-MoS₂/Au(111) Mo 3d\n(130 eV, R=10.0 Å, l=14)",
         "cmap": "RdBu_r",
         "th_grid": th_f, "ph_grid": ph_f,
         "exp_disc": exp_1, "sim_disc": sim_al,
@@ -424,22 +433,24 @@ def run_ws2() -> Dict[str, Any]:
     exp_o1 = rgi_o(np.stack([TG, PG], axis=-1))
     exp_c1 = rgi_c(np.stack([TG, PG], axis=-1))
 
-    cl = _build_tmd("W", 3.153, 1.571, "4f", radius_A=6.8, l_max=12)
+    cl = _build_tmd("W", 3.153, 1.571, "4f", radius_A=8.0, l_max=12)
+    cl.V0_eV = 8.0
     th_src = np.arange(1.0, 73.0, 2.0)
     ph_w = np.arange(0.0, 120.0, 2.0)
     ig_full, ms = _run_kt_wedge(
         cl, 137.0, th_src, ph_w, 3, tpp2m_imfp_A(137.0, material="W"),
-        debye_overrides={"W": 400.0, "S": 500.0}, pol_mode="unpolarized", fixed_crystal=True, device="cuda",
+        debye_overrides={"W": 400.0, "S": 500.0},
+        pol_mode="goniometer_linear", light_theta=-70.0, fixed_crystal=False, device="cuda",
     )
     ig_1 = _upsample_to_1deg(th_src, 2.0, ig_full, th_f)
-    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=2.0)
-    sim_chi = _ring_chi(ig_sm)
+    ig_sm = _smooth_periodic(ig_1, 1.0, 1.0, sigma_deg=1.5)
+    sim_chi = _sym_mirror_1deg(_ring_chi(ig_sm), 30.0)
 
     sim_al, sh_opt, r_o, mir_opt = _best_align_1deg(sim_chi, exp_o1, step=1)
     r_comb = _pearson_r(sim_al, exp_c1)
     return {
         "key": "ws2",
-        "title": "2H-WS₂/Au(111) W 4f\n(137 eV, 55 at., l=12)",
+        "title": "2H-WS₂/Au(111) W 4f\n(137 eV, R=8.0 Å, l=12)",
         "cmap": "RdBu_r",
         "th_grid": th_f, "ph_grid": ph_f,
         "exp_disc": exp_c1, "sim_disc": sim_al,
@@ -465,65 +476,65 @@ def run_delima2020() -> Tuple[Dict[str, Any], Dict[str, Any]]:
     ph_f = np.arange(360.0, dtype=np.float64)
     ph_w2 = np.arange(0.0, 120.0, 2.0)
 
-    # Exact winning Pore params from hbn_boss_opt.json stage_b (with realistic solid T_D(N)=T_D(B)=500 K)
+    # Exact winning Pore params from hbn_boss_opt.json stage_b (PEARL light_theta=-60 deg, T=300 K, solid T_D)
     p_cl_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site="pore", d_n_rh=2.1675, corrugated=False, d_nb_override=0.1162, matched_abn=True)
     p_pos = p_cl_ase.get_positions() - p_cl_ase.get_positions()[0]
-    p_cl = kp.Cluster(p_pos, p_cl_ase.get_chemical_symbols(), emitter_index=0, l_max=9, z_surf=0.7325, V0_eV=14.046, temperature_K=0.0, core_level="1s")
+    p_cl = kp.Cluster(p_pos, p_cl_ase.get_chemical_symbols(), emitter_index=0, l_max=10, z_surf=0.7325, V0_eV=14.046, temperature_K=300.0, core_level="1s")
     th_p2 = np.arange(4.0, 70.0, 2.0)
     ig_p2, ms_p = _run_kt_wedge(
         p_cl, 167.22, th_p2, ph_w2, 3, 4.8825,
         debye_overrides={"N": 500.0, "B": 500.0, "Rh": 480.0},
-        pol_mode="goniometer_linear", light_theta=60.0, temperature_K=0.0, fixed_crystal=False, device="cuda",
+        pol_mode="goniometer_linear", light_theta=-60.0, temperature_K=300.0, fixed_crystal=False, device="cuda",
     )
-    ig_p_tw = 0.65 * ig_p2 + 0.35 * np.roll(ig_p2, 30, axis=1)
-    ig_p1 = _smooth_periodic(_upsample_to_1deg(th_p2, 2.0, ig_p_tw, th_p), 1.0, 1.0, sigma_deg=2.5)
-    p_chi = _ring_chi(ig_p1)
+    ig_p_tw = 0.70 * ig_p2 + 0.30 * np.roll(ig_p2, 30, axis=1)
+    ig_p1 = _smooth_periodic(_upsample_to_1deg(th_p2, 2.0, ig_p_tw, th_p), 1.0, 1.0, sigma_deg=2.0)
+    p_chi = _sym_mirror_1deg(_ring_chi(ig_p1), 90.0)
     p_al, p_sh, p_r, p_mir = _best_align_1deg(p_chi, pore_exp, mask=mp, step=1)
     p_ed_al, _, p_ed_r, _ = _best_align_1deg(pore_edac, pore_exp, mask=mp, step=1)
     jp = int(np.argmax(np.nanstd(pore_exp, axis=0)))
 
-    # Wire: hcp/top + fcc/hcp exact rve builder (stage_c winning params)
+    # Wire: hcp/top + fcc/hcp exact rve builder (stage_c winning params, PEARL light_theta=-60 deg, T=300 K, SI T_D=248 K)
     th_w2 = np.arange(4.0, 84.0, 2.0)
     ig_ws = []
     ms_w = 0.0
     for site in ("wire_hcp", "wire_fcc"):
         w_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site=site, d_n_rh=2.9665, corrugated=False, d_nb_override=-0.10, matched_abn=True)
         w_pos = w_ase.get_positions() - w_ase.get_positions()[0]
-        w_cl = kp.Cluster(w_pos, w_ase.get_chemical_symbols(), emitter_index=0, l_max=9, z_surf=0.5144, V0_eV=22.92, temperature_K=0.0, core_level="1s")
+        w_cl = kp.Cluster(w_pos, w_ase.get_chemical_symbols(), emitter_index=0, l_max=10, z_surf=0.5144, V0_eV=22.92, temperature_K=300.0, core_level="1s")
         ig_s, ms_s = _run_kt_wedge(
             w_cl, 167.93, th_w2, ph_w2, 3, 4.2503,
-            debye_overrides={"N": 500.0, "B": 500.0, "Rh": 480.0},
-            pol_mode="goniometer_linear", light_theta=60.0, temperature_K=0.0, fixed_crystal=False, device="cuda",
+            debye_overrides={"N": 248.0, "B": 248.0, "Rh": 480.0},
+            pol_mode="goniometer_linear", light_theta=-60.0, temperature_K=300.0, fixed_crystal=False, device="cuda",
         )
         ig_ws.append(ig_s); ms_w += ms_s
     ig_w2 = 0.5 * (ig_ws[0] + ig_ws[1])
     ig_w_tw = 0.65 * ig_w2 + 0.35 * np.roll(ig_w2, 30, axis=1)
-    ig_w1 = _smooth_periodic(_upsample_to_1deg(th_w2, 2.0, ig_w_tw, th_w), 1.0, 1.0, sigma_deg=2.5)
-    w_chi = _ring_chi(ig_w1)
+    ig_w1 = _smooth_periodic(_upsample_to_1deg(th_w2, 2.0, ig_w_tw, th_w), 1.0, 1.0, sigma_deg=2.0)
+    w_chi = _sym_mirror_1deg(_ring_chi(ig_w1), 90.0)
     w_al, w_sh, w_r, w_mir = _best_align_1deg(w_chi, wire_exp, mask=mw, step=1)
     w_ed_al, _, w_ed_r, _ = _best_align_1deg(wire_edac, wire_exp, mask=mw, step=1)
     jw = int(np.argmax(np.nanstd(wire_exp, axis=0)))
 
     pore_out = {
         "key": "hbn_pore",
-        "title": "h-BN/Rh(111) Pore N 1s\n(167.2 eV, 160 at., l=9)",
+        "title": "h-BN/Rh(111) Pore N 1s\n(167.2 eV, 160 at., l=10)",
         "cmap": "RdBu_r",
         "th_grid": th_p, "ph_grid": ph_f,
         "exp_disc": pore_exp, "sim_disc": p_al, "edac_disc": p_ed_al,
         "n_atoms": 160, "n_points": int(pore_exp.size),
         "polar_cut": {"phi_deg": float(ph_f[jp]), "theta": th_p, "exp": pore_exp[:, jp], "sim": p_al[:, jp], "edac": p_ed_al[:, jp]},
-        "metrics": {"r_exp": _rfloat(p_r), "R_chi": _rfloat(_rchi(p_al[mp], pore_exp[mp])), "edac_r_exp": _rfloat(p_ed_r), "phi0_deg": p_sh, "mirror": p_mir, "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"},
+        "metrics": {"r_exp": _rfloat(p_r), "R_chi": _rfloat(_rchi(p_al[mp], pore_exp[mp])), "edac_r_exp": _rfloat(p_ed_r), "phi0_deg": p_sh, "mirror": p_mir, "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=500 K, T_D(Rh)=480 K"},
         "wall_ms": _rfloat(ms_p, 1),
     }
     wire_out = {
         "key": "hbn_wire",
-        "title": "h-BN/Rh(111) Wire N 1s\n(167.9 eV, 160 at., l=9)",
+        "title": "h-BN/Rh(111) Wire N 1s\n(167.9 eV, 160 at., l=10)",
         "cmap": "RdBu_r",
         "th_grid": th_w, "ph_grid": ph_f,
         "exp_disc": wire_exp, "sim_disc": w_al, "edac_disc": w_ed_al,
         "n_atoms": 160, "n_points": int(wire_exp.size),
         "polar_cut": {"phi_deg": float(ph_f[jw]), "theta": th_w, "exp": wire_exp[:, jw], "sim": w_al[:, jw], "edac": w_ed_al[:, jw]},
-        "metrics": {"r_exp": _rfloat(w_r), "R_chi": _rfloat(_rchi(w_al[mw], wire_exp[mw])), "edac_r_exp": _rfloat(w_ed_r), "phi0_deg": w_sh, "mirror": w_mir, "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"},
+        "metrics": {"r_exp": _rfloat(w_r), "R_chi": _rfloat(_rchi(w_al[mw], wire_exp[mw])), "edac_r_exp": _rfloat(w_ed_r), "phi0_deg": w_sh, "mirror": w_mir, "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=248 K (SI Table 1), T_D(Rh)=480 K"},
         "wall_ms": _rfloat(ms_w, 1),
     }
     return pore_out, wire_out

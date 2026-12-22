@@ -371,7 +371,7 @@ def _plot_4way_polar_cuts(ag_item: Dict[str, Any], pore_item: Dict[str, Any], wi
     a44 = ag_item["az_44"]
     ax.plot(a44["phi"], a44["exp"], "o", color="#111827", ms=3.0, alpha=0.8, label="Exp (θ=44°)")
     ph91 = np.arange(91)
-    ax.plot(ph91, ag_item["kt_disc"][44, :91], "-", color="#0072B2", lw=1.8, label="korringa+Taris (l=16)")
+    ax.plot(ph91, ag_item["kt_disc"][44, :91], "-", color="#0072B2", lw=1.8, label="korringa+Taris (l=16, R=10.5)")
     ax.plot(ph91, ag_item["edac_disc"][44, :91], "--", color="#009E73", lw=1.5, label="EDAC (l=20, R=10.5)")
     ax.plot(ph91, ag_item["msspec_disc"][44, :91], ":", color="#D55E00", lw=1.7, label="MsSpec (R=7.0)")
     ax.set_title("(b) Ag(001) θ=44° ⟨101⟩ Ring (4-Code)", fontsize=9.0, fontweight="bold")
@@ -405,7 +405,7 @@ def _plot_4way_polar_cuts(ag_item: Dict[str, Any], pore_item: Dict[str, Any], wi
     mc = mos2_item["az_48"]
     ph360 = np.arange(360)
     ax.plot(mc["phi"][::5], mc["exp"][::5], "o", color="#111827", ms=2.4, alpha=0.75, label="Exp (Bana 2018)")
-    ax.plot(ph360, mos2_item["kt_disc"][48], "-", color="#0072B2", lw=1.7, label="korringa+Taris (l=12)")
+    ax.plot(ph360, mos2_item["kt_disc"][48], "-", color="#0072B2", lw=1.7, label="korringa+Taris (l=14)")
     ax.plot(ph360, mos2_item["edac_disc"][48], "--", color="#009E73", lw=1.5, label="EDAC (l=14)")
     ax.plot(ph360, mos2_item["msspec_disc"][48], ":", color="#D55E00", lw=1.7, label="MsSpec MT (l=14)")
     ax.set_title("(f) 2H-MoS₂ Mo 3d θ=48° Cut (4-Code, 130 eV)", fontsize=9.0, fontweight="bold")
@@ -427,7 +427,7 @@ def main() -> int:
     print("=== 4-Code Publication Stereographic Suite (Exp / korringa+Taris / EDAC / MsSpec) ===", flush=True)
 
     # 1. Ag(001) ---------------------------------------------------------------
-    print("  [1/5] Ag(001) (KT R=7.0 l=16 | EDAC R=10.5 l=20 o=4 par | MsSpec R=7.0)...", flush=True)
+    print("  [1/5] Ag(001) (KT R=10.5 l=16 | EDAC R=10.5 l=20 o=4 par | MsSpec R=7.0)...", flush=True)
     ag_kt = sp.run_ag001()
     th_f_ag = ag_kt["th_grid"]
     z_ag = np.load(sp.DATA_AG001_NPZ)
@@ -588,7 +588,7 @@ def main() -> int:
     print(f"    -> Wire KT r={wire_kt['metrics']['r_exp']:.3f} | EDAC fresh r={w_ed_r:.3f} (vs pub {w_ed_vs_pub:.3f}, {dt_w_ed:.0f} ms) | MsSpec r={w_ms_r:.3f}", flush=True)
 
     # 4. 2H-MoS2/Au(111) -------------------------------------------------------
-    print("  [4/5] 2H-MoS2/Au(111) (KT l=12 | EDAC SuperESCA R=10 V0=6 l=14 b=70 LPx | MsSpec MT l=14)...", flush=True)
+    print("  [4/5] 2H-MoS2/Au(111) (KT R=10 l=14 b=70 | EDAC SuperESCA R=10 V0=6 l=14 b=70 LPx | MsSpec MT l=14)...", flush=True)
     mos2_kt = sp.run_mos2()
     th_f_m = mos2_kt["th_grid"]
     z_m = np.load(sp.DATA_MOS2_NPZ)
@@ -646,7 +646,7 @@ def main() -> int:
     print(f"    -> MoS2 KT r={mos2_kt['metrics']['r_38999px']:.3f} | EDAC r={m_ed_r:.3f} ({dt_m_ed:.0f} ms) | MsSpec r={m_ms_r:.3f}", flush=True)
 
     # 5. 2H-WS2/Au(111) --------------------------------------------------------
-    print("  [5/5] 2H-WS2/Au(111) (KT l=12 | EDAC SuperESCA R=8 V0=8 l=12 b=70 LPx | MsSpec MT)...", flush=True)
+    print("  [5/5] 2H-WS2/Au(111) (KT R=8 l=12 b=-70 | EDAC SuperESCA R=8 V0=8 l=12 b=70 LPx | MsSpec MT)...", flush=True)
     ws2_kt = sp.run_ws2()
     th_f_w = ws2_kt["th_grid"]
     z_w = np.load(sp.DATA_WS2_NPZ)

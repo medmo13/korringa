@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-22T15:44:36.552451+00:00",
+  "timestamp_utc": "2026-12-22T16:12:29.490758+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
   "codes_compared": [
@@ -11,44 +11,44 @@
   "systems": {
     "ag001": {
       "kt": {
-        "r_raw": 0.44533,
-        "R_a_raw": 0.74721,
-        "phi0_deg": 37.5,
-        "r_c4_map": 0.49314,
-        "polar_100_r": 0.44725,
-        "polar_110_r": 0.4435
+        "r_raw": 0.57947,
+        "R_a_raw": 0.68523,
+        "phi0_deg": 38.0,
+        "r_c4_map": 0.61236,
+        "polar_100_r": 0.53622,
+        "polar_110_r": 0.67129
       },
       "paper_sim": {
         "source": "Conv_EYE chi2d_R10p5_fine_aa (Liang 2018 has no published sim)",
-        "r_c4_map": 0.63746
+        "r_c4_map": 0.63824
       },
       "edac": {
         "r_raw": 0.56626,
         "R_a_raw": 0.70324,
         "phi0_deg": 38.0,
-        "r_c4_map": 0.5879,
+        "r_c4_map": 0.58939,
         "r_vs_paper": 0.91131,
-        "wall_ms": 81015.0
+        "wall_ms": 132886.3
       },
       "msspec": {
-        "r_c4_map": 0.49193,
-        "R_a_c4": 0.76725,
+        "r_c4_map": 0.48987,
+        "R_a_c4": 0.76835,
         "r_vs_paper": 0.7435,
         "source": "Conv_EYE chi2d_R7p0_fine_aa"
       },
-      "kt_vs_paper_r": 0.66475,
-      "kt_vs_edac_r": 0.78022,
-      "kt_vs_msspec_r": 0.90831
+      "kt_vs_paper_r": 0.93186,
+      "kt_vs_edac_r": 0.97749,
+      "kt_vs_msspec_r": 0.78405
     },
     "hbn_pore": {
       "kt": {
-        "r_exp": 0.4716,
-        "R_chi": 0.77763,
+        "r_exp": 0.82902,
+        "R_chi": 0.31276,
         "edac_r_exp": 0.86771,
         "phi0_deg": 0.0,
         "mirror": false,
-        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)",
-        "r_vs_paper_sim": 0.52335
+        "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=500 K, T_D(Rh)=480 K",
+        "r_vs_paper_sim": 0.85696
       },
       "paper_sim": {
         "source": "de Lima 2020 Fig. 2(b) published EDAC",
@@ -59,7 +59,7 @@
         "R_chi": 0.20269,
         "r_vs_pub_edac": 0.87643,
         "pub_edac_r_exp": 0.86771,
-        "wall_ms": 829.4
+        "wall_ms": 1447.0
       },
       "msspec": {
         "r_exp": 0.90081,
@@ -70,13 +70,13 @@
     },
     "hbn_wire": {
       "kt": {
-        "r_exp": 0.69852,
-        "R_chi": 0.5123,
+        "r_exp": 0.77977,
+        "R_chi": 0.39196,
         "edac_r_exp": 0.90231,
-        "phi0_deg": 62.0,
-        "mirror": true,
-        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)",
-        "r_vs_paper_sim": 0.71728
+        "phi0_deg": 1.0,
+        "mirror": false,
+        "note": "T=300 K, PEARL light_theta=-60 deg, T_D(N,B)=248 K (SI Table 1), T_D(Rh)=480 K",
+        "r_vs_paper_sim": 0.83118
       },
       "paper_sim": {
         "source": "de Lima 2020 Fig. 2(f) published EDAC",
@@ -87,7 +87,7 @@
         "R_chi": 0.29341,
         "r_vs_pub_edac": 0.87891,
         "pub_edac_r_exp": 0.90231,
-        "wall_ms": 1786.2
+        "wall_ms": 2137.9
       },
       "msspec": {
         "r_exp": 0.81261,
@@ -98,11 +98,11 @@
     },
     "mos2": {
       "kt": {
-        "r_38999px": 0.84067,
-        "R_chi_38999px": 0.29408,
-        "phi0_deg": 92.0,
-        "mirror": true,
-        "r_vs_paper_sim": 0.65383
+        "r_38999px": 0.88811,
+        "R_chi_38999px": 0.21212,
+        "phi0_deg": 90.0,
+        "mirror": false,
+        "r_vs_paper_sim": 0.82746
       },
       "paper_sim": {
         "source": "Bana 2018 Fig. 3(c) grey EDAC (77,338 px)"
@@ -111,7 +111,7 @@
         "r_38999px": 0.88507,
         "R_chi_38999px": 0.21699,
         "r_vs_paper_sim": 0.85108,
-        "wall_ms": 8664.9
+        "wall_ms": 12176.6
       },
       "msspec": {
         "r_38999px": 0.8747,
@@ -119,18 +119,18 @@
         "r_vs_paper_sim": 0.75894,
         "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"
       },
-      "kt_vs_edac_r": 0.80456,
-      "kt_vs_msspec_r": 0.79309
+      "kt_vs_edac_r": 0.91849,
+      "kt_vs_msspec_r": 0.85852
     },
     "ws2": {
       "kt": {
-        "r_orange": 0.85012,
-        "r_combined": 0.85782,
-        "R_chi_orange": 0.28647,
-        "R_chi_combined": 0.2643,
-        "phi0_deg": 32.0,
-        "mirror": true,
-        "r_vs_paper_sim": 0.87087
+        "r_orange": 0.89205,
+        "r_combined": 0.88514,
+        "R_chi_orange": 0.22119,
+        "R_chi_combined": 0.21669,
+        "phi0_deg": 91.0,
+        "mirror": false,
+        "r_vs_paper_sim": 0.89585
       },
       "paper_sim": {
         "source": "Bignardi 2019 Fig. 2(a) grey EDAC (4,041 bins)"
@@ -139,7 +139,7 @@
         "r_orange": 0.90668,
         "R_chi_orange": 0.19409,
         "r_vs_paper_sim": 0.95008,
-        "wall_ms": 4933.9
+        "wall_ms": 6798.6
       },
       "msspec": {
         "r_orange": 0.89152,
@@ -147,9 +147,9 @@
         "r_vs_paper_sim": -0.26363,
         "source": "FULL_POTENTIAL ws2_mt"
       },
-      "kt_vs_edac_r": 0.89271,
-      "kt_vs_msspec_r": -0.14537
+      "kt_vs_edac_r": 0.9401,
+      "kt_vs_msspec_r": -0.18276
     }
   },
-  "elapsed_s": 110.95
+  "elapsed_s": 284.17
 }
