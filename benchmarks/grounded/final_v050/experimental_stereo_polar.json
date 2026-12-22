@@ -1,14 +1,16 @@
 {
-  "timestamp_utc": "2026-12-22T13:53:32.891033+00:00",
+  "timestamp_utc": "2026-12-22T14:17:56.513501+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
-  "device": "cuda",
-  "debye_fix": "Explicit solid-state T_D (N=500 K, B=500 K, S=500 K, Rh=480 K, Mo=450 K, W=400 K, Ag=225 K)",
-  "stereographic": {
-    "ag001_liang2018": {
-      "n_atoms": 79,
-      "n_points": 2050,
-      "metrics": {
+  "codes_compared": [
+    "Experiment",
+    "korringa+Taris v0.2.0",
+    "EDAC (fresh recursion)",
+    "MsSpec (verified MT reference)"
+  ],
+  "systems": {
+    "ag001": {
+      "kt": {
         "r_raw": 0.44533,
         "R_a_raw": 0.74721,
         "phi0_deg": 37.5,
@@ -16,12 +18,23 @@
         "polar_100_r": 0.44725,
         "polar_110_r": 0.4435
       },
-      "wall_ms": 4471.6
+      "edac": {
+        "r_raw": 0.39095,
+        "R_a_raw": 0.80631,
+        "phi0_deg": 37.5,
+        "r_c4_map": 0.34426,
+        "wall_ms": 4982.3
+      },
+      "msspec": {
+        "r_c4_map": 0.49193,
+        "R_a_c4": 0.76725,
+        "source": "Conv_EYE chi2d_R7p0_fine_aa"
+      },
+      "kt_vs_edac_r": 0.71318,
+      "kt_vs_msspec_r": 0.90831
     },
-    "hbn_rh111_pore_delima2020": {
-      "n_atoms": 160,
-      "n_points": 23400,
-      "metrics": {
+    "hbn_pore": {
+      "kt": {
         "r_exp": 0.4716,
         "R_chi": 0.77763,
         "edac_r_exp": 0.86771,
@@ -29,12 +42,21 @@
         "mirror": false,
         "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
       },
-      "wall_ms": 1142.3
+      "edac_fresh": {
+        "r_exp": 0.38653,
+        "R_chi": 0.85068,
+        "r_vs_pub_edac": 0.51562,
+        "pub_edac_r_exp": 0.86771,
+        "wall_ms": 15995.4
+      },
+      "msspec": {
+        "r_exp": 0.90081,
+        "R_chi": 0.18862,
+        "source": "hbn_boss_opt stage_b opt_160_record"
+      }
     },
-    "hbn_rh111_wire_delima2020": {
-      "n_atoms": 160,
-      "n_points": 28440,
-      "metrics": {
+    "hbn_wire": {
+      "kt": {
         "r_exp": 0.69852,
         "R_chi": 0.5123,
         "edac_r_exp": 0.90231,
@@ -42,32 +64,61 @@
         "mirror": true,
         "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
       },
-      "wall_ms": 2113.3
+      "edac_fresh": {
+        "r_exp": 0.70156,
+        "R_chi": 0.5079,
+        "r_vs_pub_edac": 0.76878,
+        "pub_edac_r_exp": 0.90231,
+        "wall_ms": 25641.2
+      },
+      "msspec": {
+        "r_exp": 0.81261,
+        "R_chi": 0.33976,
+        "source": "hbn_boss_opt stage_c opt_160_record"
+      }
     },
-    "mos2_bana2018": {
-      "n_atoms": 55,
-      "n_points": 38999,
-      "metrics": {
+    "mos2": {
+      "kt": {
         "r_38999px": 0.84067,
         "R_chi_38999px": 0.29408,
         "phi0_deg": 92.0,
         "mirror": true
       },
-      "wall_ms": 699.4
+      "edac": {
+        "r_38999px": 0.85645,
+        "R_chi_38999px": 0.26731,
+        "wall_ms": 1099.0
+      },
+      "msspec": {
+        "r_38999px": 0.8747,
+        "R_chi_38999px": 0.23505,
+        "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"
+      },
+      "kt_vs_edac_r": 0.9795,
+      "kt_vs_msspec_r": 0.79309
     },
-    "ws2_bignardi2019": {
-      "n_atoms": 55,
-      "n_points": 6599,
-      "metrics": {
+    "ws2": {
+      "kt": {
         "r_orange": 0.85012,
         "r_combined": 0.85782,
         "R_chi_orange": 0.28647,
         "R_chi_combined": 0.2643,
-        "phi0_deg": 32.0,
-        "mirror": true
+        "phi0_deg": 91.0,
+        "mirror": false
       },
-      "wall_ms": 1017.3
+      "edac": {
+        "r_orange": 0.86096,
+        "R_chi_orange": 0.26725,
+        "wall_ms": 2380.7
+      },
+      "msspec": {
+        "r_orange": 0.89152,
+        "R_chi_orange": 0.19263,
+        "source": "FULL_POTENTIAL ws2_mt"
+      },
+      "kt_vs_edac_r": 0.94403,
+      "kt_vs_msspec_r": -0.14537
     }
   },
-  "elapsed_s": 52.03
+  "elapsed_s": 104.0
 }
