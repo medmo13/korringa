@@ -19,11 +19,13 @@ import numpy as np
 import korringa
 from korringa.crystal import Cluster
 from korringa.tui.builder import (
+    ADSORBATE_SITES,
     BEAMLINE_KINDS,
     CLUSTER_SHAPES,
     DEVICES,
     FORMULATIONS,
     IMFP_MODELS,
+    MOD_OP_KINDS,
     MT_RULES,
     POTENTIAL_BACKENDS,
     PRECISIONS,
@@ -305,9 +307,14 @@ if _TEXTUAL_AVAILABLE:
                 with TabbedContent(initial="tab-setup", id="tabs"):
                     # Tab 1: Structure & Taris
                     with TabPane("1: Structure & Taris", id="tab-setup"):
+                        yield Static("Initializing cluster, Certificate & VRAM budget…", id="setup-kpi", classes="kpi-strip")
+                        with Horizontal(classes="row-btn"):
+                            yield Button("Build Cluster", id="btn-build", variant="default")
+                            yield Button("▶ Run Simulation (r)", id="btn-run", variant="primary")
+                            yield Button("View 3D →", id="btn-go-3d", variant="success")
+                            yield Button("Load Result", id="btn-load-result", variant="default")
+                            yield Input(value="", placeholder="Load result (.json/.npz/.csv)", id="inp-load-result")
                         with ScrollableContainer(classes="scroll-pane"):
-                            yield Static("Initializing cluster, Certificate & VRAM budget…", id="setup-kpi", classes="kpi-strip")
-
                             with Vertical(classes="card"):
                                 yield Label("A. STRUCTURE SOURCE, VERIFIED PRESET & TARIS SLAB (hkl)", classes="sec-title")
                                 with Horizontal(classes="row-2"):
@@ -340,10 +347,32 @@ if _TEXTUAL_AVAILABLE:
                                     with Vertical():
                                         yield Label("Slab layers", classes="ctrl-label")
                                         yield Input(value=str(s.taris_layers), id="inp-taris-layers")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("ModOp kind", classes="ctrl-label")
+                                        yield Select(
+                                            [(k, k) for k in MOD_OP_KINDS],
+                                            value="adsorbate",
+                                            allow_blank=False,
+                                            id="sel-op-kind",
+                                        )
+                                    with Vertical():
+                                        yield Label("Species / dopant", classes="ctrl-label")
+                                        yield Input(value="O", id="inp-op-species")
+                                    with Vertical():
+                                        yield Label("Site", classes="ctrl-label")
+                                        yield Select(
+                                            [(si, si) for si in ADSORBATE_SITES],
+                                            value="ontop",
+                                            allow_blank=False,
+                                            id="sel-op-site",
+                                        )
+                                    with Vertical():
+                                        yield Label("Height / dz (Å)", classes="ctrl-label")
+                                        yield Input(value="1.9", id="inp-op-val")
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("+ Ads O", id="btn-op-ads", variant="default")
-                                    yield Button("+ Vacancy", id="btn-op-vac", variant="default")
-                                    yield Button("+ Relax L1", id="btn-op-relax", variant="default")
+                                    yield Button("+ Add Op", id="btn-op-add", variant="success")
+                                    yield Button("Undo Op", id="btn-op-pop", variant="default")
                                     yield Button("Clear Ops", id="btn-op-clear", variant="warning")
                                     yield Label("Ops: none", id="lbl-modops")
                                 with Horizontal(classes="row-4"):
@@ -413,7 +442,7 @@ if _TEXTUAL_AVAILABLE:
                                             allow_blank=False,
                                             id="sel-formulation",
                                         )
-                                with Horizontal(classes="row-4"):
+                                with Horizontal(classes="row-2"):
                                     with Vertical():
                                         yield Label("Propagator", classes="ctrl-label")
                                         yield Select(
@@ -423,32 +452,11 @@ if _TEXTUAL_AVAILABLE:
                                             id="sel-prop",
                                         )
                                     with Vertical():
-                                        yield Label("XC model", classes="ctrl-label")
-                                        yield Select(
-                                            [(x, x) for x in XC_MODELS],
-                                            value=s.xc_model,
-                                            allow_blank=False,
-                                            id="sel-xc",
-                                        )
-                                    with Vertical():
-                                        yield Label("IMFP model", classes="ctrl-label")
-                                        yield Select(
-                                            [(m, m) for m in IMFP_MODELS],
-                                            value=s.imfp_model,
-                                            allow_blank=False,
-                                            id="sel-imfp",
-                                        )
-                                    with Vertical():
-                                        yield Label("Screening", classes="ctrl-label")
-                                        yield Select(
-                                            [(sc, sc) for sc in SCREENING_MODELS],
-                                            value=s.emitter_screening,
-                                            allow_blank=False,
-                                            id="sel-screening",
-                                        )
+                                        yield Label("Solver tol", classes="ctrl-label")
+                                        yield Input(value=f"{s.tol:g}", id="inp-tol")
 
                             with Vertical(classes="card"):
-                                yield Label("C. SCAN SETTINGS & ACTIONS", classes="sec-title")
+                                yield Label("C. SCAN SETTINGS", classes="sec-title")
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Scan type", classes="ctrl-label")
@@ -467,24 +475,13 @@ if _TEXTUAL_AVAILABLE:
                                     with Vertical():
                                         yield Label("θ step (°) / φ (°)", classes="ctrl-label")
                                         yield Input(value=f"{s.theta_step_deg:g},{s.phi_deg:g}", id="inp-theta-step-phi")
-                                with Horizontal(classes="row-4"):
+                                with Horizontal(classes="row-2"):
                                     with Vertical():
                                         yield Label("E min,max,step (PhD)", classes="ctrl-label")
                                         yield Input(value=f"{s.e_min_eV:g},{s.e_max_eV:g},{s.e_step_eV:g}", id="inp-e-range")
                                     with Vertical():
                                         yield Label("Stereo n_θ,n_φ", classes="ctrl-label")
                                         yield Input(value=f"{s.n_theta},{s.n_phi}", id="inp-stereo-grid")
-                                    with Vertical():
-                                        yield Label("Load result (.json/.npz/.csv)", classes="ctrl-label")
-                                        yield Input(value="", placeholder="/path/to/result.json", id="inp-load-result")
-                                    with Vertical():
-                                        yield Label("Solver tol", classes="ctrl-label")
-                                        yield Input(value=f"{s.tol:g}", id="inp-tol")
-                                with Horizontal(classes="row-btn"):
-                                    yield Button("Build Cluster", id="btn-build", variant="default")
-                                    yield Button("▶ Run Simulation (r)", id="btn-run", variant="primary")
-                                    yield Button("Load Result", id="btn-load-result", variant="default")
-                                    yield Button("View 3D →", id="btn-go-3d", variant="success")
 
                     # Tab 2: Cluster 3D
                     with TabPane("2: Cluster 3D", id="tab-cluster"):
@@ -540,6 +537,34 @@ if _TEXTUAL_AVAILABLE:
                                             allow_blank=False,
                                             id="sel-beamline",
                                         )
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("XC model", classes="ctrl-label")
+                                        yield Select(
+                                            [(x, x) for x in XC_MODELS],
+                                            value=s.xc_model,
+                                            allow_blank=False,
+                                            id="sel-xc",
+                                        )
+                                    with Vertical():
+                                        yield Label("IMFP model", classes="ctrl-label")
+                                        yield Select(
+                                            [(m, m) for m in IMFP_MODELS],
+                                            value=s.imfp_model,
+                                            allow_blank=False,
+                                            id="sel-imfp",
+                                        )
+                                    with Vertical():
+                                        yield Label("Core-hole screening", classes="ctrl-label")
+                                        yield Select(
+                                            [(sc, sc) for sc in SCREENING_MODELS],
+                                            value=s.emitter_screening,
+                                            allow_blank=False,
+                                            id="sel-screening",
+                                        )
+                                    with Vertical():
+                                        yield Label("V₀ inner pot (eV)", classes="ctrl-label")
+                                        yield Input(value=f"{s.V0_eV:g}", id="inp-v0")
                                 with Horizontal(classes="row-btn"):
                                     yield Button("Compute δ_ℓ(E)", id="btn-phase-preview", variant="success")
                                     yield Label("Empty Spheres")
@@ -694,6 +719,7 @@ if _TEXTUAL_AVAILABLE:
                 s.n_theta = max(3, int(round(nth)))
                 s.n_phi = max(4, int(round(nph)))
                 s.tol = float(self.query_one("#inp-tol", Input).value or s.tol)
+                s.V0_eV = float(self.query_one("#inp-v0", Input).value or s.V0_eV)
                 s.export_dir = self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out"
                 # Unified Taris fields
                 s.taris_formula = self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula
@@ -1085,22 +1111,33 @@ if _TEXTUAL_AVAILABLE:
                 if bid == "btn-build":
                     self._sync_state_from_widgets()
                     self._build_cluster_worker()
-                elif bid == "btn-op-ads":
-                    self.state.mod_ops.append({"kind": "adsorbate", "params": {"adsorbate": "O", "site": "ontop", "height_angstrom": 1.9, "absorber_on_adsorbate": True}})
+                elif bid == "btn-op-add":
+                    kind = str(self.query_one("#sel-op-kind", Select).value or "adsorbate")
+                    species = self.query_one("#inp-op-species", Input).value.strip() or "O"
+                    site = str(self.query_one("#sel-op-site", Select).value or "ontop")
+                    val = float(self.query_one("#inp-op-val", Input).value or 1.9)
+                    if kind == "adsorbate":
+                        self.state.mod_ops.append({"kind": "adsorbate", "params": {"adsorbate": species, "site": site, "height_angstrom": val, "absorber_on_adsorbate": True}})
+                    elif kind == "vacancy":
+                        self.state.mod_ops.append({"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": max(1, int(round(val)))}})
+                    elif kind == "substitutional":
+                        self.state.mod_ops.append({"kind": "substitutional", "params": {"dopant": species, "target": "nearest_neighbor", "shell": 1}})
+                    else:
+                        self.state.mod_ops.append({"kind": "relax_layer", "params": {"layer": 1, "dz_angstrom": val, "dr_radial_angstrom": 0.0}})
                     self._refresh_modops_label()
                     self._refresh_script_preview()
-                elif bid == "btn-op-vac":
-                    self.state.mod_ops.append({"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": 1}})
+                    self._build_cluster_worker()
+                elif bid == "btn-op-pop":
+                    if self.state.mod_ops:
+                        self.state.mod_ops.pop()
                     self._refresh_modops_label()
                     self._refresh_script_preview()
-                elif bid == "btn-op-relax":
-                    self.state.mod_ops.append({"kind": "relax_layer", "params": {"layer": 1, "dz_angstrom": -0.05, "dr_radial_angstrom": 0.0}})
-                    self._refresh_modops_label()
-                    self._refresh_script_preview()
+                    self._build_cluster_worker()
                 elif bid == "btn-op-clear":
                     self.state.mod_ops.clear()
                     self._refresh_modops_label()
                     self._refresh_script_preview()
+                    self._build_cluster_worker()
                 elif bid == "btn-phase-preview":
                     self._sync_state_from_widgets()
                     self._phase_preview_worker()

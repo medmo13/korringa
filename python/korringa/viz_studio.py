@@ -369,13 +369,22 @@ def render_cluster_figure(
     z_min_v = float(np.min(p_rel[:, 2] - radii))
     z_max_v = float(np.max(p_rel[:, 2] + radii))
     if z_surf_rel is not None and show_z_surf:
-        z_max_v = max(z_max_v, z_surf_rel + 0.6)
-    z_span_v = max(z_max_v - z_min_v, 3.0)
-    z_mid = 0.5 * (z_min_v + z_max_v)
-    xz_half = max(xy_half, 0.5 * z_span_v + 0.16 * z_span_v)
-    # Give Panel B a nicely balanced vertical framing around slab + z_surf (equal aspect kept via adjustable box)
-    ax_side_z_lo = z_mid - xz_half
-    ax_side_z_hi = z_mid + xz_half
+        z_max_v = max(z_max_v, z_surf_rel + 0.55)
+    z_pad = max(0.85, 0.14 * max(z_max_v - z_min_v, 2.5))
+    ax_side_z_lo = z_min_v - z_pad
+    ax_side_z_hi = z_max_v + z_pad
+    # Detect distinct atomic z-layers (tol = 0.28 Å) for interlayer Δz callout
+    z_sorted = np.sort(p_rel[:, 2])
+    z_layers: list[float] = []
+    grp: list[float] = [float(z_sorted[0])]
+    for zv in z_sorted[1:]:
+        if abs(float(zv) - grp[-1]) <= 0.28:
+            grp.append(float(zv))
+        else:
+            z_layers.append(float(np.mean(grp)))
+            grp = [float(zv)]
+    z_layers.append(float(np.mean(grp)))
+    z_layers.sort(reverse=True)  # top layer first
 
     # --- Panel A: Top View [001] (x-y) ---
     _style_ortho_ax(ax_top, "A   Top View [001]", "x (Å)", "y (Å)")
@@ -441,41 +450,45 @@ def render_cluster_figure(
 
     # --- Panel B: Side View [100] (x-z) ---
     _style_ortho_ax(ax_side, "B   Side View [100]", "x (Å)", "z − z_emit (Å)")
+    x_side_half = xy_half * 1.12
     if show_z_surf and z_surf_rel is not None:
-        ax_side.axhspan(z_surf_rel, z_mid + xz_half + 1.0, facecolor="#EFF6FF", alpha=0.55, zorder=0.2)
+        ax_side.axhspan(z_surf_rel, ax_side_z_hi + 4.0, facecolor="#EFF6FF", alpha=0.55, zorder=0.2)
         ax_side.axhline(z_surf_rel, color=_SURFACE_BLUE, linestyle="--", linewidth=1.35, alpha=0.90, zorder=11)
         ax_side.text(
-            xc + xz_half * 0.96,
-            z_surf_rel + 0.18,
+            xc + x_side_half * 0.96,
+            z_surf_rel + 0.16,
             f"z_surf ({z_surf_val:.2f} Å)",
             ha="right",
             va="bottom",
             fontsize=7.5,
             fontweight="bold",
             color=_SURFACE_BLUE,
-            bbox=dict(boxstyle="round,pad=0.12", facecolor="#FFFFFF", edgecolor="none", alpha=0.86),
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="#FFFFFF", edgecolor="none", alpha=0.88),
             zorder=14,
         )
-        if z_surf_rel > 0.35:
-            x_arr = xc - xz_half * 0.80
+    if len(z_layers) >= 2:
+        z_top, z_sub = z_layers[0], z_layers[1]
+        dz_val = abs(z_top - z_sub)
+        if dz_val >= 0.45:
+            x_dz = xc - x_side_half * 0.88
             ax_side.annotate(
                 "",
-                xy=(x_arr, z_surf_rel),
-                xytext=(x_arr, 0.0),
-                arrowprops=dict(arrowstyle="<->", color=_SURFACE_BLUE, lw=1.15),
+                xy=(x_dz, z_top),
+                xytext=(x_dz, z_sub),
+                arrowprops=dict(arrowstyle="<->", color="#0F766E", lw=1.25),
                 zorder=13,
             )
             ax_side.text(
-                x_arr + 0.22,
-                0.5 * z_surf_rel,
-                f"d={z_surf_rel:.2f} Å",
+                x_dz + 0.22,
+                0.5 * (z_top + z_sub),
+                rf"$\Delta z = {dz_val:.2f}\ \mathrm{{\AA}}$",
                 ha="left",
                 va="center",
-                fontsize=7.4,
+                fontsize=7.3,
                 fontweight="bold",
-                color=_SURFACE_BLUE,
-                bbox=dict(boxstyle="round,pad=0.10", facecolor="#FFFFFF", edgecolor="none", alpha=0.82),
-                zorder=14,
+                color="#0F766E",
+                bbox=dict(boxstyle="round,pad=0.12", facecolor="#F0FDFA", edgecolor="#99F6E4", linewidth=0.7, alpha=0.94),
+                zorder=15,
             )
     if show_bonds:
         y_lo, y_hi = float(p_rel[:, 1].min()), float(p_rel[:, 1].max())
@@ -508,7 +521,8 @@ def render_cluster_figure(
             zorder=2.0 + (y_hi - float(p_rel[i, 1])) / y_rng * 5.0,
         )
     ax_side.axhline(0.0, color=_EMITTER_RING, linestyle=":", linewidth=0.95, alpha=0.75, zorder=1.1)
-    ax_side.set_xlim(xc - xz_half, xc + xz_half)
+    ax_side.set_aspect("equal", adjustable="datalim")
+    ax_side.set_xlim(xc - x_side_half, xc + x_side_half)
     ax_side.set_ylim(ax_side_z_lo, ax_side_z_hi)
 
     # --- Panel C: 3D Isometric Studio View ---
@@ -532,16 +546,27 @@ def render_cluster_figure(
 
     if show_bonds:
         for i, j in bonds:
+            p1 = p_cam[i, :2]
+            p2 = p_cam[j, :2]
+            vec = p2 - p1
+            dist2d = float(np.hypot(vec[0], vec[1]))
+            if dist2d < 1e-4:
+                continue
+            u = vec / dist2d
+            s1 = p1 + u * min(0.76 * float(radii[i]), 0.45 * dist2d)
+            s2 = p2 - u * min(0.76 * float(radii[j]), 0.45 * dist2d)
+            if float(np.dot(s2 - s1, u)) <= 0.0:
+                continue
+            mid = 0.5 * (s1 + s2)
             dm = 0.5 * float(p_cam[i, 2] + p_cam[j, 2])
             fade = 0.52 * (1.0 - (dm - d_lo) / d_rng)
-            mid = 0.5 * (p_cam[i, :2] + p_cam[j, :2])
             c_i = _blend(colors[i], np.array([0.38, 0.44, 0.52]), 0.35)
             c_j = _blend(colors[j], np.array([0.38, 0.44, 0.52]), 0.35)
             c_i = _blend(c_i, _DEPTH_FADE_BG, fade)
             c_j = _blend(c_j, _DEPTH_FADE_BG, fade)
-            z_ord = 1.5 + (dm - d_lo) / d_rng * 5.0 - 0.05
-            ax_iso.plot([p_cam[i, 0], mid[0]], [p_cam[i, 1], mid[1]], color=tuple(c_i), lw=1.75, solid_capstyle="round", zorder=z_ord)
-            ax_iso.plot([mid[0], p_cam[j, 0]], [mid[1], p_cam[j, 1]], color=tuple(c_j), lw=1.75, solid_capstyle="round", zorder=z_ord)
+            z_ord = 1.5 + (dm - d_lo) / d_rng * 5.0 - 0.12
+            ax_iso.plot([s1[0], mid[0]], [s1[1], mid[1]], color=tuple(c_i), lw=1.75, solid_capstyle="butt", zorder=z_ord)
+            ax_iso.plot([mid[0], s2[0]], [mid[1], s2[1]], color=tuple(c_j), lw=1.75, solid_capstyle="butt", zorder=z_ord)
 
     for i in np.argsort(p_cam[:, 2]):
         fade = 0.48 * (1.0 - (float(p_cam[i, 2]) - d_lo) / d_rng)

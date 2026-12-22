@@ -1,4 +1,4 @@
-"""Tests for Matplotlib Studio preview, unified Job DSL/YAML/CLI, and unified TUI."""
+"""Tests for Matplotlib Studio preview, unified Job DSL/YAML/CLI, physics sensitivity, and unified TUI."""
 
 from __future__ import annotations
 
@@ -92,6 +92,108 @@ def test_job_dsl_yaml_python_bibtex_and_run(tmp_path: Path) -> None:
     assert out_json.exists()
 
 
+def test_job_physics_sensitivity_beamline_taris_domains_and_modops() -> None:
+    """Every DSL knob must genuinely change the physical simulation output (no silent drops)."""
+    base_sample = kg.StructureSpec.preset("Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4)
+
+    # 1. Beamline wiring: FixedLinearPol vs UnpolarizedBeam must differ
+    j_lin = kg.Job(
+        name="lin",
+        sample=base_sample,
+        potential=kg.PotentialSpec.taris(xc="hedin_lundqvist_complex", relativity="scalar", mt_rule="norman"),
+        probe=kg.ProbeSpec.polar(
+            core_level="3p", energy_eV=150.0, theta=(0.0, 60.0, 15.0),
+            beamline=kg.FixedLinearPol(pol_theta_deg=90.0, pol_phi_deg=0.0),
+        ),
+        engine=kg.Engine(method="SingleScattering", device="CPU", precision="FP64"),
+    )
+    j_unp = kg.Job(
+        name="unp",
+        sample=base_sample,
+        potential=kg.PotentialSpec.taris(xc="hedin_lundqvist_complex", relativity="scalar", mt_rule="norman"),
+        probe=kg.ProbeSpec.polar(
+            core_level="3p", energy_eV=150.0, theta=(0.0, 60.0, 15.0),
+            beamline=kg.UnpolarizedBeam(light_theta_deg=-55.0),
+        ),
+        engine=kg.Engine(method="SingleScattering", device="CPU", precision="FP64"),
+    )
+    def _rel_diff(a: np.ndarray, b: np.ndarray) -> float:
+        return float(np.max(np.abs(a - b)) / max(float(np.max(np.abs(a))), 1e-30))
+
+    r_lin, _ = j_lin.run()
+    r_unp, _ = j_unp.run()
+    assert _rel_diff(r_lin.intensity, r_unp.intensity) > 1e-2
+
+    # 2. PotentialSpec wiring: (HL, sr) vs (XAlpha, nr) must differ
+    j_xa = kg.Job(
+        name="xa",
+        sample=base_sample,
+        potential=kg.PotentialSpec.taris(xc="xalpha", relativity="nonrel", mt_rule="touching"),
+        probe=j_lin.probe,
+        engine=j_lin.engine,
+    )
+    r_xa, _ = j_xa.run()
+    assert _rel_diff(r_lin.intensity, r_xa.intensity) > 1e-2
+
+    # 3. domains_deg averaging must differ from single domain on azimuthal scan
+    s_1d = kg.StructureSpec.preset("Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4)
+    s_2d = kg.StructureSpec.preset("Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4)
+    s_2d.domains_deg = (0.0, 37.0)
+    pr_az = kg.ProbeSpec.azimuthal(
+        core_level="3p", energy_eV=150.0, theta_deg=45.0, phi=(0.0, 90.0, 15.0),
+        beamline=kg.FixedLinearPol(pol_theta_deg=90.0, pol_phi_deg=0.0),
+    )
+    r_1dom, _ = kg.Job(name="d1", sample=s_1d, potential=j_lin.potential, probe=pr_az, engine=j_lin.engine).run()
+    r_2dom, _ = kg.Job(name="d2", sample=s_2d, potential=j_lin.potential, probe=pr_az, engine=j_lin.engine).run()
+    assert _rel_diff(r_1dom.intensity, r_2dom.intensity) > 1e-2
+
+    # 4. ModOp works on presets too (not just Taris slabs)
+    cl_base = kg.StructureSpec.preset("Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4).build()
+    cl_ads = (
+        kg.StructureSpec.preset("Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4)
+        .add_adsorbate("O", site="ontop", height_angstrom=1.9, absorber_on_adsorbate=True)
+        .build()
+    )
+    assert cl_ads.n_atoms == cl_base.n_atoms + 1
+    assert "O" in cl_ads.symbols
+
+    # 5. TUI run_simulation routes through Job & honors beamline_kind
+    st_lin = builder.TUIState(
+        preset="Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4,
+        scan_type="polar", solver_method="single_scattering", device="cpu", precision="fp64",
+        theta_min_deg=0.0, theta_max_deg=60.0, theta_step_deg=15.0,
+        beamline_kind="fixed_linear", potential_backend="builtin",
+    )
+    st_unp = builder.TUIState(
+        preset="Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4,
+        scan_type="polar", solver_method="single_scattering", device="cpu", precision="fp64",
+        theta_min_deg=0.0, theta_max_deg=60.0, theta_step_deg=15.0,
+        beamline_kind="unpolarized", potential_backend="builtin",
+    )
+    _, tr_lin, _ = builder.run_simulation(st_lin)
+    _, tr_unp, _ = builder.run_simulation(st_unp)
+    assert _rel_diff(tr_lin.intensity, tr_unp.intensity) > 1e-2
+
+    # 6. ExperimentSpec -> Job conversion helper
+    from korringa.verify import ExperimentSpec
+
+    es = ExperimentSpec(
+        name="cu_exp",
+        doi="10.0000/test",
+        source_file="test",
+        reference_code="EDAC",
+        core_level="3p",
+        V0_eV=11.0,
+        temperature_K=300.0,
+        beamline=kg.UnpolarizedBeam(light_theta_deg=-55.0),
+        domains_deg=(0.0, 120.0, 240.0),
+    )
+    j_es = kg.Job.from_experiment_spec(es, base_sample, pr_az)
+    assert j_es.name == "cu_exp"
+    assert isinstance(j_es.probe.beamline, kg.UnpolarizedBeam)
+    assert j_es.sample.domains_deg == (0.0, 120.0, 240.0)
+
+
 def test_unified_tui_taris_modops_and_exports(tmp_path: Path) -> None:
     pytest.importorskip("textual")
     from korringa.tui.app import KorringaTUIApp
@@ -118,12 +220,17 @@ def test_unified_tui_taris_modops_and_exports(tmp_path: Path) -> None:
             assert app.cluster is not None
             assert "PASS" in app.last_cert_summary
 
-            # Add & clear ModOps on Tab 1
-            await pilot.click("#btn-op-ads")
-            await pilot.pause(0.05)
+            # Configurable Add Op / Undo / Clear on Tab 1
+            app.query_one("#btn-op-add").press()
+            await pilot.pause(0.15)
             assert len(app.state.mod_ops) == 1
-            await pilot.click("#btn-op-clear")
-            await pilot.pause(0.05)
+            app.query_one("#btn-op-pop").press()
+            await pilot.pause(0.15)
+            assert len(app.state.mod_ops) == 0
+            app.query_one("#btn-op-add").press()
+            await pilot.pause(0.1)
+            app.query_one("#btn-op-clear").press()
+            await pilot.pause(0.1)
             assert len(app.state.mod_ops) == 0
 
             # Export YAML, BibTeX, and Studio PNG on Tab 5

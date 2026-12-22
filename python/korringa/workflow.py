@@ -194,6 +194,8 @@ class Probe:
     theta_deg: np.ndarray | Sequence[float] | None = None
     phi_deg: np.ndarray | Sequence[float] | None = None
     polarization: str = "Unpolarized"
+    beamline: Any = None
+    domains_deg: Sequence[float] = ()
 
 
 @dataclass
@@ -214,6 +216,12 @@ class Engine:
     potential_backend: str = "taris"  # taris (bundled v0.2.0) | builtin | external
     xc_model: str = "HedinLundqvistComplex"
     imfp_model: str = "TPP2M"
+    relativity: str = "scalar"
+    mt_rule: str = "norman"
+    core_hole_fraction: float = 0.0
+    v0_ev: float | None = None
+    empty_spheres: bool = False
+    strict_backend: bool = False
     use_point_group: bool = True
     chebyshev_interp: bool = False
     shell_gemm_max_mb: float = 256.0
@@ -379,15 +387,44 @@ def run_workflow(
             import taris  # type: ignore[import-not-found]
             from . import from_taris
 
+            xc_raw = str(engine.xc_model).strip().lower()
+            if "xalpha" in xc_raw or "slater" in xc_raw:
+                xc_tok = "xalpha"
+            elif "real" in xc_raw and "hl" in xc_raw or "hedin_lundqvist_real" in xc_raw:
+                xc_tok = "hl_real"
+            elif "dirac" in xc_raw:
+                xc_tok = "dirac_hara_real" if "real" in xc_raw else "dirac_hara"
+            else:
+                xc_tok = "hl"
+            rel_raw = str(engine.relativity).strip().lower()
+            rel_tok = "nr" if rel_raw in ("nr", "nonrel", "non_relativistic") else "sr"
+            mt_raw = str(engine.mt_rule).strip().lower()
+            mt_tok = mt_raw if mt_raw in ("norman", "touching", "afolp", "norman_charge") else "norman"
+            v0_use = float(engine.v0_ev) if engine.v0_ev is not None else float(cluster.V0_eV)
+
+            t_cluster = cluster.to_taris()
+            if engine.empty_spheres and hasattr(taris.surface, "add_empty_spheres"):
+                try:
+                    t_atoms = taris.surface.add_empty_spheres(taris.surface.cluster_to_ase(t_cluster))
+                    t_cluster = taris.surface.cluster_from_ase(t_atoms)
+                except Exception:
+                    pass
             t_res = taris.Calculator(
                 spectroscopy="PED",
-                xc="hl",
-                relativity="sr",
+                xc=xc_tok,
+                relativity=rel_tok,
+                mt_mode=mt_tok,
                 lmax_mode="imposed",
                 imposed_lmax=int(cluster.l_max),
-            ).calculate(cluster.to_taris(), kinetic_energy=energies.tolist(), level=str(probe.core_level))
-            cluster, ext_phases = from_taris((cluster, t_res), v0_eV=float(cluster.V0_eV))
-        except Exception:
+                core_hole_fraction=float(engine.core_hole_fraction),
+            ).calculate(t_cluster, kinetic_energy=energies.tolist(), level=str(probe.core_level))
+            cluster, ext_phases = from_taris((cluster, t_res), v0_eV=v0_use)
+        except Exception as exc:
+            if engine.strict_backend:
+                raise RuntimeError(
+                    f"Taris potential calculation failed (strict_backend=True, xc={engine.xc_model!r}, "
+                    f"relativity={engine.relativity!r}, mt_rule={engine.mt_rule!r}): {exc}"
+                ) from exc
             pot_backend_used = "builtin"
 
     dev_tok = _normalize_device(engine.device)
@@ -419,10 +456,13 @@ def run_workflow(
         star_root_atoms=int(engine.star_root_atoms),
         ramsauer_t_cutoff=float(engine.ramsauer_t_cutoff),
     )
-    pol_tok = str(probe.polarization).strip().lower()
-    if pol_tok not in ("unpolarized", "linear", "fixed_linear", "lcp", "rcp"):
-        pol_tok = "unpolarized"
-    post_cfg = PostConfig(pol_mode=pol_tok, device=dev_tok)
+    if probe.beamline is not None and hasattr(probe.beamline, "to_post_config"):
+        post_cfg = probe.beamline.to_post_config(device=dev_tok)
+    else:
+        pol_tok = str(probe.polarization).strip().lower()
+        if pol_tok not in ("unpolarized", "linear", "fixed_linear", "lcp", "rcp"):
+            pol_tok = "unpolarized"
+        post_cfg = PostConfig(pol_mode=pol_tok, device=dev_tok)
 
     sim = Simulation(
         cluster,
@@ -432,7 +472,29 @@ def run_workflow(
         solver_config=solv_cfg,
         post_config=post_cfg,
     )
-    res = sim.run(energies, th, ph)
+    doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
+    if len(doms) > 1:
+        res_acc = None
+        i_sum = None
+        i0_sum = None
+        for d_deg in doms:
+            r_d = sim.run(energies, th, (ph + d_deg) % 360.0)
+            if res_acc is None:
+                res_acc = r_d
+                i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
+                i0_sum = np.asarray(r_d.intensity_direct, dtype=np.float64).copy()
+            else:
+                i_sum += np.asarray(r_d.intensity, dtype=np.float64)
+                i0_sum += np.asarray(r_d.intensity_direct, dtype=np.float64)
+        assert res_acc is not None and i_sum is not None and i0_sum is not None
+        res_acc.intensity = i_sum / float(len(doms))
+        res_acc.intensity_direct = i0_sum / float(len(doms))
+        denom = np.where(np.abs(res_acc.intensity_direct) > 1e-30, res_acc.intensity_direct, np.nan)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            res_acc.chi = np.where(np.isfinite(denom), (res_acc.intensity - res_acc.intensity_direct) / denom, 0.0)
+        res = res_acc
+    else:
+        res = sim.run(energies, th, ph)
     t0 = dict(res.timings[0]) if getattr(res, "timings", None) else {}
 
     # Real Capture materialization (RAM dict + optional disk artifacts)

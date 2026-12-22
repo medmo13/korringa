@@ -36,7 +36,9 @@ PRESET_NAMES: tuple[str, ...] = (
 TARIS_CRYSTALS: tuple[str, ...] = ("auto", "fcc", "bcc", "hcp", "diamond", "zincblende", "rocksalt", "sc", "wurtzite")
 POTENTIAL_BACKENDS: tuple[str, ...] = ("taris", "builtin")
 RELATIVITY_MODES: tuple[str, ...] = ("scalar", "nonrel")
-MT_RULES: tuple[str, ...] = ("norman", "mattheiss", "touching")
+MT_RULES: tuple[str, ...] = ("norman", "touching", "afolp", "norman_charge")
+MOD_OP_KINDS: tuple[str, ...] = ("adsorbate", "vacancy", "substitutional", "relax_layer")
+ADSORBATE_SITES: tuple[str, ...] = ("ontop", "bridge", "hollow", "fcc", "hcp")
 BEAMLINE_KINDS: tuple[str, ...] = ("fixed_linear", "goniometer_linear", "unpolarized", "circular")
 
 SCAN_TYPES: tuple[str, ...] = (
@@ -175,68 +177,8 @@ def load_cluster_file(path: Union[str, Path]) -> Cluster:
 
 
 def build_cluster(state: TUIState) -> Cluster:
-    """Build a ``korringa.Cluster`` from the current ``TUIState``."""
-    preset = state.preset.strip()
-    radius = max(2.5, float(state.radius_A))
-    depth = float(state.depth_A) if state.depth_A and state.depth_A > 0 else None
-    l_max = max(1, min(20, int(state.l_max)))
-    temp = max(0.0, float(state.temperature_K))
-    v0 = float(state.V0_eV)
-    em_layer = max(1, int(state.emitter_depth_layers))
-    shape = state.shape if state.shape in CLUSTER_SHAPES else "hemisphere"
-
-    if preset == "Cu(111)":
-        return korringa.cu_111(
-            radius=radius,
-            core_level=state.core_level.strip() or "3p",
-            emitter_depth_layers=em_layer,
-            shape=shape,
-            depth=depth,
-            l_max=l_max,
-            V0_eV=v0,
-            temperature_K=temp,
-        )
-    if preset == "Ag(111)":
-        return korringa.ag_111(
-            radius=radius,
-            core_level=state.core_level.strip() or "3d",
-            emitter_depth_layers=em_layer,
-            shape=shape,
-            depth=depth,
-            l_max=l_max,
-            V0_eV=v0,
-            temperature_K=temp,
-        )
-    if preset == "MgO(001)":
-        return korringa.mgo_001(
-            radius=radius,
-            emitter_symbol=state.emitter_symbol.strip() or "O",
-            core_level=state.core_level.strip() or None,
-            emitter_depth_layers=em_layer,
-            shape=shape,
-            depth=depth,
-            l_max=l_max,
-            V0_eV=v0,
-            temperature_K=temp,
-        )
-    if preset == "Cu(001)":
-        return korringa.cu_001(
-            radius=radius,
-            core_level=state.core_level.strip() or "3p",
-            emitter_depth_layers=em_layer,
-            shape=shape,
-            depth=depth,
-            l_max=l_max,
-            V0_eV=v0,
-            temperature_K=temp,
-        )
-    if preset == "Taris Slab (hkl)":
-        return state_to_job(state).sample.build()
-    if preset == "Custom JSON/Cluster":
-        if not state.custom_path.strip():
-            raise ValueError("Custom JSON/Cluster preset requires a file path.")
-        return load_cluster_file(state.custom_path.strip())
-    raise ValueError(f"Unknown preset {preset!r}. Choose from {PRESET_NAMES}.")
+    """Build a ``korringa.Cluster`` from the current ``TUIState`` (including any ``mod_ops``)."""
+    return state_to_job(state).sample.build()
 
 
 def _parse_facet_tuple(raw: str) -> tuple[int, int, int]:
@@ -291,6 +233,7 @@ def state_to_job(state: TUIState) -> Any:
             v0_ev=float(state.V0_eV),
             temperature_K=max(0.0, float(state.temperature_K)),
         )
+        sample.mod_ops = [dict(o) for o in state.mod_ops]
     else:
         sample = StructureSpec.preset(
             preset,
@@ -304,6 +247,7 @@ def state_to_job(state: TUIState) -> Any:
             v0_ev=float(state.V0_eV),
             temperature_K=max(0.0, float(state.temperature_K)),
         )
+        sample.mod_ops = [dict(o) for o in state.mod_ops]
 
     pot_cls = PotentialSpec.taris if state.potential_backend == "taris" else PotentialSpec.builtin
     if state.potential_backend == "taris":
@@ -447,7 +391,7 @@ def compute_taris_phase_preview(
             absorber_index=int(cl.emitter_index),
         )
         xc_tok = "xalpha" if "xalpha" in str(state.xc_model).lower() else "hl"
-        mt_tok = state.mt_rule if state.mt_rule in ("norman", "mattheiss", "touching") else "norman"
+        mt_tok = state.mt_rule if state.mt_rule in MT_RULES else "norman"
         rel_tok = "sr" if str(state.relativity).lower().startswith("s") else "nr"
         mt = taris.build_muffintin(t_cl, xc=xc_tok, mt_mode=mt_tok)
         res = taris.compute_tmatrix(mt, energies, relativity=rel_tok, lmax_mode="imposed", imposed_lmax=3)
@@ -619,57 +563,46 @@ def run_simulation(
     state: TUIState,
     cluster: Optional[Cluster] = None,
 ) -> Tuple[Cluster, korringa.SimulationResult, float]:
-    """Execute the configured ``korringa`` scan and return ``(cluster, result, wall_s)``."""
-    cl = cluster if cluster is not None else build_cluster(state)
-    pot_cfg, prop_cfg, sol_cfg = _build_configs(state)
-    sim = korringa.Simulation(
-        cl,
-        potential_config=pot_cfg,
-        propagator_config=prop_cfg,
-        solver_config=sol_cfg,
-    )
-
+    """Execute the configured scan via the single unified ``kg.Job`` execution path."""
+    job = state_to_job(state)
     t0 = time.perf_counter()
-    scan = state.scan_type.strip().lower()
-    if scan == "polar":
-        res = sim.polar_scan(
-            energy_eV=float(state.energy_eV),
-            theta_min_deg=float(state.theta_min_deg),
-            theta_max_deg=float(state.theta_max_deg),
-            step_deg=max(0.5, float(state.theta_step_deg)),
-            phi_deg=float(state.phi_deg),
-        )
-    elif scan == "azimuthal":
-        step = max(0.5, float(state.phi_step_deg))
-        n_pts = max(2, int(round((float(state.phi_max_deg) - float(state.phi_min_deg)) / step)) + 1)
-        ph = np.linspace(float(state.phi_min_deg), float(state.phi_max_deg), n_pts, dtype=np.float64)
-        th = np.full_like(ph, float(state.theta_max_deg if state.theta_max_deg > 0 else 45.0))
-        res = sim.run(
-            [float(state.energy_eV)],
-            th,
-            ph,
-            scan_type="azimuthal",
-            grid_shape=(ph.size,),
-        )
-    elif scan == "stereographic":
-        res = sim.stereographic_scan(
-            energy_eV=float(state.energy_eV),
-            n_theta=max(3, int(state.n_theta)),
-            theta_max_deg=max(5.0, min(85.0, float(state.theta_max_deg))),
-            n_phi=max(4, int(state.n_phi)),
-            phi_max_deg=float(state.phi_max_deg),
-        )
-    elif scan == "energy":
-        res = sim.energy_scan(
-            theta_deg=float(state.theta_min_deg),
-            phi_deg=float(state.phi_deg),
-            e_min_eV=max(5.0, float(state.e_min_eV)),
-            e_max_eV=max(float(state.e_min_eV) + 5.0, float(state.e_max_eV)),
-            step_eV=max(1.0, float(state.e_step_eV)),
-        )
-    else:
-        raise ValueError(f"Unsupported scan_type {state.scan_type!r}; choose from {SCAN_TYPES}.")
+    if cluster is not None and not state.mod_ops and state.preset != "Taris Slab (hkl)":
+        from korringa.verify import verify_cluster, AttenuationOwner
+        from korringa.workflow import Sample, Engine, run_workflow
 
+        vc = verify_cluster(cluster, allow_above_surface=True, attenuation_owner=AttenuationOwner.ENGINE_INTERNAL)
+        sample_wf = Sample(
+            structure=vc.cluster,
+            emitter_indices=[int(vc.cluster.emitter_index)],
+            temperature_k=float(job.sample.temperature_K),
+            debye_temp_k=float(job.potential.debye_k) if job.potential.debye_k else None,
+        )
+        probe_wf = job.probe.to_workflow_probe(domains_deg=job.sample.domains_deg)
+        ch_low = str(job.potential.core_hole).strip().lower()
+        ch_frac = 1.0 if ch_low in ("zplus1", "full", "core_hole") else (0.5 if "slater" in ch_low else 0.0)
+        is_taris = str(job.potential.backend).strip().lower() == "taris"
+        eng = Engine(
+            accuracy=float(job.engine.accuracy),
+            method=job.engine.method,
+            propagator=job.engine.propagator,
+            formulation=job.engine.formulation,
+            device=job.engine.device,
+            precision=job.engine.precision,
+            potential_backend=job.potential.backend,
+            xc_model=job.potential.xc,
+            imfp_model=job.potential.imfp_model,
+            relativity=job.potential.relativity,
+            mt_rule=job.potential.mt_rule,
+            core_hole_fraction=ch_frac,
+            v0_ev=float(job.potential.v0_ev),
+            empty_spheres=bool(job.potential.empty_spheres),
+            strict_backend=is_taris,
+        )
+        res, _ = run_workflow(sample_wf, probe_wf, eng, job.capture)
+        cl = vc.cluster
+    else:
+        cl = job.sample.build()
+        res, _ = job.run()
     wall_s = time.perf_counter() - t0
     return cl, res, float(wall_s)
 
@@ -897,12 +830,14 @@ def _legacy_generate_reproducible_script_unused(state: TUIState) -> str:
 
 
 __all__ = [
+    "ADSORBATE_SITES",
     "BEAMLINE_KINDS",
     "CLUSTER_SHAPES",
     "DEFAULT_VRAM_TOTAL_MIB",
     "DEVICES",
     "FORMULATIONS",
     "IMFP_MODELS",
+    "MOD_OP_KINDS",
     "MT_RULES",
     "POTENTIAL_BACKENDS",
     "PRECISIONS",

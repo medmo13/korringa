@@ -493,7 +493,10 @@ class StructureSpec:
         )
 
     def build(self) -> Any:
-        """Build a ``korringa.Cluster`` using presets, file loader, or ``Taris`` builder."""
+        """Build a ``korringa.Cluster`` using presets, file loader, or ``Taris`` builder.
+
+        Applies ``self.mod_ops`` cleanly across *all* modes (slabs, presets, and files).
+        """
         from . import crystal as _cr
 
         if self.mode == "taris_builder":
@@ -501,7 +504,7 @@ class StructureSpec:
                 from taris.tui.builder import BuilderSpec, ModOp, build_structure
             except ImportError as exc:
                 raise ImportError(
-                    "Taris builder requires 'taris' on PYTHONPATH (extern/taris/python) and ASE."
+                    "Taris builder requires 'taris' (extern/taris/python) and ASE."
                 ) from exc
             bs = BuilderSpec(
                 source_mode=self.source_mode,
@@ -538,55 +541,86 @@ class StructureSpec:
         if self.mode == "file":
             from .tui.builder import load_cluster_file
 
-            return load_cluster_file(self.path)
+            cl = load_cluster_file(self.path)
+        else:
+            key = self.name.strip().lower().replace("(", "_").replace(")", "").strip("_")
+            if key == "cu_111":
+                cl = _cr.cu_111(
+                    radius=self.radius_A,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            elif key == "ag_111":
+                cl = _cr.ag_111(
+                    radius=self.radius_A,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            elif key == "cu_001":
+                cl = _cr.cu_001(
+                    radius=self.radius_A,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            elif key == "mgo_001":
+                cl = _cr.mgo_001(
+                    radius=self.radius_A,
+                    emitter_symbol=self.emitter_symbol,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            else:
+                raise ValueError(f"Unknown structure preset {self.name!r}")
 
-        key = self.name.strip().lower().replace("(", "_").replace(")", "").strip("_")
-        if key == "cu_111":
-            return _cr.cu_111(
-                radius=self.radius_A,
+        if self.mod_ops:
+            from taris.tui.builder import ModOp, _apply_op
+
+            atoms = cl.to_ase()
+            for o in self.mod_ops:
+                params = dict(o.get("params", {}))
+                if o.get("kind") == "adsorbate":
+                    # Non-periodic preset clusters must use cluster-mode placement
+                    params["on_slab"] = False
+                atoms = _apply_op(atoms, ModOp(kind=str(o["kind"]), params=params))
+            em_idx = int(getattr(cl, "emitter_index", 0))
+            if "absorber" in atoms.arrays:
+                hits = np.where(np.asarray(atoms.arrays["absorber"], dtype=bool))[0]
+                if hits.size > 0:
+                    em_idx = int(hits[0])
+            pos = np.asarray(atoms.get_positions(), dtype=np.float64)
+            em_idx = max(0, min(pos.shape[0] - 1, em_idx))
+            z_surf = max(float(cl.z_surf), float(np.max(pos[:, 2]) + 0.3)) if pos.size else float(cl.z_surf)
+            cl = _cr.Cluster(
+                pos,
+                list(atoms.get_chemical_symbols()),
+                emitter_index=em_idx,
+                l_max=int(self.l_max),
+                z_surf=z_surf,
+                V0_eV=float(self.v0_ev),
+                temperature_K=float(self.temperature_K),
                 core_level=self.core_level,
-                emitter_depth_layers=self.emitter_depth_layers,
-                shape=self.shape,
-                depth=self.depth_A,
-                l_max=self.l_max,
-                V0_eV=self.v0_ev,
-                temperature_K=self.temperature_K,
             )
-        if key == "ag_111":
-            return _cr.ag_111(
-                radius=self.radius_A,
-                core_level=self.core_level,
-                emitter_depth_layers=self.emitter_depth_layers,
-                shape=self.shape,
-                depth=self.depth_A,
-                l_max=self.l_max,
-                V0_eV=self.v0_ev,
-                temperature_K=self.temperature_K,
-            )
-        if key == "cu_001":
-            return _cr.cu_001(
-                radius=self.radius_A,
-                core_level=self.core_level,
-                emitter_depth_layers=self.emitter_depth_layers,
-                shape=self.shape,
-                depth=self.depth_A,
-                l_max=self.l_max,
-                V0_eV=self.v0_ev,
-                temperature_K=self.temperature_K,
-            )
-        if key == "mgo_001":
-            return _cr.mgo_001(
-                radius=self.radius_A,
-                emitter_symbol=self.emitter_symbol,
-                core_level=self.core_level,
-                emitter_depth_layers=self.emitter_depth_layers,
-                shape=self.shape,
-                depth=self.depth_A,
-                l_max=self.l_max,
-                V0_eV=self.v0_ev,
-                temperature_K=self.temperature_K,
-            )
-        raise ValueError(f"Unknown structure preset {self.name!r}")
+        return cl
 
     def verify(self, **kwargs: Any) -> VerifiedCluster:
         """Build and certify this structure as a :class:`VerifiedCluster`."""
@@ -771,7 +805,7 @@ class ProbeSpec:
             beamline=beamline or FixedLinearPol(pol_theta_deg=90.0, pol_phi_deg=0.0),
         )
 
-    def to_workflow_probe(self) -> Probe:
+    def to_workflow_probe(self, *, domains_deg: Sequence[float] = ()) -> Probe:
         sc = self.scan_type.strip().lower()
         if sc == "energy":
             step = max(0.5, float(self.e_step_eV))
@@ -811,6 +845,8 @@ class ProbeSpec:
             core_level=self.core_level,
             theta_deg=th,
             phi_deg=ph,
+            beamline=self.beamline,
+            domains_deg=tuple(float(d) for d in domains_deg),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -935,6 +971,44 @@ class Job:
                 chunks.append(_TARIS_BIBTEX["taris_vwn"])
         return "\n\n".join(c for c in chunks if c) + "\n"
 
+    @classmethod
+    def from_experiment_spec(
+        cls,
+        spec: Any,
+        sample: StructureSpec,
+        probe: ProbeSpec,
+        *,
+        potential: PotentialSpec | None = None,
+        engine: Engine | None = None,
+        capture: Capture | None = None,
+    ) -> "Job":
+        """Build a runnable ``Job`` directly from a verified ``ExperimentSpec``."""
+        s_copy = StructureSpec.from_dict(sample.to_dict())
+        s_copy.core_level = str(spec.core_level)
+        s_copy.v0_ev = float(spec.V0_eV)
+        s_copy.temperature_K = float(spec.temperature_K)
+        if getattr(spec, "expected_cn", None) is not None:
+            s_copy.expected_cn = int(spec.expected_cn)
+        if getattr(spec, "domains_deg", ()):
+            s_copy.domains_deg = tuple(float(d) for d in spec.domains_deg)
+
+        p_copy = ProbeSpec.from_dict(probe.to_dict())
+        p_copy.core_level = str(spec.core_level)
+        p_copy.beamline = spec.beamline
+
+        pot = potential or PotentialSpec.taris(
+            v0_ev=float(spec.V0_eV),
+            debye_k=float(spec.temperature_K),
+        )
+        return cls(
+            name=str(spec.name),
+            sample=s_copy,
+            potential=pot,
+            probe=p_copy,
+            engine=engine or Engine(),
+            capture=capture or Capture(),
+        )
+
     def run(self) -> Tuple[Any, Any]:
         """Execute RAM-to-RAM through ``run_workflow`` and materialize optional exports."""
         vc = self.build_verified_cluster()
@@ -942,8 +1016,17 @@ class Job:
             structure=vc.cluster,
             emitter_indices=[int(vc.cluster.emitter_index)],
             temperature_k=float(self.sample.temperature_K),
+            debye_temp_k=float(self.potential.debye_k) if self.potential.debye_k else None,
         )
-        probe_wf = self.probe.to_workflow_probe()
+        probe_wf = self.probe.to_workflow_probe(domains_deg=self.sample.domains_deg)
+        ch_low = str(self.potential.core_hole).strip().lower()
+        if ch_low in ("zplus1", "full", "core_hole"):
+            ch_frac = 1.0
+        elif "slater" in ch_low or "half" in ch_low:
+            ch_frac = 0.5
+        else:
+            ch_frac = 0.0
+        is_taris = str(self.potential.backend).strip().lower() == "taris"
         eng = Engine(
             accuracy=float(self.engine.accuracy),
             method=self.engine.method,
@@ -954,6 +1037,12 @@ class Job:
             potential_backend=self.potential.backend,
             xc_model=_normalize_xc_for_engine(self.potential.xc),
             imfp_model=self.potential.imfp_model,
+            relativity=self.potential.relativity,
+            mt_rule=self.potential.mt_rule,
+            core_hole_fraction=ch_frac,
+            v0_ev=float(self.potential.v0_ev),
+            empty_spheres=bool(self.potential.empty_spheres),
+            strict_backend=is_taris,
             use_point_group=bool(self.engine.use_point_group),
             chebyshev_interp=bool(self.engine.chebyshev_interp),
             overrides=dict(self.engine.overrides),
