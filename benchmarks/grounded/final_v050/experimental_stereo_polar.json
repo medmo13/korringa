@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-22T15:30:58.099081+00:00",
+  "timestamp_utc": "2026-12-22T15:44:36.552451+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
   "codes_compared": [
@@ -23,12 +23,12 @@
         "r_c4_map": 0.63746
       },
       "edac": {
-        "r_raw": 0.50879,
-        "R_a_raw": 0.70184,
-        "phi0_deg": 35.0,
-        "r_c4_map": 0.51586,
-        "r_vs_paper": 0.75291,
-        "wall_ms": 77918.2
+        "r_raw": 0.56626,
+        "R_a_raw": 0.70324,
+        "phi0_deg": 38.0,
+        "r_c4_map": 0.5879,
+        "r_vs_paper": 0.91131,
+        "wall_ms": 81015.0
       },
       "msspec": {
         "r_c4_map": 0.49193,
@@ -37,7 +37,7 @@
         "source": "Conv_EYE chi2d_R7p0_fine_aa"
       },
       "kt_vs_paper_r": 0.66475,
-      "kt_vs_edac_r": 0.80056,
+      "kt_vs_edac_r": 0.78022,
       "kt_vs_msspec_r": 0.90831
     },
     "hbn_pore": {
@@ -55,11 +55,11 @@
         "r_exp": 0.86771
       },
       "edac_fresh": {
-        "r_exp": 0.90275,
-        "R_chi": 0.18504,
-        "r_vs_pub_edac": 0.88262,
+        "r_exp": 0.89293,
+        "R_chi": 0.20269,
+        "r_vs_pub_edac": 0.87643,
         "pub_edac_r_exp": 0.86771,
-        "wall_ms": 750.2
+        "wall_ms": 829.4
       },
       "msspec": {
         "r_exp": 0.90081,
@@ -83,11 +83,11 @@
         "r_exp": 0.90231
       },
       "edac_fresh": {
-        "r_exp": 0.84658,
-        "R_chi": 0.28332,
-        "r_vs_pub_edac": 0.88373,
+        "r_exp": 0.8406,
+        "R_chi": 0.29341,
+        "r_vs_pub_edac": 0.87891,
         "pub_edac_r_exp": 0.90231,
-        "wall_ms": 1756.5
+        "wall_ms": 1786.2
       },
       "msspec": {
         "r_exp": 0.81261,
@@ -108,10 +108,10 @@
         "source": "Bana 2018 Fig. 3(c) grey EDAC (77,338 px)"
       },
       "edac": {
-        "r_38999px": 0.88285,
-        "R_chi_38999px": 0.22089,
-        "r_vs_paper_sim": 0.85242,
-        "wall_ms": 6062.1
+        "r_38999px": 0.88507,
+        "R_chi_38999px": 0.21699,
+        "r_vs_paper_sim": 0.85108,
+        "wall_ms": 8664.9
       },
       "msspec": {
         "r_38999px": 0.8747,
@@ -119,7 +119,7 @@
         "r_vs_paper_sim": 0.75894,
         "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"
       },
-      "kt_vs_edac_r": 0.80617,
+      "kt_vs_edac_r": 0.80456,
       "kt_vs_msspec_r": 0.79309
     },
     "ws2": {
@@ -136,10 +136,10 @@
         "source": "Bignardi 2019 Fig. 2(a) grey EDAC (4,041 bins)"
       },
       "edac": {
-        "r_orange": 0.92393,
-        "R_chi_orange": 0.16448,
-        "r_vs_paper_sim": 0.9588,
-        "wall_ms": 2881.6
+        "r_orange": 0.90668,
+        "R_chi_orange": 0.19409,
+        "r_vs_paper_sim": 0.95008,
+        "wall_ms": 4933.9
       },
       "msspec": {
         "r_orange": 0.89152,
@@ -147,9 +147,9 @@
         "r_vs_paper_sim": -0.26363,
         "source": "FULL_POTENTIAL ws2_mt"
       },
-      "kt_vs_edac_r": 0.90177,
+      "kt_vs_edac_r": 0.89271,
       "kt_vs_msspec_r": -0.14537
     }
   },
-  "elapsed_s": 103.67
+  "elapsed_s": 110.95
 }

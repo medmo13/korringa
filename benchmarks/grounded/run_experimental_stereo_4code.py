@@ -282,12 +282,10 @@ def _plot_5x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
         wrapped = [np.hstack([m, m[:, :1]]) for m in maps]
 
         if it["cmap"] == "inferno":
-            vmin, vmax = -0.24, 0.52
+            vmin, vmax = 0.0, 1.0
             rticks_deg = (30, 55)
         else:
-            all_f = np.concatenate([w[np.isfinite(w)] for w in wrapped])
-            vmax = max(float(np.percentile(np.abs(all_f), 98)), 0.15)
-            vmin = -vmax
+            vmin, vmax = -1.0, 1.0
             rticks_deg = (30, 60)
 
         cmap = plt.get_cmap(it["cmap"]).copy()
@@ -295,7 +293,13 @@ def _plot_5x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
 
         for row in range(5):
             ax = axes[row, col]
-            arr = wrapped[row]
+            arr_raw = wrapped[row]
+            if it["cmap"] == "inferno":
+                lo, hi = np.nanpercentile(arr_raw, [2, 98])
+                arr = np.clip((arr_raw - lo) / max(float(hi - lo), 1e-6), 0.0, 1.0)
+            else:
+                p98 = max(float(np.nanpercentile(np.abs(arr_raw), 98)), 0.05)
+                arr = np.clip(arr_raw / p98, -1.0, 1.0)
             ax.set_theta_zero_location("N")
             ax.set_theta_direction(-1)
             shading = "nearest" if np.any(~np.isfinite(arr)) else "gouraud"
@@ -322,21 +326,23 @@ def _plot_5x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
         "5-Row 2D Stereographic XPD Audit: Experiment vs Paper Sim vs korringa+Taris vs Fresh EDAC vs MsSpec (1°×1°)",
         fontsize=12.6, fontweight="bold", y=0.988,
     )
-    fig.subplots_adjust(left=0.132, right=0.932, bottom=0.025, top=0.930, wspace=0.33, hspace=0.34)
+    fig.subplots_adjust(left=0.140, right=0.932, bottom=0.025, top=0.930, wspace=0.33, hspace=0.34)
     for row, lbl in enumerate(row_labels):
         pos_ax = axes[row, 0].get_position()
         fig.text(0.010, 0.5 * (pos_ax.y0 + pos_ax.y1), lbl, va="center", ha="left", fontsize=8.8, fontweight="bold", color="#111827")
 
     if pcm_ag is not None:
-        cb_ag_ax = fig.add_axes([0.102, 0.06, 0.008, 0.84])
+        cb_ag_ax = fig.add_axes([0.106, 0.06, 0.008, 0.84])
         cb_ag = fig.colorbar(pcm_ag, cax=cb_ag_ax)
         cb_ag.ax.tick_params(labelsize=6.5)
         cb_ag.ax.yaxis.set_ticks_position("left")
+        cb_ag.ax.yaxis.set_label_position("left")
+        cb_ag.set_label("Per-panel normalized χ (p2–p98)", fontsize=8.0, labelpad=4)
     if pcm_rdbu is not None:
         cb_rd_ax = fig.add_axes([0.955, 0.06, 0.009, 0.84])
         cb_rd = fig.colorbar(pcm_rdbu, cax=cb_rd_ax)
         cb_rd.ax.tick_params(labelsize=6.8)
-        cb_rd.set_label("Normalized anisotropy χ(θ, φ)", fontsize=8.5)
+        cb_rd.set_label("Per-panel normalized χ / χ₉₈", fontsize=8.5)
     fig.savefig(out_png, dpi=200)
     plt.close(fig)
 
@@ -400,7 +406,7 @@ def _plot_4way_polar_cuts(ag_item: Dict[str, Any], pore_item: Dict[str, Any], wi
     ph360 = np.arange(360)
     ax.plot(mc["phi"][::5], mc["exp"][::5], "o", color="#111827", ms=2.4, alpha=0.75, label="Exp (Bana 2018)")
     ax.plot(ph360, mos2_item["kt_disc"][48], "-", color="#0072B2", lw=1.7, label="korringa+Taris (l=12)")
-    ax.plot(ph360, mos2_item["edac_disc"][48], "--", color="#009E73", lw=1.5, label="EDAC (l=12)")
+    ax.plot(ph360, mos2_item["edac_disc"][48], "--", color="#009E73", lw=1.5, label="EDAC (l=14)")
     ax.plot(ph360, mos2_item["msspec_disc"][48], ":", color="#D55E00", lw=1.7, label="MsSpec MT (l=14)")
     ax.set_title("(f) 2H-MoS₂ Mo 3d θ=48° Cut (4-Code, 130 eV)", fontsize=9.0, fontweight="bold")
     ax.set_xlabel("Sample azimuth φ (°)"); ax.set_ylabel("χ(φ)")
@@ -427,8 +433,8 @@ def main() -> int:
     z_ag = np.load(sp.DATA_AG001_NPZ)
     th_e_ag, ph_e_ag, chi_e_ag = np.asarray(z_ag["theta"], float), np.asarray(z_ag["phi"], float) % 360.0, np.asarray(z_ag["chi_exp"], float)
     imfp_ag = tpp2m_imfp_A(1118.70, material="Ag")
-    th_ed_ag = np.linspace(0.0, 70.0, 19)
-    ag_ed_tot = np.zeros((19, 22), dtype=np.float64)
+    th_ed_ag = np.linspace(0.0, 70.0, 36)
+    ag_ed_tot = np.zeros((36, 45), dtype=np.float64)
     t_ag0 = time.perf_counter()
 
     def _ag_job(args: Tuple[int, str]) -> Tuple[int, np.ndarray]:
@@ -437,16 +443,17 @@ def main() -> int:
         w_p, _ = _run_edac_2d(
             cl_a.positions, list(cl_a.symbols), cl_a.emitter_index,
             "3d", 1118.70, 12.0, depth, 20, 225.0, imfp_ag,
-            0.0, 70.0, 19, 0.0, 84.0, 22,
+            0.0, 70.0, 36, 0.0, 88.0, 45,
             orders=4, pol=pol_s, surface_on=True, movable=False,
         )
-        return pidx, math.exp(-depth / imfp_ag) * 0.5 * w_p
+        # EDAC already applies exp(-(z_surf - z_a)/imfp) internally (edac.cpp:14007)
+        return pidx, 0.5 * w_p
 
     with cf.ThreadPoolExecutor(max_workers=6) as ex:
         for _, arr_p in ex.map(_ag_job, [(p, pl) for p in range(6) for pl in ("LPx", "LPy")]):
             ag_ed_tot += arr_p
     dt_ag_ed = (time.perf_counter() - t_ag0) * 1000.0
-    ag_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ed_ag, 4.0, 4, ag_ed_tot, th_f_ag, sigma_deg=2.5), 0.0)
+    ag_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ed_ag, 2.0, 4, ag_ed_tot, th_f_ag, sigma_deg=1.5), 0.0)
     _, ag_ed_p0, ag_ed_r, ag_ed_ra = _align_ag001_raw(ag_ed_1, th_f_ag, th_e_ag, ph_e_ag, chi_e_ag)
     # Keep EDAC disc directly in the exact [100] crystal frame (same frame as Conv_EYE R=10.5, Experiment, KT, MsSpec)
     ag_ed_al = ag_ed_1
@@ -502,7 +509,7 @@ def main() -> int:
         4.0, 68.0, 33, 0.0, 118.0, 60,
         orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=60.0, dmax=5.50,
     )
-    p_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_p2, 2.0, 3, p_ed_w, th_p, twin=0.30, sigma_deg=2.5), 90.0)
+    p_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_p2, 2.0, 3, p_ed_w, th_p, twin=0.30, sigma_deg=2.0), 90.0)
     p_ed_al, _, p_ed_r, _ = sp._best_align_1deg(p_ed_1, p_exp, mask=mp, step=1)
     _, _, p_ed_vs_pub, _ = sp._best_align_1deg(p_ed_1, p_pub, mask=mp, step=1)
     p_pub_al, _, p_pub_r, _ = sp._best_align_1deg(p_pub, p_exp, mask=mp, step=1)
@@ -552,7 +559,7 @@ def main() -> int:
         )
         w_ed_sum += 0.5 * ww
         dt_w_ed += dtw
-    w_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_w2, 2.0, 3, w_ed_sum, th_w, twin=0.30, sigma_deg=2.5), 90.0)
+    w_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_w2, 2.0, 3, w_ed_sum, th_w, twin=0.30, sigma_deg=2.0), 90.0)
     w_ed_al, _, w_ed_r, _ = sp._best_align_1deg(w_ed_1, w_exp, mask=mw, step=1)
     _, _, w_ed_vs_pub, _ = sp._best_align_1deg(w_ed_1, w_pub, mask=mw, step=1)
     w_pub_al, _, w_pub_r, _ = sp._best_align_1deg(w_pub, w_exp, mask=mw, step=1)
@@ -588,14 +595,14 @@ def main() -> int:
     r_d_m, az_d_m, chi_r_m = np.asarray(z_m["r_disc"], float), np.asarray(z_m["azimuth_deg"], float) % 360.0, np.asarray(z_m["chi"], float)
     th_d_m = np.degrees(2.0 * np.arctan(r_d_m * math.tan(0.5 * math.radians(79.3))))
     cl_m = sp._build_tmd("Mo", 3.170, 1.585, "3d", radius_A=10.0, l_max=14)
-    th_m4 = np.linspace(0.0, 70.0, 19)
+    th_m2 = np.linspace(0.0, 70.0, 36)
     m_ed_w, dt_m_ed = _run_edac_2d(
         cl_m.positions, list(cl_m.symbols), cl_m.emitter_index,
         "3d", 130.0, 6.0, 1.585, 14, 475.0, tpp2m_imfp_A(130.0, material="Mo"),
-        0.0, 70.0, 19, 0.0, 116.0, 30,
+        0.0, 70.0, 36, 0.0, 118.0, 60,
         orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=70.0,
     )
-    m_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_m4, 4.0, 3, m_ed_w, th_f_m, sigma_deg=2.0), 30.0)
+    m_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_m2, 2.0, 3, m_ed_w, th_f_m, sigma_deg=2.0), 30.0)
     m_ed_al, _, _, m_ed_r, m_ed_rc = _align_mos2_px(m_ed_1, th_f_m, th_d_m, az_d_m, chi_r_m)
     z_m_fp = np.load(FP_MOS2_CACHE)
     m_ms_src = np.asarray(z_m_fp["mos2_X_mt_s2"], float)  # (24, 181)
@@ -648,14 +655,14 @@ def main() -> int:
     rgi_wo = RegularGridInterpolator((0.5 * (tb[:-1] + tb[1:]), np.append(0.5 * (pb[:-1] + pb[1:]), 361.0)), np.hstack([chi_o, chi_o[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
     exp_wo1 = rgi_wo(np.stack(np.meshgrid(th_f_w, np.arange(360.0), indexing="ij"), axis=-1))
     cl_w = sp._build_tmd("W", 3.153, 1.571, "4f", radius_A=8.0, l_max=12)
-    th_ws4 = np.linspace(1.0, 71.0, 19)
+    th_ws2 = np.linspace(1.0, 71.0, 36)
     w_tmd_ed, dt_wt_ed = _run_edac_2d(
         cl_w.positions, list(cl_w.symbols), cl_w.emitter_index,
         "4f", 137.0, 8.0, 1.571, 12, 450.0, tpp2m_imfp_A(137.0, material="W"),
-        1.0, 71.0, 19, 0.0, 116.0, 30,
+        1.0, 71.0, 36, 0.0, 118.0, 60,
         orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=70.0,
     )
-    w_tmd_ed1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ws4, 4.0, 3, w_tmd_ed, th_f_w, sigma_deg=2.0), 30.0)
+    w_tmd_ed1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ws2, 2.0, 3, w_tmd_ed, th_f_w, sigma_deg=1.5), 30.0)
     w_tmd_ed_al, _, w_tmd_ed_r, _ = sp._best_align_1deg(w_tmd_ed1, exp_wo1, step=1)
     w_tmd_ed_rc = sp._rchi(w_tmd_ed_al, exp_wo1)
     z_w_fp = np.load(FP_WS2_CACHE)
