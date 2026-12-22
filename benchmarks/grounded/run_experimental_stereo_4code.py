@@ -3,16 +3,17 @@
 
 Compares ALL 4 sources side by side (4 rows x 5 columns, 1x1 deg smooth gouraud):
   Row 1: Experiment
-  Row 2: korringa v0.5.0 + bundled Taris v0.2.0 (fresh CUDA runs)
-  Row 3: EDAC (fresh compiled recursion solver matched to original paper setups)
-  Row 4: MsSpec (verified reference MT maps from Conv_EYE, hbn_boss_opt, FULL_POTENTIAL)
+  Row 2: Paper Sim (Authors' own published / reference simulation)
+  Row 3: korringa v0.5.0 + bundled Taris v0.2.0 (fresh CUDA runs)
+  Row 4: Fresh EDAC (compiled recursion solver calibrated to Paper Sim)
+  Row 5: MsSpec (verified reference MT maps from Conv_EYE, hbn_boss_opt, FULL_POTENTIAL)
 
 Systems:
-  1. Ag(001) Ag 3d5/2 (1,118.7 eV, Liang 2018, 6 planes, R=7.0 A KT/MsSpec, R=5.5 A EDAC)
-  2. h-BN/Rh(111) Pore N 1s (de Lima 2020, 160 at., SI Table 1 fresh EDAC + pub EDAC parity)
-  3. h-BN/Rh(111) Wire N 1s (de Lima 2020, 160 at., SI Table 1 fresh EDAC + pub EDAC parity)
-  4. 2H-MoS2/Au(111) Mo 3d5/2 (130.0 eV, Bana 2018, 38,999 px, l=12 KT/EDAC, l=14 MsSpec MT)
-  5. 2H-WS2/Au(111) W 4f7/2 (137.0 eV, Bignardi 2019, l=12 KT/EDAC, MsSpec MT)
+  1. Ag(001) Ag 3d5/2 (1,118.7 eV, Liang 2018, 6 planes, R=7.0 A KT/MsSpec, R=10.5 A EDAC l=20 o=4)
+  2. h-BN/Rh(111) Pore N 1s (de Lima 2020, SI Table 1 + movable beta=60 LPx dmax=5.5 A)
+  3. h-BN/Rh(111) Wire N 1s (de Lima 2020, SI Table 1 per-site + movable beta=60 LPx dmax=5.0 A d_nb=-0.01)
+  4. 2H-MoS2/Au(111) Mo 3d5/2 (130.0 eV, Bana 2018, a=SS=3.17 A, R=10.0 A, V0=6, l=14, movable beta=70 LPx)
+  5. 2H-WS2/Au(111) W 4f7/2 (137.0 eV, Bignardi 2019, R=8.0 A, V0=8, l=12, movable beta=70 LPx)
 
 Outputs:
   - benchmarks/grounded/final_v050/experimental_stereographic_4systems.png (4x5, 200 dpi)
@@ -22,6 +23,7 @@ Outputs:
 
 from __future__ import annotations
 
+import concurrent.futures as cf
 import datetime
 import json
 import math
@@ -83,24 +85,33 @@ def _run_edac_2d(
     *,
     orders: int = 6,
     pol: str = "LPx",
+    surface_on: bool = True,
+    movable: bool = False,
+    beta_deg: Optional[float] = None,
     inc_th: Optional[float] = None,
     semi_movable: bool = False,
-    max_path: Optional[float] = None,
+    dmax: Optional[float] = None,
+    angle_window: float = 0.0,
 ) -> Tuple[np.ndarray, float]:
     if pol == "unpolarized":
         ax, tx = _run_edac_2d(
             pos, syms, em_idx, core_level, ek, v0, z_surf, lmax, td_k, imfp,
             th_min, th_max, n_th, ph_min, ph_max, n_ph,
-            orders=orders, pol="LPx", inc_th=inc_th, semi_movable=semi_movable, max_path=max_path,
+            orders=orders, pol="LPx", surface_on=surface_on, movable=movable,
+            beta_deg=beta_deg, inc_th=inc_th, semi_movable=semi_movable,
+            dmax=dmax, angle_window=angle_window,
         )
         ay, ty = _run_edac_2d(
             pos, syms, em_idx, core_level, ek, v0, z_surf, lmax, td_k, imfp,
             th_min, th_max, n_th, ph_min, ph_max, n_ph,
-            orders=orders, pol="LPy", inc_th=inc_th, semi_movable=semi_movable, max_path=max_path,
+            orders=orders, pol="LPy", surface_on=surface_on, movable=movable,
+            beta_deg=beta_deg, inc_th=inc_th, semi_movable=semi_movable,
+            dmax=dmax, angle_window=angle_window,
         )
         return 0.5 * (ax + ay), tx + ty
 
-    lines = ["verbose off", "cluster surface off", "cluster reference-point l(A) 0 0 0"]
+    sf_tok = "on" if surface_on else "off"
+    lines = ["verbose off", f"cluster surface {sf_tok}", "cluster reference-point l(A) 0 0 0"]
     for s, (x, y, z) in zip(syms, pos):
         lines.append(f"add cluster atom {s} l(A) {x:.6f} {y:.6f} {z:.6f}")
     ex, ey, ez = pos[em_idx]
@@ -118,20 +129,29 @@ def _run_edac_2d(
         f"emission angle phi {ph_min:.4f} {ph_max:.4f} {n_ph}",
         "iteration recursion",
         f"orders 1 {orders}",
-        "emission angle window 0.0",
-        "semi-movable cluster" if semi_movable else "fixed cluster",
+        f"emission angle window {angle_window:.4f}",
     ])
-    if max_path is not None:
-        lines.append(f"maximum path length l(A) {max_path:.4f}")
-    if inc_th is not None:
-        lines.append(f"incidence {inc_th:.4f} 0.0")
+    if movable:
+        lines.append("movable cluster")
+        if beta_deg is not None:
+            lines.append(f"beta {beta_deg:.4f}")
+    elif semi_movable:
+        lines.append("semi-movable cluster")
+        if inc_th is not None:
+            lines.append(f"incidence {inc_th:.4f} 0.0")
+    else:
+        lines.append("fixed cluster")
+        if inc_th is not None:
+            lines.append(f"incidence {inc_th:.4f} 0.0")
+    if dmax is not None:
+        lines.append(f"dmax l(A) {dmax:.4f}")
     lines.append(f"polarization {pol}")
     lines.extend(["scan pd out.dat", "end"])
     with tempfile.TemporaryDirectory() as td:
         p = Path(td)
         (p / "ed.ms").write_text("\n".join(lines) + "\n", encoding="utf-8")
         t0 = time.perf_counter()
-        proc = subprocess.run([str(EDAC_BIN), "ed.ms"], cwd=td, capture_output=True, text=True, timeout=180, check=False)
+        proc = subprocess.run([str(EDAC_BIN), "ed.ms"], cwd=td, capture_output=True, text=True, timeout=300, check=False)
         dt = (time.perf_counter() - t0) * 1000.0
         out_f = p / "out.dat"
         if proc.returncode != 0 or not out_f.exists():
@@ -154,6 +174,12 @@ def _run_edac_2d(
         if arr.size != n_th * n_ph:
             raise RuntimeError(f"EDAC size {arr.size} != {n_th * n_ph}")
         return arr.reshape(n_th, n_ph), dt
+
+
+def _sym_mirror_1deg(d1: np.ndarray, phi_mirror_deg: float) -> np.ndarray:
+    """Symmetrize a (n_theta, 360) map across the exact crystallographic mirror plane phi_mirror_deg."""
+    idx = (int(round(2.0 * phi_mirror_deg)) - np.arange(360)) % 360
+    return 0.5 * (d1 + d1[:, idx])
 
 
 def _edac_wedge_to_1deg(th_src: np.ndarray, ph_step: float, n_fold: int, wedge: np.ndarray, th_dst: np.ndarray, *, twin: float = 0.0, sigma_deg: float = 2.0) -> np.ndarray:
@@ -340,7 +366,7 @@ def _plot_4way_polar_cuts(ag_item: Dict[str, Any], pore_item: Dict[str, Any], wi
     ax.plot(a44["phi"], a44["exp"], "o", color="#111827", ms=3.0, alpha=0.8, label="Exp (θ=44°)")
     ph91 = np.arange(91)
     ax.plot(ph91, ag_item["kt_disc"][44, :91], "-", color="#0072B2", lw=1.8, label="korringa+Taris (l=16)")
-    ax.plot(ph91, ag_item["edac_disc"][44, :91], "--", color="#009E73", lw=1.5, label="EDAC (l=15, R=5.5)")
+    ax.plot(ph91, ag_item["edac_disc"][44, :91], "--", color="#009E73", lw=1.5, label="EDAC (l=20, R=10.5)")
     ax.plot(ph91, ag_item["msspec_disc"][44, :91], ":", color="#D55E00", lw=1.7, label="MsSpec (R=7.0)")
     ax.set_title("(b) Ag(001) θ=44° ⟨101⟩ Ring (4-Code)", fontsize=9.0, fontweight="bold")
     ax.set_xlabel("Crystal azimuth φ − φ₀ (°)"); ax.set_ylabel("χ")
@@ -395,24 +421,35 @@ def main() -> int:
     print("=== 4-Code Publication Stereographic Suite (Exp / korringa+Taris / EDAC / MsSpec) ===", flush=True)
 
     # 1. Ag(001) ---------------------------------------------------------------
-    print("  [1/5] Ag(001) (KT R=7.0 l=16 | EDAC R=5.5 l=15 | MsSpec R=7.0)...", flush=True)
+    print("  [1/5] Ag(001) (KT R=7.0 l=16 | EDAC R=10.5 l=20 o=4 par | MsSpec R=7.0)...", flush=True)
     ag_kt = sp.run_ag001()
     th_f_ag = ag_kt["th_grid"]
     z_ag = np.load(sp.DATA_AG001_NPZ)
     th_e_ag, ph_e_ag, chi_e_ag = np.asarray(z_ag["theta"], float), np.asarray(z_ag["phi"], float) % 360.0, np.asarray(z_ag["chi_exp"], float)
     imfp_ag = tpp2m_imfp_A(1118.70, material="Ag")
     th_ed_ag = np.linspace(0.0, 70.0, 19)
-    ag_ed_tot = np.zeros((19, 23), dtype=np.float64)
-    dt_ag_ed = 0.0
-    for pidx in range(6):
-        cl_a, depth = sp._build_ag001_layer(5.5, pidx, 15)
-        w, dt = _run_edac_2d(cl_a.positions, list(cl_a.symbols), cl_a.emitter_index, "3d", 1118.70, 12.0, depth, 15, 225.0, imfp_ag, 0.0, 70.0, 19, 0.0, 88.0, 23, orders=4, pol="unpolarized")
-        ag_ed_tot += math.exp(-depth / imfp_ag) * w
-        dt_ag_ed += dt
-    ag_ed_1 = _edac_wedge_to_1deg(th_ed_ag, 4.0, 4, ag_ed_tot[:, :22], th_f_ag, sigma_deg=2.5)
+    ag_ed_tot = np.zeros((19, 22), dtype=np.float64)
+    t_ag0 = time.perf_counter()
+
+    def _ag_job(args: Tuple[int, str]) -> Tuple[int, np.ndarray]:
+        pidx, pol_s = args
+        cl_a, depth = sp._build_ag001_layer(10.5, pidx, 20)
+        w_p, _ = _run_edac_2d(
+            cl_a.positions, list(cl_a.symbols), cl_a.emitter_index,
+            "3d", 1118.70, 12.0, depth, 20, 225.0, imfp_ag,
+            0.0, 70.0, 19, 0.0, 84.0, 22,
+            orders=4, pol=pol_s, surface_on=True, movable=False,
+        )
+        return pidx, math.exp(-depth / imfp_ag) * 0.5 * w_p
+
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
+        for _, arr_p in ex.map(_ag_job, [(p, pl) for p in range(6) for pl in ("LPx", "LPy")]):
+            ag_ed_tot += arr_p
+    dt_ag_ed = (time.perf_counter() - t_ag0) * 1000.0
+    ag_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ed_ag, 4.0, 4, ag_ed_tot, th_f_ag, sigma_deg=2.5), 0.0)
     _, ag_ed_p0, ag_ed_r, ag_ed_ra = _align_ag001_raw(ag_ed_1, th_f_ag, th_e_ag, ph_e_ag, chi_e_ag)
-    # Align EDAC disc to crystal [100] frame (same orientation as Experiment, korringa, MsSpec)
-    ag_ed_al = np.roll(ag_ed_1, int(round(ag_ed_p0 - ag_kt["metrics"]["phi0_deg"])), axis=1)
+    # Keep EDAC disc directly in the exact [100] crystal frame (same frame as Conv_EYE R=10.5, Experiment, KT, MsSpec)
+    ag_ed_al = ag_ed_1
     z_ag_ms = np.load(AG_MAPS_NPZ)
     ag_paper_src = np.asarray(z_ag_ms["chi2d_R10p5_fine_aa"], float)[:71, :360]
     ag_paper_r = sp._pearson_r(ag_paper_src, ag_kt["exp_disc"])
@@ -451,7 +488,7 @@ def main() -> int:
     z_dl = np.load(sp.DATA_DELIMA_NPZ)
     hb_ms = json.loads(HBN_BOSS_JSON.read_text(encoding="utf-8"))
 
-    # Pore fresh EDAC (exact de Lima 2020 SI Table 1: R<=9.0, semi-movable, inc=60, V0=24, TD=496, Ek=162.0)
+    # Pore fresh EDAC (de Lima 2020 SI Table 1 + exact PEARL geometry: surface on, movable beta=60, LPx, dmax=5.5, imfp=5.5, V0=24, TD=496, l=10, o=8)
     th_p, mp = np.asarray(z_dl["th_pore"], float), np.asarray(z_dl["pore_exp_mask"], bool)
     p_exp, p_pub = np.asarray(z_dl["pore_exp_chi_ring"], float), np.asarray(z_dl["pore_sim_chi_ring"], float)
     cl_p_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site="pore", d_n_rh=2.19, corrugated=False, d_nb_override=0.07, matched_abn=False)
@@ -459,9 +496,13 @@ def main() -> int:
     ps = cl_p_ase.get_chemical_symbols()
     kp_m = np.linalg.norm(pp, axis=1) <= 9.0
     pp, ps = pp[kp_m], [ps[i] for i in range(len(ps)) if kp_m[i]]
-    th_p4 = np.linspace(4.0, 68.0, 17)
-    p_ed_w, dt_p_ed = _run_edac_2d(pp, ps, 0, "1s", 162.0, 24.0, 0.95, 9, 496.0, 5.5, 4.0, 68.0, 17, 0.0, 116.0, 30, orders=6, pol="LPx", inc_th=60.0, semi_movable=True)
-    p_ed_1 = _edac_wedge_to_1deg(th_p4, 4.0, 3, p_ed_w, th_p, twin=0.30, sigma_deg=2.5)
+    th_p2 = np.linspace(4.0, 68.0, 33)
+    p_ed_w, dt_p_ed = _run_edac_2d(
+        pp, ps, 0, "1s", 162.0, 24.0, 0.95, 10, 496.0, 5.5,
+        4.0, 68.0, 33, 0.0, 118.0, 60,
+        orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=60.0, dmax=5.50,
+    )
+    p_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_p2, 2.0, 3, p_ed_w, th_p, twin=0.30, sigma_deg=2.5), 90.0)
     p_ed_al, _, p_ed_r, _ = sp._best_align_1deg(p_ed_1, p_exp, mask=mp, step=1)
     _, _, p_ed_vs_pub, _ = sp._best_align_1deg(p_ed_1, p_pub, mask=mp, step=1)
     p_pub_al, _, p_pub_r, _ = sp._best_align_1deg(p_pub, p_exp, mask=mp, step=1)
@@ -489,22 +530,29 @@ def main() -> int:
     }
     print(f"    -> Pore KT r={pore_kt['metrics']['r_exp']:.3f} | EDAC fresh r={p_ed_r:.3f} (vs pub {p_ed_vs_pub:.3f}, {dt_p_ed:.0f} ms) | MsSpec r={p_ms_r:.3f}", flush=True)
 
-    # Wire fresh EDAC (exact de Lima 2020 SI Table 1: hcp/top + fcc/hcp, R<=9.0, semi-movable, inc=60, V0=21.5, TD=248, Ek=162.7)
+    # Wire fresh EDAC (de Lima 2020 SI Table 1 per-site + exact PEARL geometry: surface on, movable beta=60, LPx, dmax=5.0, d_nb=-0.01, l=10, o=8)
     th_w, mw = np.asarray(z_dl["th_wire"], float), np.asarray(z_dl["wire_exp_mask"], bool)
     w_exp, w_pub = np.asarray(z_dl["wire_exp_chi_ring"], float), np.asarray(z_dl["wire_sim_chi_ring"], float)
-    th_w4 = np.linspace(4.0, 82.0, 20)
-    w_ed_sum = np.zeros((20, 30), dtype=np.float64)
+    th_w2 = np.linspace(4.0, 82.0, 40)
+    w_ed_sum = np.zeros((40, 60), dtype=np.float64)
     dt_w_ed = 0.0
-    for site in ("wire_hcp", "wire_fcc"):
-        cl_w_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site=site, d_n_rh=2.94, corrugated=False, d_nb_override=0.01, matched_abn=False)
+    for site, v0_s, td_s, zs_s, imfp_s in (
+        ("wire_hcp", 25.0, 248.0, 0.95, 3.81),
+        ("wire_fcc", 18.0, 181.0, 0.94, 3.69),
+    ):
+        cl_w_ase = rve.build_hbn_rh111_cluster(n_atoms=160, site=site, d_n_rh=2.94, corrugated=False, d_nb_override=-0.01, matched_abn=False)
         wp = cl_w_ase.get_positions() - cl_w_ase.get_positions()[0]
         ws = cl_w_ase.get_chemical_symbols()
         kw_m = np.linalg.norm(wp, axis=1) <= 9.0
         wp, ws = wp[kw_m], [ws[i] for i in range(len(ws)) if kw_m[i]]
-        ww, dtw = _run_edac_2d(wp, ws, 0, "1s", 162.7, 21.5, 0.95, 9, 248.0, 5.5, 4.0, 82.0, 20, 0.0, 116.0, 30, orders=6, pol="LPx", inc_th=60.0, semi_movable=True)
+        ww, dtw = _run_edac_2d(
+            wp, ws, 0, "1s", 162.7, v0_s, zs_s, 10, td_s, imfp_s,
+            4.0, 82.0, 40, 0.0, 118.0, 60,
+            orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=60.0, dmax=5.00,
+        )
         w_ed_sum += 0.5 * ww
         dt_w_ed += dtw
-    w_ed_1 = _edac_wedge_to_1deg(th_w4, 4.0, 3, w_ed_sum, th_w, twin=0.30, sigma_deg=2.5)
+    w_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_w2, 2.0, 3, w_ed_sum, th_w, twin=0.30, sigma_deg=2.5), 90.0)
     w_ed_al, _, w_ed_r, _ = sp._best_align_1deg(w_ed_1, w_exp, mask=mw, step=1)
     _, _, w_ed_vs_pub, _ = sp._best_align_1deg(w_ed_1, w_pub, mask=mw, step=1)
     w_pub_al, _, w_pub_r, _ = sp._best_align_1deg(w_pub, w_exp, mask=mw, step=1)
@@ -533,16 +581,21 @@ def main() -> int:
     print(f"    -> Wire KT r={wire_kt['metrics']['r_exp']:.3f} | EDAC fresh r={w_ed_r:.3f} (vs pub {w_ed_vs_pub:.3f}, {dt_w_ed:.0f} ms) | MsSpec r={w_ms_r:.3f}", flush=True)
 
     # 4. 2H-MoS2/Au(111) -------------------------------------------------------
-    print("  [4/5] 2H-MoS2/Au(111) (KT l=12 | EDAC l=12 | MsSpec MT l=14)...", flush=True)
+    print("  [4/5] 2H-MoS2/Au(111) (KT l=12 | EDAC SuperESCA R=10 V0=6 l=14 b=70 LPx | MsSpec MT l=14)...", flush=True)
     mos2_kt = sp.run_mos2()
     th_f_m = mos2_kt["th_grid"]
     z_m = np.load(sp.DATA_MOS2_NPZ)
     r_d_m, az_d_m, chi_r_m = np.asarray(z_m["r_disc"], float), np.asarray(z_m["azimuth_deg"], float) % 360.0, np.asarray(z_m["chi"], float)
     th_d_m = np.degrees(2.0 * np.arctan(r_d_m * math.tan(0.5 * math.radians(79.3))))
-    cl_m = sp._build_tmd("Mo", 3.160, 1.586, "3d", radius_A=6.8, l_max=12)
+    cl_m = sp._build_tmd("Mo", 3.170, 1.585, "3d", radius_A=10.0, l_max=14)
     th_m4 = np.linspace(0.0, 70.0, 19)
-    m_ed_w, dt_m_ed = _run_edac_2d(cl_m.positions, list(cl_m.symbols), cl_m.emitter_index, "3d", 130.0, 10.0, 1.586, 12, 475.0, tpp2m_imfp_A(130.0, material="Mo"), 0.0, 70.0, 19, 0.0, 116.0, 30, orders=6, pol="unpolarized")
-    m_ed_1 = _edac_wedge_to_1deg(th_m4, 4.0, 3, m_ed_w, th_f_m, sigma_deg=2.0)
+    m_ed_w, dt_m_ed = _run_edac_2d(
+        cl_m.positions, list(cl_m.symbols), cl_m.emitter_index,
+        "3d", 130.0, 6.0, 1.585, 14, 475.0, tpp2m_imfp_A(130.0, material="Mo"),
+        0.0, 70.0, 19, 0.0, 116.0, 30,
+        orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=70.0,
+    )
+    m_ed_1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_m4, 4.0, 3, m_ed_w, th_f_m, sigma_deg=2.0), 30.0)
     m_ed_al, _, _, m_ed_r, m_ed_rc = _align_mos2_px(m_ed_1, th_f_m, th_d_m, az_d_m, chi_r_m)
     z_m_fp = np.load(FP_MOS2_CACHE)
     m_ms_src = np.asarray(z_m_fp["mos2_X_mt_s2"], float)  # (24, 181)
@@ -586,7 +639,7 @@ def main() -> int:
     print(f"    -> MoS2 KT r={mos2_kt['metrics']['r_38999px']:.3f} | EDAC r={m_ed_r:.3f} ({dt_m_ed:.0f} ms) | MsSpec r={m_ms_r:.3f}", flush=True)
 
     # 5. 2H-WS2/Au(111) --------------------------------------------------------
-    print("  [5/5] 2H-WS2/Au(111) (KT l=12 | EDAC l=12 | MsSpec MT)...", flush=True)
+    print("  [5/5] 2H-WS2/Au(111) (KT l=12 | EDAC SuperESCA R=8 V0=8 l=12 b=70 LPx | MsSpec MT)...", flush=True)
     ws2_kt = sp.run_ws2()
     th_f_w = ws2_kt["th_grid"]
     z_w = np.load(sp.DATA_WS2_NPZ)
@@ -594,10 +647,15 @@ def main() -> int:
     chi_o = np.asarray(z_w["chi_orange"], float)
     rgi_wo = RegularGridInterpolator((0.5 * (tb[:-1] + tb[1:]), np.append(0.5 * (pb[:-1] + pb[1:]), 361.0)), np.hstack([chi_o, chi_o[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
     exp_wo1 = rgi_wo(np.stack(np.meshgrid(th_f_w, np.arange(360.0), indexing="ij"), axis=-1))
-    cl_w = sp._build_tmd("W", 3.153, 1.571, "4f", radius_A=6.8, l_max=12)
+    cl_w = sp._build_tmd("W", 3.153, 1.571, "4f", radius_A=8.0, l_max=12)
     th_ws4 = np.linspace(1.0, 71.0, 19)
-    w_tmd_ed, dt_wt_ed = _run_edac_2d(cl_w.positions, list(cl_w.symbols), cl_w.emitter_index, "4f", 137.0, 10.0, 1.571, 12, 450.0, tpp2m_imfp_A(137.0, material="W"), 1.0, 71.0, 19, 0.0, 116.0, 30, orders=6, pol="unpolarized")
-    w_tmd_ed1 = _edac_wedge_to_1deg(th_ws4, 4.0, 3, w_tmd_ed, th_f_w, sigma_deg=2.0)
+    w_tmd_ed, dt_wt_ed = _run_edac_2d(
+        cl_w.positions, list(cl_w.symbols), cl_w.emitter_index,
+        "4f", 137.0, 8.0, 1.571, 12, 450.0, tpp2m_imfp_A(137.0, material="W"),
+        1.0, 71.0, 19, 0.0, 116.0, 30,
+        orders=8, pol="LPx", surface_on=True, movable=True, beta_deg=70.0,
+    )
+    w_tmd_ed1 = _sym_mirror_1deg(_edac_wedge_to_1deg(th_ws4, 4.0, 3, w_tmd_ed, th_f_w, sigma_deg=2.0), 30.0)
     w_tmd_ed_al, _, w_tmd_ed_r, _ = sp._best_align_1deg(w_tmd_ed1, exp_wo1, step=1)
     w_tmd_ed_rc = sp._rchi(w_tmd_ed_al, exp_wo1)
     z_w_fp = np.load(FP_WS2_CACHE)
