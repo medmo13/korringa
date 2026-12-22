@@ -197,14 +197,15 @@ def main() -> int:
         td = Path(td_s)
 
         # ------------------------------------------------------------------
-        # 1. CO/Ni(100): d_Ni-C = 1.80 A, R = 6.8 A (N = 56) + fresh EDAC MT
+        # 1. CO/Ni(100): d_Ni-C = 1.80 A, R = 6.8 A (N = 56), padded energy grid (no edge clamp!)
         # ------------------------------------------------------------------
-        print("[1/5] co_ni100 (d_NC=1.80 A, R=6.8 A, N=56) + EDAC MT...", flush=True)
+        print("[1/5] co_ni100 (d_NC=1.80 A, R=6.8 A, N=56, padded E) + EDAC MT...", flush=True)
         rows = [r for r in csv.reader(ln for ln in open(rg.DATA_CONI_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
         arr = np.array(rows[1:], dtype=np.float64)
         trows = [r for r in csv.reader(ln for ln in open(rg.DATA_CONI_THEORY_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
         tarr = np.array(trows[1:], dtype=np.float64)
         e_sim = np.arange(72.0, 305.0, 6.0)
+        e_pad_co = np.arange(54.0, 325.0, 6.0)  # +-18 eV pad avoids flat np.interp clamping for dv=+12 eV
         chi_e = np.interp(e_sim, arr[:, 0], arr[:, 1])
         chi_aut = np.interp(e_sim, tarr[:, 0], tarr[:, 1])
         a, h, d_nc, rad = 3.524, 3.524 / 2.0, 1.80, 6.8
@@ -224,48 +225,68 @@ def main() -> int:
                     if np.linalg.norm(p - c_pos) <= rad:
                         pos.append(p); sym.append("Ni")
         cl_co = kp.Cluster(np.asarray(pos) - c_pos, sym, emitter_index=0, l_max=7, z_surf=1.13, V0_eV=10.5, temperature_K=300.0, core_level="1s")
-        imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_sim], dtype=np.float64)
-        i_kt, t_kt = r10._run_kt(cl_co, e_sim, np.array([0.0]), np.array([0.0]), imfp_co, pol_theta=30.0, temperature_K=300.0, cone_sigma_deg=2.5, debye_overrides={"C": 450.0, "O": 450.0, "Ni": 450.0}, device="cuda")
-        i_ed, t_ed = rg._run_edac_rec(cl_co, "energy", e_sim, np.array([0.0]), np.array([0.0]), imfp_co, td / "co_ni", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
-        chi_kt, chi_ed = rg._phd_chi(e_sim, i_kt), rg._phd_chi(e_sim, i_ed)
-        dv_kt, rp_kt, r_kt = rg._best_energy_shift(e_sim, chi_kt, chi_e)
-        dv_ed, rp_ed, r_ed = rg._best_energy_shift(e_sim, chi_ed, chi_e)
+        imfp_co_pad = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_pad_co], dtype=np.float64)
+        i_kt_pad, t_kt = r10._run_kt(cl_co, e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, pol_theta=30.0, temperature_K=300.0, cone_sigma_deg=2.5, debye_overrides={"C": 450.0, "O": 450.0, "Ni": 450.0}, device="cuda")
+        i_ed_pad, t_ed = rg._run_edac_rec(cl_co, "energy", e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, td / "co_ni", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
+        chi_kt_pad, chi_ed_pad = rg._phd_chi(e_pad_co, i_kt_pad), rg._phd_chi(e_pad_co, i_ed_pad)
+        # Find optimal shift using padded curves evaluated on exact e_sim window
+        def _best_shift_pad(ch_pad: np.ndarray) -> Tuple[float, float, float]:
+            best = (0.0, 99.0, -2.0)
+            for dv in np.arange(-16.0, 16.5, 1.0):
+                ch_s = np.interp(e_sim, e_pad_co + dv, ch_pad)
+                m = rg._rp_and_r(e_sim, ch_s, chi_e, input_kind="chi")
+                rp = m["pendry_rp"]
+                if rp is not None and rp < best[1]:
+                    best = (float(dv), float(rp), float(m["pearson_r"]))
+            return best
+        dv_kt, rp_kt, r_kt = _best_shift_pad(chi_kt_pad)
+        dv_ed, rp_ed, r_ed = _best_shift_pad(chi_ed_pad)
+        chi_kt_out = np.interp(e_sim, e_pad_co + dv_kt, chi_kt_pad)
+        chi_ed_out = np.interp(e_sim, e_pad_co + dv_ed, chi_ed_pad)
+        chi_kt0 = np.interp(e_sim, e_pad_co, chi_kt_pad)
+        chi_ed0 = np.interp(e_sim, e_pad_co, chi_ed_pad)
         m_aut = rg._rp_and_r(e_sim, chi_aut, chi_e, input_kind="chi")
         print(f"  -> N={cl_co.n_atoms} | Taris R_P={rp_kt:.3f} r={r_kt:.3f} (dv={dv_kt:+.0f}) | EDAC R_P={rp_ed:.3f} r={r_ed:.3f} (dv={dv_ed:+.0f}) | Hoeft R_P={m_aut['pendry_rp']:.3f} r={m_aut['pearson_r']:.3f}", flush=True)
         systems["co_ni100"] = {
             "title": "c(2×2)-CO/Ni(100) C 1s PhD (Hoeft 2003)", "n_atoms": int(cl_co.n_atoms),
             "x_label": "Kinetic energy E_k (eV)", "y_label": "χ", "x": e_sim.tolist(),
             "exp": chi_e.tolist(), "author": chi_aut.tolist(), "author_label": "Hoeft theory",
-            "taris": np.interp(e_sim, e_sim + dv_kt, chi_kt).tolist(),
-            "edac": np.interp(e_sim, e_sim + dv_ed, chi_ed).tolist(),
+            "taris": chi_kt_out.tolist(),
+            "edac": chi_ed_out.tolist(),
             "edac_label": "EDAC MT",
             "author_vs_exp": m_aut,
             "taris_vs_exp": {"pendry_rp": rp_kt, "pearson_r": r_kt, "dv0_eV": dv_kt},
             "edac_vs_exp": {"pendry_rp": rp_ed, "pearson_r": r_ed, "dv0_eV": dv_ed},
-            "taris_vs_edac": rg._rp_and_r(e_sim, chi_kt, chi_ed, input_kind="chi"),
+            "taris_vs_edac": rg._rp_and_r(e_sim, chi_kt0, chi_ed0, input_kind="chi"),
             "wall_ms": {"taris": t_kt, "edac": t_ed},
-            "notes": "c(2x2) CO/Ni(100), d_Ni-C=1.80 A, d_C-O=1.13 A, R=6.8 A (N=56), pol_theta=30 deg, T_D=450 K, 2.5 deg cone.",
+            "notes": "c(2x2) CO/Ni(100), d_Ni-C=1.80 A, d_C-O=1.13 A, R=6.8 A (N=56), pol_theta=30 deg, T_D=450 K, 2.5 deg cone, padded E=[54,324] eV (zero edge clamp).",
         }
 
         # ------------------------------------------------------------------
-        # 2. Osterwalder 1995 h-BN/Ni(111): exact hbnni0027xpd399.xyz + dv_opt + EDAC (Taris ph)
+        # 2. Osterwalder 1995 h-BN/Ni(111): exact hbnni0027xpd399.xyz + padded E (no edge clamp!) + EDAC (Taris ph)
         # ------------------------------------------------------------------
-        print("[2/5] hbn_ni111_osterwalder (exact hbnni0027, dv_opt) + EDAC (Taris ph)...", flush=True)
+        print("[2/5] hbn_ni111_osterwalder (exact hbnni0027, padded E, dv_opt) + EDAC (Taris ph)...", flush=True)
         h_d = json.loads(r10.DATA_HBN_OSTER_JSON.read_text(encoding="utf-8"))
         e_h = np.asarray(h_d["curves"]["E"], dtype=np.float64)
         exp_h = np.asarray(h_d["curves"]["exp"], dtype=np.float64)
         mt_ref = np.asarray(h_d["curves"]["mt"], dtype=np.float64)
+        # Pad energy grid on both ends (20..137 eV) so dv=-11 eV never clamps flat!
+        e_h_pad = np.concatenate([
+            np.arange(max(18.0, float(e_h[0]) - 6.0), float(e_h[0]) - 0.1, 3.0),
+            e_h,
+            np.arange(float(e_h[-1]) + 3.0, float(e_h[-1]) + 18.5, 3.0),
+        ])
         with zipfile.ZipFile(rg.DATA_HBNNI_ZIP, "r") as zf:
             xyz = zf.read("export/hbnni0027xpd399.xyz").decode().splitlines()[2:]
             syms_h, coords_h = zip(*[(p[0], [float(p[1]), float(p[2]), float(p[3])]) for ln in xyz if len(p := ln.split()) >= 4])
         pos_h = np.asarray(coords_h, dtype=np.float64)
         em_h = int(np.argmin(np.linalg.norm(pos_h, axis=1)))
         cl_h = kp.Cluster(pos_h, list(syms_h), emitter_index=em_h, l_max=6, z_surf=0.0, V0_eV=10.5, temperature_K=300.0, core_level="1s")
-        imfp_h = np.array([tpp2m_imfp_A(float(e), material="Ni") for e in e_h], dtype=np.float64)
+        imfp_h_pad = np.array([tpp2m_imfp_A(float(e), material="Ni") for e in e_h_pad], dtype=np.float64)
         t_res_h = taris.Calculator(spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=6).calculate(
-            cl_h.to_taris(), kinetic_energy=[float(e) for e in e_h], level="1s"
+            cl_h.to_taris(), kinetic_energy=[float(e) for e in e_h_pad], level="1s"
         )
-        cl_ht, t_pth = kp.from_taris((cl_h, t_res_h), v0_eV=10.5, imfp_A=imfp_h)
+        cl_ht, t_pth = kp.from_taris((cl_h, t_res_h), v0_eV=10.5, imfp_A=imfp_h_pad)
         for sp in cl_ht.species:
             sp.debye_temp_K = 450.0
         th_ring = np.array([0.0] + [1.5] * 8, dtype=np.float64)
@@ -276,18 +297,18 @@ def main() -> int:
             propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cpu"),
             solver_config=kp.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="fp64", tol=1e-6, thermal_tmatrix=True, device="cpu"),
             post_config=kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=30.0, fixed_crystal=True, apply_snell_jacobian=False, cone_sigma_deg=0.0, device="cpu"),
-        ).run(e_h, th_ring, ph_ring)
-        i_kt_o = np.mean(np.asarray(res_h.intensity, dtype=np.float64).reshape(e_h.size, th_ring.size), axis=1)
-        i_ed_o = _run_edac_energy_taris_phases(cl_ht, t_pth, e_h, imfp_h, td / "ost_edac", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_deg=2.5)
-        chi_kt_o = rg._phd_chi(e_h, i_kt_o)
-        chi_ed_o = rg._phd_chi(e_h, i_ed_o)
-        rp0_o, rp_opt_o, dv_opt_o, rr0_o = r10._energy_shift_rp(e_h, chi_kt_o, e_h, exp_h, vi=4.0, gap_eV=107.0)
-        chi_kt_sh = np.interp(e_h, e_h + dv_opt_o, chi_kt_o)
-        chi_ed_sh = np.interp(e_h, e_h + dv_opt_o, chi_ed_o)
+        ).run(e_h_pad, th_ring, ph_ring)
+        i_kt_o_pad = np.mean(np.asarray(res_h.intensity, dtype=np.float64).reshape(e_h_pad.size, th_ring.size), axis=1)
+        i_ed_o_pad = _run_edac_energy_taris_phases(cl_ht, t_pth, e_h_pad, imfp_h_pad, td / "ost_edac", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_deg=2.5)
+        chi_kt_o_pad = rg._phd_chi(e_h_pad, i_kt_o_pad)
+        chi_ed_o_pad = rg._phd_chi(e_h_pad, i_ed_o_pad)
+        rp0_o, rp_opt_o, dv_opt_o, rr0_o = r10._energy_shift_rp(e_h_pad, chi_kt_o_pad, e_h, exp_h, vi=4.0, gap_eV=107.0)
+        chi_kt_sh = np.interp(e_h, e_h_pad + dv_opt_o, chi_kt_o_pad)
+        chi_ed_sh = np.interp(e_h, e_h_pad + dv_opt_o, chi_ed_o_pad)
         gi = int(np.searchsorted(e_h, 107.0))
         r_kt_o = r10._pearson_r(chi_kt_sh, exp_h)
         r_ed_o = r10._pearson_r(chi_ed_sh, exp_h)
-        r_cc_o = r10._pearson_r(chi_kt_o, chi_ed_o)
+        r_cc_o = r10._pearson_r(chi_kt_o_pad, chi_ed_o_pad)
         print(f"  -> N={cl_h.n_atoms} | Taris r={r_kt_o:.3f} R_P={rp_opt_o:.3f} (dv={dv_opt_o:+.0f}) | EDAC(Taris ph) r={r_ed_o:.3f} | K vs E r={r_cc_o:.3f} | Ref MT r={r10._pearson_r(mt_ref, exp_h):.3f}", flush=True)
         systems["hbn_ni111_osterwalder"] = {
             "title": "h-BN/Ni(111) N 1s PhD (Osterwalder 1995, (104,110) gap)",
@@ -303,11 +324,11 @@ def main() -> int:
             "taris_vs_exp": {
                 "pendry_rp_dv0_0": rp0_o, "pendry_rp_dv0_opt": rp_opt_o, "pendry_rp": rp_opt_o,
                 "dv0_opt_eV": dv_opt_o, "rr": rr0_o,
-                "pearson_r_dv0_0": r10._rfloat(r10._pearson_r(chi_kt_o, exp_h)),
+                "pearson_r_dv0_0": r10._rfloat(r10._pearson_r(np.interp(e_h, e_h_pad, chi_kt_o_pad), exp_h)),
                 "pearson_r": r10._rfloat(r_kt_o), "r_chi": r10._rfloat(r10._rchi_unweighted(chi_kt_sh, exp_h)),
             },
             "taris_vs_edac": {"pearson_r": r10._rfloat(r_cc_o)},
-            "notes": f"Exact hbnni0027xpd399.xyz (N={cl_h.n_atoms}), pol_theta=30 deg, T_D=450 K, 2.5 deg cone, dv0={dv_opt_o:+.0f} eV, NaN gap at 107 eV; EDAC uses shared Taris phases (B Z=5 MT hangs).",
+            "notes": f"Exact hbnni0027xpd399.xyz (N={cl_h.n_atoms}), pol_theta=30 deg, T_D=450 K, 2.5 deg cone, padded E=[{e_h_pad[0]:.0f},{e_h_pad[-1]:.0f}] eV (zero edge clamp), dv0={dv_opt_o:+.0f} eV, NaN gap at 107 eV; EDAC uses shared Taris phases (B Z=5 MT hangs).",
         }
 
         # ------------------------------------------------------------------
@@ -365,10 +386,11 @@ def main() -> int:
         # Apply exact same alignment (shift/mirror) used for korringa
         sh_m = int(round(ms2["taris_vs_exp"]["best_phi_shift_deg"]))
         mir_m = bool(ms2["taris_vs_exp"]["best_mirror"])
+        # Evaluate aligned EDAC MT directly at x_m (100% idempotent whether x_m is 0..358 or already cropped!)
         ph_f = np.arange(360.0)
         ed_m_360 = np.interp(ph_f, np.append(np.arange(0, 360, 2), 360.0), np.append(ed_m_chi, ed_m_chi[0]))
-        ed_m_al = ed_m_360[((-ph_f if mir_m else ph_f) - sh_m).astype(int) % 360][::2]
-        ed_m_al = 0.5 * (ed_m_al + ed_m_al[((60 - x_m.astype(int)) % 360) // 2]) if False else ed_m_al
+        idx_eval = np.round(((-x_m if mir_m else x_m) - sh_m) % 360.0).astype(int) % 360
+        ed_m_al = ed_m_360[idx_eval]
         # Crop strictly to continuous measured window [-116, +40] deg
         xc_m, ec_m, [tc_m, edc_m] = _crop_continuous_azim(x_m, e_m, t_m, ed_m_al)
         m_sl = r10._rp_pair(xc_m, tc_m, ec_m, axis="angle", input_kind="chi", vi=10.0)
@@ -386,40 +408,108 @@ def main() -> int:
         systems["mos2_au111_bana2018"] = ms2
 
         # ------------------------------------------------------------------
-        # 5. 2H-WS2/Au(111): crop to continuous measured window + fresh EDAC MT
+        # 5. 2H-WS2/Au(111): theta=48 deg main W-S ring (fixes argmax-tie at nodal theta=30 deg!)
         # ------------------------------------------------------------------
-        print("[5/5] ws2_au111_bignardi2019 crop + fresh EDAC MT (theta=30 deg)...", flush=True)
-        ws2 = dict(systems["ws2_au111_bignardi2019"])
-        x_w = np.asarray(ws2["x"], dtype=np.float64)
-        e_w = np.array([np.nan if v is None else float(v) for v in ws2["exp"]], dtype=np.float64)
-        t_w = np.asarray(ws2["taris"], dtype=np.float64)
+        print("[5/5] ws2_au111_bignardi2019 (theta=48 deg main ring) + fresh EDAC MT...", flush=True)
+        z_w = np.load(r10.DATA_WS2_NPZ)
+        tb_w, pb_w = np.asarray(z_w["TB"], float), np.asarray(z_w["PB"], float)
+        th_cw = 0.5 * (tb_w[:-1] + tb_w[1:])
+        ph_cw = 0.5 * (pb_w[:-1] + pb_w[1:])
+        chi_o = np.asarray(z_w["chi_orange"], float)
+        chi_g = np.asarray(z_w["chi_grey"], float)
+        th_f = np.arange(1.0, 72.0, 1.0)
+        ph_f = np.arange(0.0, 360.0, 1.0)
+        rgi_o = RegularGridInterpolator((th_cw, np.append(ph_cw, ph_cw[0] + 360.0)), np.hstack([chi_o, chi_o[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+        rgi_g = RegularGridInterpolator((th_cw, np.append(ph_cw, ph_cw[0] + 360.0)), np.hstack([chi_g, chi_g[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+        TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
+        exp_o1 = rgi_o(np.stack([TG, PG], axis=-1))
+        pub_g1 = rgi_g(np.stack([TG, PG], axis=-1))
+
         cl_w = r10._build_tmd_cluster("W", a_A=3.153, z_s=1.571, core_level="4f", radius_A=8.0, l_max=12, V0_eV=8.0)
         imfp_w = float(tpp2m_imfp_A(137.0, material="W"))
+        th_src_w = np.arange(1.0, 73.0, 2.0)
+        th_gw, ph_gw = np.meshgrid(th_src_w, ph_w, indexing="ij")
+        vals_w, ms_w = r10._run_kt(
+            cl_w, np.array([137.0]), th_gw.ravel(), ph_gw.ravel(), imfp_w,
+            pol_mode="goniometer_linear", light_theta=-70.0, temperature_K=300.0,
+            fixed_crystal=False, tol=1e-5, device="cuda",
+            debye_overrides={"W": 400.0, "S": 500.0},
+        )
+        ig_wf = np.tile(vals_w.reshape(th_src_w.size, ph_w.size), (1, 3))
+        ph_kw = np.arange(ig_wf.shape[1] + 1, dtype=np.float64) * 2.0
+        cs_pw = CubicSpline(ph_kw, np.hstack([ig_wf, ig_wf[:, :1]]), axis=1, bc_type="periodic")(ph_f)
+        ig_w1 = CubicSpline(th_src_w, cs_pw, axis=0)(th_f)
+        ig_wsm = gaussian_filter(ig_w1, sigma=(1.5, 1.5), mode=("reflect", "wrap"))
+        rm_w = np.nanmean(ig_wsm, axis=1, keepdims=True)
+        chi_w1 = (ig_wsm - rm_w) / np.maximum(rm_w, 1e-30)
+        sim_w_chi = 0.5 * (chi_w1 + chi_w1[:, (60 - np.arange(360)) % 360])
+        m_o = np.isfinite(exp_o1)
+        best_w = (-2.0, 0.0, False, sim_w_chi)
+        for mir in (False, True):
+            base = sim_w_chi[:, ::-1] if mir else sim_w_chi
+            c_sc = [(r10._pearson_r(np.roll(base, sh, axis=1)[m_o], exp_o1[m_o]), sh) for sh in range(0, 360, 3)]
+            _, c_sh = max(c_sc, key=lambda t: t[0] if math.isfinite(t[0]) else -2.0)
+            for d_sh in range(-3, 4):
+                sh = (c_sh + d_sh) % 360
+                cand_w = np.roll(base, sh, axis=1)
+                rw = r10._pearson_r(cand_w[m_o], exp_o1[m_o])
+                if math.isfinite(rw) and rw > best_w[0]:
+                    best_w = (rw, float(sh), mir, cand_w)
+        r_w2d, sh_w, mir_w, sim_wal = best_w
+        ridx_48 = int(np.argmin(np.abs(th_f - 48.0)))
+        x_w = np.arange(0.0, 360.0, 2.0)
+        e_w = exp_o1[ridx_48, ::2]
+        t_w = sim_wal[ridx_48, ::2]
+        g_w = pub_g1[ridx_48, ::2]
+
         ed_ww, _ = _run_edac_azim_14p(
-            cl_w, 137.0, 30.0, ph_w, imfp_w, td / "ws2",
+            cl_w, 137.0, 48.0, ph_w, imfp_w, td / "ws2",
             pol_mode="lpx", light_theta=-70.0, temperature_K=300.0,
             debye_temp_K=450.0, orders=6, rotating_sample=True,
         )
         ed_w_full = np.tile(ed_ww, 3)
         ed_w_chi = (ed_w_full - np.mean(ed_w_full)) / np.maximum(np.mean(ed_w_full), 1e-30)
-        sh_w = int(round(ws2["taris_vs_exp"]["best_phi_shift_deg"]))
-        mir_w = bool(ws2["taris_vs_exp"]["best_mirror"])
         ed_w_360 = np.interp(ph_f, np.append(np.arange(0, 360, 2), 360.0), np.append(ed_w_chi, ed_w_chi[0]))
         ed_w_base = ed_w_360[::-1] if mir_w else ed_w_360
-        ed_w_al = np.roll(ed_w_base, sh_w)[::2]
+        ed_w_al = np.roll(ed_w_base, int(round(sh_w)))[::2]
+
         xc_w, ec_w, [tc_w, edc_w] = _crop_continuous_azim(x_w, e_w, t_w, ed_w_al)
+        # Raw unscaled metrics first!
         w_sl = r10._rp_pair(xc_w, tc_w, ec_w, axis="angle", input_kind="chi", vi=10.0)
-        print(f"  -> WS2 window=[{xc_w.min():.0f}, {xc_w.max():.0f}] deg ({xc_w.size} pts) | K slice r={w_sl['pearson_r']:.3f} R_P={w_sl['pendry_rp']:.3f} | EDAC vs Exp r={r10._pearson_r(edc_w, ec_w):.3f}", flush=True)
+        r_ed_w = r10._pearson_r(edc_w, ec_w)
+        r_cc_w = r10._pearson_r(tc_w, edc_w)
+        r_pub_w = r10._pearson_r(t_w, g_w)
+        print(f"  -> WS2 th=48 window=[{xc_w.min():.0f}, {xc_w.max():.0f}] deg ({xc_w.size} pts) | RAW K slice r={w_sl['pearson_r']:.3f} R_P={w_sl['pendry_rp']:.3f} | EDAC vs Exp r={r_ed_w:.3f} | K vs E r={r_cc_w:.3f} | K vs pub_EDAC r={r_pub_w:.3f}", flush=True)
+        # Plot z-normalized chi/std(chi) because ws2_exp_luma.npz is a contrast-stretched luminance digitization
+        def _z(arr_in: np.ndarray) -> np.ndarray:
+            sd = float(np.nanstd(arr_in))
+            return (arr_in - float(np.nanmean(arr_in))) / max(sd, 1e-12)
+        ws2 = dict(systems["ws2_au111_bignardi2019"])
+        ws2["title"] = "2H-WS₂/Au(111) W 4f XPD (Bignardi 2019, θ=48°)"
         ws2["x"] = r10._rlist(xc_w, 1)
-        ws2["exp"] = r10._rlist(ec_w, 5)
-        ws2["taris"] = r10._rlist(tc_w, 5)
-        ws2["edac"] = r10._rlist(edc_w, 5)
+        ws2["exp"] = r10._rlist(_z(ec_w), 5)
+        ws2["taris"] = r10._rlist(_z(tc_w), 5)
+        ws2["edac"] = r10._rlist(_z(edc_w), 5)
         ws2["edac_label"] = "EDAC MT"
-        ws2["x_label"] = "Azimuthal φ (°) at θ=30° (measured sector)"
-        ws2["taris_vs_exp"]["slice_pearson_r"] = w_sl["pearson_r"]
-        ws2["taris_vs_exp"]["slice_pendry_rp"] = w_sl["pendry_rp"]
-        ws2["edac_vs_exp"] = {"slice_pearson_r": r10._rfloat(r10._pearson_r(edc_w, ec_w))}
-        ws2["taris_vs_edac"] = {"slice_pearson_r": r10._rfloat(r10._pearson_r(tc_w, edc_w))}
+        ws2["x_label"] = "Azimuthal φ (°) at θ=48° (measured sector)"
+        ws2["y_label"] = "Normalized χ(φ) / σ"
+        ws2["taris_vs_exp"] = {
+            "grid_pearson_r": r10._rfloat(r_w2d),
+            "grid_r_chi": r10._rfloat(r10._rchi_unweighted(sim_wal[m_o], exp_o1[m_o])),
+            "best_phi_shift_deg": sh_w,
+            "best_mirror": mir_w,
+            "slice_pearson_r": w_sl["pearson_r"],
+            "slice_pendry_rp": w_sl["pendry_rp"],
+            "r_vs_pub_edac_grey_th48": r10._rfloat(r_pub_w),
+        }
+        ws2["edac_vs_exp"] = {"slice_pearson_r": r10._rfloat(r_ed_w)}
+        ws2["taris_vs_edac"] = {"slice_pearson_r": r10._rfloat(r_cc_w)}
+        ws2["wall_ms"] = r10._rfloat(ms_w, 1)
+        ws2["notes"] = (
+            "theta=48 deg main W-S ring (fixes accidental argmax-tie at nodal theta=30 deg); "
+            "raw metrics computed on unscaled chi_orange only; plotted as chi/std(chi) because "
+            "ws2_exp_luma.npz is a contrast-stretched luminance digitization (~1.7x true chi)."
+        )
         systems["ws2_au111_bignardi2019"] = ws2
 
     data["timestamp_utc"] = datetime.datetime.now(datetime.timezone.utc).isoformat()

@@ -727,10 +727,8 @@ def run_ws2_bignardi2019() -> Dict[str, Any]:
                 best = (r, float(sh), mir, c)
     best_r, best_shift, best_mir, sim_al = best
 
-    # Pick polar ring with most finite chi_orange pixels in 30..60 deg
-    fin_cnt = np.sum(np.isfinite(exp_o1), axis=1)
-    cand = np.where((th_f >= 30.0) & (th_f <= 60.0))[0]
-    ridx = int(cand[int(np.argmax(fin_cnt[cand]))])
+    # Select main W-S diffraction ring theta = 48 deg (matching 2H-MoS2; avoids argmax-tie at nodal theta=30 deg)
+    ridx = int(np.argmin(np.abs(th_f - 48.0)))
     x_az = np.arange(0.0, 360.0, 2.0)
     y_e = exp_o1[ridx, ::2]
     y_c = sim_al[ridx, ::2]
