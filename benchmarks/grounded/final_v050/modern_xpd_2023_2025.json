@@ -1,10 +1,11 @@
 {
-  "timestamp_utc": "2026-12-22T20:45:36.661509+00:00",
+  "timestamp_utc": "2026-12-22T22:23:50.562138+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
   "M1_borophene_surfin2024": {
     "title": "\u03b2\u2081\u2082 Borophene / Ag(111) B 1s (135 eV, Surf. Interfaces 2024)",
     "doi": "10.1016/j.surfin.2024.104791",
+    "spec_hash": "ea62815c624901c4",
     "ek_eV": 135.0,
     "imfp_A": 4.516,
     "theta_deg": [
@@ -231,9 +232,9 @@
         "label": "B1 (CN=6)",
         "n_atoms": 66,
         "l_max": 8,
-        "korringa_ms": 467.0,
-        "edac_14p_ms": 689.0,
-        "speedup_vs_edac_14p": 1.48,
+        "korringa_ms": 890.5,
+        "edac_14p_ms": 188.4,
+        "speedup_vs_edac_14p": 0.21,
         "pearson_r_vs_edac": 0.9994,
         "r_mscd_eq14_vs_edac": 0.0006,
         "rms_delta_chi": 0.00684
@@ -242,9 +243,9 @@
         "label": "B2 (CN=5)",
         "n_atoms": 65,
         "l_max": 8,
-        "korringa_ms": 137.0,
-        "edac_14p_ms": 782.0,
-        "speedup_vs_edac_14p": 5.71,
+        "korringa_ms": 88.9,
+        "edac_14p_ms": 175.8,
+        "speedup_vs_edac_14p": 1.98,
         "pearson_r_vs_edac": 0.99922,
         "r_mscd_eq14_vs_edac": 0.00078,
         "rms_delta_chi": 0.00892
@@ -253,9 +254,9 @@
         "label": "B3 (CN=4)",
         "n_atoms": 64,
         "l_max": 8,
-        "korringa_ms": 201.2,
-        "edac_14p_ms": 717.2,
-        "speedup_vs_edac_14p": 3.56,
+        "korringa_ms": 77.7,
+        "edac_14p_ms": 173.1,
+        "speedup_vs_edac_14p": 2.23,
         "pearson_r_vs_edac": 0.99968,
         "r_mscd_eq14_vs_edac": 0.00032,
         "rms_delta_chi": 0.0053
@@ -445,10 +446,10 @@
     "ladder": [
       {
         "l_max": 4,
-        "korringa_ms": 41.3,
+        "korringa_ms": 15.0,
         "r_vs_l24": 0.93453,
         "r_mscd_vs_l24": 0.07254,
-        "edac_14p_ms": 71.0,
+        "edac_14p_ms": 23.4,
         "r_vs_edac": 0.73882,
         "chi_korringa": [
           -0.04504,
@@ -549,10 +550,10 @@
       },
       {
         "l_max": 8,
-        "korringa_ms": 30.3,
+        "korringa_ms": 15.0,
         "r_vs_l24": 0.925,
         "r_mscd_vs_l24": 0.075,
-        "edac_14p_ms": 223.0,
+        "edac_14p_ms": 52.3,
         "r_vs_edac": 0.65182,
         "chi_korringa": [
           0.03531,
@@ -653,7 +654,7 @@
       },
       {
         "l_max": 12,
-        "korringa_ms": 53.2,
+        "korringa_ms": 30.5,
         "r_vs_l24": 0.98645,
         "r_mscd_vs_l24": 0.0484,
         "edac_14p_ms": null,
@@ -710,7 +711,7 @@
       },
       {
         "l_max": 16,
-        "korringa_ms": 84.0,
+        "korringa_ms": 60.0,
         "r_vs_l24": 0.99274,
         "r_mscd_vs_l24": 0.00726,
         "edac_14p_ms": null,
@@ -767,7 +768,7 @@
       },
       {
         "l_max": 20,
-        "korringa_ms": 145.4,
+        "korringa_ms": 114.6,
         "r_vs_l24": 0.97886,
         "r_mscd_vs_l24": 0.0213,
         "edac_14p_ms": null,
@@ -824,7 +825,7 @@
       },
       {
         "l_max": 24,
-        "korringa_ms": 247.7,
+        "korringa_ms": 195.8,
         "r_vs_l24": 1.0,
         "r_mscd_vs_l24": 0.0,
         "edac_14p_ms": null,
@@ -881,5 +882,5 @@
       }
     ]
   },
-  "total_wall_s": 9.33
+  "total_wall_s": 4.63
 }

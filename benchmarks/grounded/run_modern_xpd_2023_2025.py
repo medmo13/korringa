@@ -60,6 +60,8 @@ for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR)):
 
 import korringa as kp
 from korringa.slab import tpp2m_imfp_A
+from korringa.verify import verify_cluster, verify_phase_export
+import specs as bench_specs
 import taris
 
 
@@ -147,7 +149,9 @@ def _run_edac_grid_single(
         dl = phase_table["delta_l"]
         lmax_i = int(cl.l_max)
         if use_a2t:
-            for tid_idx in sorted(set(a2t)):
+            exported_ids = sorted(set(a2t))
+            verify_phase_export(phase_table, exported_ids)
+            for tid_idx in exported_ids:
                 tid = 100 + tid_idx
                 vals = " ".join(f"{complex(d).real:.12e} {complex(d).imag:.12e}" for d in dl[0, tid_idx, : lmax_i + 1])
                 lines.extend([f"scatterer {tid} inline", f"1 {lmax_i} regular complex {vals}"])
@@ -308,73 +312,8 @@ def _run_korringa_taris(
 # ---------------------------------------------------------------------------
 # M1: beta12 Borophene / Ag(111) Builder (Exact 5-atom cell, d = 2.35 A)
 # ---------------------------------------------------------------------------
-
-def _build_beta12_borophene_ag111(
-    site_cn: int,
-    *,
-    radius_A: float = 6.2,
-    buckling_A: float = 0.0,
-    d_b_ag_A: float = 2.35,
-    l_max: int = 8,
-    V0_eV: float = 10.0,
-) -> kp.Cluster:
-    """Build beta12 borophene/Ag(111) cluster centered on CN=6 (B1), CN=5 (B2), or CN=4 (B3).
-
-    Exact lattice from Bignardi et al., Surf. Interfaces 51, 104791 (2024):
-      Ag(111) PBE a_Ag = 2.948 A, d_Ag111 = a_Ag * sqrt(2/3) = 2.4070 A.
-      beta12 rectangular cell: (a, sqrt(3)*a) = (2.948, 5.106) A, B-B = 1.702 A.
-      5 B atoms per cell: CN=6 at (0.5, 0.5), CN=5 at (0, 1/3) & (0, 2/3), CN=4 at (0.5, 1/6) & (0.5, 5/6).
-      Buckling amplitude Delta_z = z_max - z_min applied linearly by CN:
-        CN=6 at -Delta_z/2 (closest to Ag), CN=5 at 0, CN=4 at +Delta_z/2 (highest).
-    """
-    a = 2.948
-    b = math.sqrt(3.0) * a
-    d_ag = a * math.sqrt(2.0 / 3.0)
-    b_sites = [
-        (0.5, 1.0 / 6.0, 4),
-        (0.0, 1.0 / 3.0, 5),
-        (0.5, 0.5,       6),
-        (0.0, 2.0 / 3.0, 5),
-        (0.5, 5.0 / 6.0, 4),
-    ]
-    z_offset_map = {6: -0.5 * buckling_A, 5: 0.0, 4: +0.5 * buckling_A}
-    # Pick emitter fractional coords in unit cell (0, 0)
-    em_u, em_v, _ = next(s for s in b_sites if s[2] == site_cn)
-    em_xy = np.array([em_u * a, em_v * b])
-    em_z = d_b_ag_A + z_offset_map[site_cn]
-
-    pos: List[List[float]] = []
-    sym: List[str] = []
-    # Borophene layer
-    for ix in range(-3, 4):
-        for iy in range(-2, 3):
-            for u, v, cn in b_sites:
-                p = np.array([(ix + u) * a - em_xy[0], (iy + v) * b - em_xy[1], d_b_ag_A + z_offset_map[cn] - em_z])
-                if float(np.linalg.norm(p)) <= radius_A + 1e-6:
-                    pos.append(p.tolist())
-                    sym.append("B")
-    # 2 layers of Ag(111) below (centered relative to emitter)
-    a1 = np.array([a, 0.0])
-    a2 = np.array([0.5 * a, 0.5 * math.sqrt(3.0) * a])
-    for il in range(2):
-        z = -il * d_ag - em_z
-        sh = (il % 3) * (a1 + a2) / 3.0
-        for i in range(-4, 5):
-            for j in range(-4, 5):
-                xy = i * a1 + j * a2 + sh - em_xy
-                p = np.array([xy[0], xy[1], z])
-                if float(np.linalg.norm(p)) <= radius_A + 1e-6:
-                    pos.append(p.tolist())
-                    sym.append("Ag")
-    pos_arr = np.asarray(pos, dtype=np.float64)
-    em_idx = int(np.argmin(np.linalg.norm(pos_arr, axis=1)))
-    assert sym[em_idx] == "B"
-    # z_surf at top of borophene layer (relative to emitter)
-    z_surf = float(np.max(pos_arr[:, 2])) + 0.3
-    return kp.Cluster(
-        pos_arr, sym, emitter_index=em_idx, l_max=l_max,
-        z_surf=max(z_surf, 0.3), V0_eV=V0_eV, temperature_K=0.0, core_level="1s",
-    )
+# M1: beta12 Borophene / Ag(111) (single-source via benchmarks/grounded/specs.py)
+# ---------------------------------------------------------------------------
 
 
 def _three_domain_average(ig_360: np.ndarray) -> np.ndarray:
@@ -386,15 +325,11 @@ def _three_domain_average(ig_360: np.ndarray) -> np.ndarray:
 
 
 def run_m1_borophene2024() -> Dict[str, Any]:
+    spec = bench_specs.SPECS["beta12_borophene_ag111"]
     ek = 135.0
     imfp = float(tpp2m_imfp_A(ek, material="Ag"))
     th_1d = np.arange(2.0, 72.0, 2.0)   # 35 polar rings (2 deg native)
     ph_1d = np.arange(0.0, 360.0, 2.0)  # 180 azimuthal angles (2 deg native)
-    # Only need 0..118 deg if we apply 3-domain average? Wait: a single domain is only C2v,
-    # so 3-domain average of 0..358 deg at 0/120/240 is EXACTLY 3-fold periodic over 0..118 deg!
-    # Therefore computing ph_w = 0..118 deg and summing 0/120/240 over full domain is identical to
-    # computing full 360 deg on 1 domain and rolling by 120/240 deg!
-    # Here we compute full 360 deg on Korringa GPU (fast!) and 3-domain avg for both codes.
     edac_work = _REPO_ROOT / ".cache" / "modern_xpd_edac" / "m1"
 
     sites = [(6, "B1 (CN=6)"), (5, "B2 (CN=5)"), (4, "B3 (CN=4)")]
@@ -403,10 +338,12 @@ def run_m1_borophene2024() -> Dict[str, Any]:
     chi_e_map: Dict[int, np.ndarray] = {}
 
     for cn, label in sites:
-        cl = _build_beta12_borophene_ag111(cn, radius_A=6.2, buckling_A=0.0, l_max=8, V0_eV=10.0)
+        vc = bench_specs.build_beta12_borophene(site_cn=cn, radius_A=6.2, buckling_A=0.0, l_max=8)
+        cl = vc.cluster
+        print(f"  [cert] {vc.summary()}", flush=True)
         # Note: inject shared Taris phase shifts into EDAC_14P (EDAC's built-in muffin-tin
         # solver hangs on Boron Z=5). Both codes use identical normal-incidence linear z pol.
-        ik, ms_k, cl_t, t_pt = _run_korringa_taris(cl, ek, th_1d, ph_1d, imfp, pol_mode="fixed_linear", device="cuda")
+        ik, ms_k, cl_t, t_pt = _run_korringa_taris(cl, ek, th_1d, ph_1d, imfp, pol_mode=spec.beamline.to_post_config().pol_mode, device="cuda")
         ie, ms_e = _run_edac_grid(
             cl_t, ek, th_1d, ph_1d, imfp, edac_work / f"cn{cn}",
             phase_table=t_pt, pol_mode="linear", order_max=8,
@@ -449,7 +386,7 @@ def run_m1_borophene2024() -> Dict[str, Any]:
         ref_k0_chi = chi_k_map[cn]
         buckling_curves[f"CN{cn}_RI_vs_self"] = []
         for dz in buck_dz:
-            cl_b = _build_beta12_borophene_ag111(cn, radius_A=6.2, buckling_A=float(dz), l_max=8, V0_eV=10.0)
+            cl_b = bench_specs.build_beta12_borophene(site_cn=cn, radius_A=6.2, buckling_A=float(dz), l_max=8).cluster
             ik_b, _, _, _ = _run_korringa_taris(cl_b, ek, th_1d, ph_1d, imfp, pol_mode="fixed_linear", device="cuda")
             ck_b = _ring_chi(_three_domain_average(ik_b))
             buckling_curves[f"CN{cn}_RI"].append(round(_r_mscd_eq14(ck_b, ref_edac_chi), 5))
@@ -460,7 +397,8 @@ def run_m1_borophene2024() -> Dict[str, Any]:
 
     return {
         "title": "β₁₂ Borophene / Ag(111) B 1s (135 eV, Surf. Interfaces 2024)",
-        "doi": "10.1016/j.surfin.2024.104791",
+        "doi": spec.doi,
+        "spec_hash": spec.content_hash(),
         "ek_eV": ek,
         "imfp_A": _rfloat(imfp, 3),
         "theta_deg": th_1d.tolist(),
@@ -502,10 +440,11 @@ def _build_si100_cluster(radius_A: float = 6.0, l_max: int = 16) -> kp.Cluster:
     sub = rel[keep]
     new_em = int(np.argmin(np.linalg.norm(sub, axis=1)))
     z_surf = float(np.max(sub[:, 2])) + 0.5
-    return kp.Cluster(
+    cl = kp.Cluster(
         sub, ["Si"] * len(sub), emitter_index=new_em, l_max=l_max,
         z_surf=z_surf, V0_eV=12.0, temperature_K=0.0, core_level="2p",
     )
+    return verify_cluster(cl, expected_cn=4, expected_nn_range_A=(2.30, 2.40), nn_cutoff_A=2.6).cluster
 
 
 def run_m2_si100_npj2025() -> Dict[str, Any]:

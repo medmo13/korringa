@@ -50,8 +50,16 @@ for _p in (str(_SCRIPT_DIR), str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR)):
 
 import korringa as kp
 from korringa.slab import tpp2m_imfp_A
+from korringa.verify import (
+    audit_panel_metrics,
+    extract_measured_sector,
+    select_polar_ring,
+    shift_energy_padded,
+    verify_phase_export,
+)
 import run_experimental_grounded as rg
 import run_experimental_remaining10 as r10
+import specs as bench_specs
 import taris
 
 
@@ -131,7 +139,9 @@ def _run_edac_energy_taris_phases(
             f"temperature {float(temperature_K):.2f} {float(debye_temp_K):.2f}",
             f"imfp inline 1 l(A) {lv:.6f}",
         ]
-        for tid_idx in sorted(set(a2t)):
+        exported_ids = sorted(set(a2t))
+        verify_phase_export(t_pt, exported_ids)
+        for tid_idx in exported_ids:
             vals = " ".join(f"{complex(d).real:.12e} {complex(d).imag:.12e}" for d in dl[ie, tid_idx, : lmax_i + 1])
             lines += [f"scatterer {100 + tid_idx} inline", f"1 {lmax_i} regular complex {vals}"]
         rp_v = complex(np.asarray(t_pt["radial_dipole_plus"][ie]).ravel()[0])
@@ -197,9 +207,12 @@ def main() -> int:
         td = Path(td_s)
 
         # ------------------------------------------------------------------
-        # 1. CO/Ni(100): d_Ni-C = 1.80 A, R = 6.8 A (N = 56), padded energy grid (no edge clamp!)
+        # 1. CO/Ni(100): single-source via specs.py, padded energy grid (no edge clamp!)
         # ------------------------------------------------------------------
-        print("[1/5] co_ni100 (d_NC=1.80 A, R=6.8 A, N=56, padded E) + EDAC MT...", flush=True)
+        print("[1/5] co_ni100 (specs.build_co_ni100, padded E) + EDAC MT...", flush=True)
+        sp_co = bench_specs.SPECS["co_ni100"]
+        vc_co = bench_specs.build_co_ni100(radius_A=6.8, d_nc=1.80, l_max=7)
+        cl_co = vc_co.cluster
         rows = [r for r in csv.reader(ln for ln in open(rg.DATA_CONI_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
         arr = np.array(rows[1:], dtype=np.float64)
         trows = [r for r in csv.reader(ln for ln in open(rg.DATA_CONI_THEORY_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
@@ -208,32 +221,16 @@ def main() -> int:
         e_pad_co = np.arange(54.0, 325.0, 6.0)  # +-18 eV pad avoids flat np.interp clamping for dv=+12 eV
         chi_e = np.interp(e_sim, arr[:, 0], arr[:, 1])
         chi_aut = np.interp(e_sim, tarr[:, 0], tarr[:, 1])
-        a, h, d_nc, rad = 3.524, 3.524 / 2.0, 1.80, 6.8
-        c_pos = np.array([0.0, 0.0, d_nc])
-        o_pos = c_pos + np.array([0.0, 0.0, 1.13])
-        pos, sym = [c_pos, o_pos], ["C", "O"]
-        for dx, dy in ((a, 0), (-a, 0), (0, a), (0, -a)):
-            pos.append(c_pos + [dx, dy, 0]); sym.append("C")
-            pos.append(o_pos + [dx, dy, 0]); sym.append("O")
-        n = int(rad / h) + 2
-        for i in range(-n, n + 1):
-            for j in range(-n, n + 1):
-                for k in range(-2 * n, 1):
-                    if (i + j + k) % 2:
-                        continue
-                    p = np.array([i * h, j * h, k * h])
-                    if np.linalg.norm(p - c_pos) <= rad:
-                        pos.append(p); sym.append("Ni")
-        cl_co = kp.Cluster(np.asarray(pos) - c_pos, sym, emitter_index=0, l_max=7, z_surf=1.13, V0_eV=10.5, temperature_K=300.0, core_level="1s")
+        pc_co = sp_co.beamline.to_post_config()
         imfp_co_pad = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_pad_co], dtype=np.float64)
-        i_kt_pad, t_kt = r10._run_kt(cl_co, e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, pol_theta=30.0, temperature_K=300.0, cone_sigma_deg=2.5, debye_overrides={"C": 450.0, "O": 450.0, "Ni": 450.0}, device="cuda")
-        i_ed_pad, t_ed = rg._run_edac_rec(cl_co, "energy", e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, td / "co_ni", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
+        i_kt_pad, t_kt = r10._run_kt(cl_co, e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, pol_theta=pc_co.pol_theta_deg, temperature_K=sp_co.temperature_K, cone_sigma_deg=2.5, debye_overrides=sp_co.debye_dict(), device="cuda")
+        i_ed_pad, t_ed = rg._run_edac_rec(cl_co, "energy", e_pad_co, np.array([0.0]), np.array([0.0]), imfp_co_pad, td / "co_ni", pol_theta=pc_co.pol_theta_deg, temperature_K=sp_co.temperature_K, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
         chi_kt_pad, chi_ed_pad = rg._phd_chi(e_pad_co, i_kt_pad), rg._phd_chi(e_pad_co, i_ed_pad)
-        # Find optimal shift using padded curves evaluated on exact e_sim window
+        # Find optimal shift using verified padded interpolation (zero edge clamping)
         def _best_shift_pad(ch_pad: np.ndarray) -> Tuple[float, float, float]:
             best = (0.0, 99.0, -2.0)
             for dv in np.arange(-16.0, 16.5, 1.0):
-                ch_s = np.interp(e_sim, e_pad_co + dv, ch_pad)
+                ch_s = shift_energy_padded(e_pad_co, ch_pad, e_sim, float(dv))
                 m = rg._rp_and_r(e_sim, ch_s, chi_e, input_kind="chi")
                 rp = m["pendry_rp"]
                 if rp is not None and rp < best[1]:
@@ -241,10 +238,10 @@ def main() -> int:
             return best
         dv_kt, rp_kt, r_kt = _best_shift_pad(chi_kt_pad)
         dv_ed, rp_ed, r_ed = _best_shift_pad(chi_ed_pad)
-        chi_kt_out = np.interp(e_sim, e_pad_co + dv_kt, chi_kt_pad)
-        chi_ed_out = np.interp(e_sim, e_pad_co + dv_ed, chi_ed_pad)
-        chi_kt0 = np.interp(e_sim, e_pad_co, chi_kt_pad)
-        chi_ed0 = np.interp(e_sim, e_pad_co, chi_ed_pad)
+        chi_kt_out = shift_energy_padded(e_pad_co, chi_kt_pad, e_sim, dv_kt)
+        chi_ed_out = shift_energy_padded(e_pad_co, chi_ed_pad, e_sim, dv_ed)
+        chi_kt0 = shift_energy_padded(e_pad_co, chi_kt_pad, e_sim, 0.0)
+        chi_ed0 = shift_energy_padded(e_pad_co, chi_ed_pad, e_sim, 0.0)
         m_aut = rg._rp_and_r(e_sim, chi_aut, chi_e, input_kind="chi")
         print(f"  -> N={cl_co.n_atoms} | Taris R_P={rp_kt:.3f} r={r_kt:.3f} (dv={dv_kt:+.0f}) | EDAC R_P={rp_ed:.3f} r={r_ed:.3f} (dv={dv_ed:+.0f}) | Hoeft R_P={m_aut['pendry_rp']:.3f} r={m_aut['pearson_r']:.3f}", flush=True)
         systems["co_ni100"] = {
@@ -276,12 +273,7 @@ def main() -> int:
             e_h,
             np.arange(float(e_h[-1]) + 3.0, float(e_h[-1]) + 18.5, 3.0),
         ])
-        with zipfile.ZipFile(rg.DATA_HBNNI_ZIP, "r") as zf:
-            xyz = zf.read("export/hbnni0027xpd399.xyz").decode().splitlines()[2:]
-            syms_h, coords_h = zip(*[(p[0], [float(p[1]), float(p[2]), float(p[3])]) for ln in xyz if len(p := ln.split()) >= 4])
-        pos_h = np.asarray(coords_h, dtype=np.float64)
-        em_h = int(np.argmin(np.linalg.norm(pos_h, axis=1)))
-        cl_h = kp.Cluster(pos_h, list(syms_h), emitter_index=em_h, l_max=6, z_surf=0.0, V0_eV=10.5, temperature_K=300.0, core_level="1s")
+        cl_h = bench_specs.build_hbn_ni111(l_max=6).cluster
         imfp_h_pad = np.array([tpp2m_imfp_A(float(e), material="Ni") for e in e_h_pad], dtype=np.float64)
         t_res_h = taris.Calculator(spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=6).calculate(
             cl_h.to_taris(), kinetic_energy=[float(e) for e in e_h_pad], level="1s"
@@ -303,8 +295,8 @@ def main() -> int:
         chi_kt_o_pad = rg._phd_chi(e_h_pad, i_kt_o_pad)
         chi_ed_o_pad = rg._phd_chi(e_h_pad, i_ed_o_pad)
         rp0_o, rp_opt_o, dv_opt_o, rr0_o = r10._energy_shift_rp(e_h_pad, chi_kt_o_pad, e_h, exp_h, vi=4.0, gap_eV=107.0)
-        chi_kt_sh = np.interp(e_h, e_h_pad + dv_opt_o, chi_kt_o_pad)
-        chi_ed_sh = np.interp(e_h, e_h_pad + dv_opt_o, chi_ed_o_pad)
+        chi_kt_sh = shift_energy_padded(e_h_pad, chi_kt_o_pad, e_h, dv_opt_o)
+        chi_ed_sh = shift_energy_padded(e_h_pad, chi_ed_o_pad, e_h, dv_opt_o)
         gi = int(np.searchsorted(e_h, 107.0))
         r_kt_o = r10._pearson_r(chi_kt_sh, exp_h)
         r_ed_o = r10._pearson_r(chi_ed_sh, exp_h)
@@ -342,7 +334,7 @@ def main() -> int:
         p_ed_ab = np.zeros(phi_per.size, dtype=np.float64)
         for lay in ("top", "bot"):
             for sub in ("A", "B"):
-                cl_b = r10._build_blg_cluster(radius_A=8.0, emitter_layer=lay, sublattice=sub, l_max=9)
+                cl_b = bench_specs.build_blg_sic0001(emitter_layer=lay, sublattice=sub, radius_A=8.0, l_max=9).cluster
                 arr_b, _ = _run_edac_azim_14p(
                     cl_b, 326.1, 37.5, phi_per, 7.0, td / f"blg_{lay}_{sub}",
                     pol_mode="unpolarized", light_theta=-55.0, temperature_K=300.0,
@@ -373,7 +365,7 @@ def main() -> int:
         x_m = np.asarray(ms2["x"], dtype=np.float64)
         e_m = np.array([np.nan if v is None else float(v) for v in ms2["exp"]], dtype=np.float64)
         t_m = np.asarray(ms2["taris"], dtype=np.float64)
-        cl_m = r10._build_tmd_cluster("Mo", a_A=3.170, z_s=1.585, core_level="3d", radius_A=10.0, l_max=14, V0_eV=6.0)
+        cl_m = bench_specs.build_tmd("mos2_au111_bana2018", "Mo", 3.170, 1.585, 10.0, 14).cluster
         imfp_m = float(tpp2m_imfp_A(130.0, material="Mo"))
         ph_w = np.arange(0.0, 120.0, 2.0)
         ed_mw, _ = _run_edac_azim_14p(
@@ -392,7 +384,7 @@ def main() -> int:
         idx_eval = np.round(((-x_m if mir_m else x_m) - sh_m) % 360.0).astype(int) % 360
         ed_m_al = ed_m_360[idx_eval]
         # Crop strictly to continuous measured window [-116, +40] deg
-        xc_m, ec_m, [tc_m, edc_m] = _crop_continuous_azim(x_m, e_m, t_m, ed_m_al)
+        xc_m, ec_m, [tc_m, edc_m] = extract_measured_sector(x_m, e_m, t_m, ed_m_al, min_coverage=0.95)
         m_sl = r10._rp_pair(xc_m, tc_m, ec_m, axis="angle", input_kind="chi", vi=10.0)
         print(f"  -> MoS2 window=[{xc_m.min():.0f}, {xc_m.max():.0f}] deg ({xc_m.size} pts) | K slice r={m_sl['pearson_r']:.3f} R_P={m_sl['pendry_rp']:.3f} | EDAC vs Exp r={r10._pearson_r(edc_m, ec_m):.3f}", flush=True)
         ms2["x"] = r10._rlist(xc_m, 1)
@@ -425,7 +417,7 @@ def main() -> int:
         exp_o1 = rgi_o(np.stack([TG, PG], axis=-1))
         pub_g1 = rgi_g(np.stack([TG, PG], axis=-1))
 
-        cl_w = r10._build_tmd_cluster("W", a_A=3.153, z_s=1.571, core_level="4f", radius_A=8.0, l_max=12, V0_eV=8.0)
+        cl_w = bench_specs.build_tmd("ws2_au111_bignardi2019", "W", 3.153, 1.571, 8.0, 12).cluster
         imfp_w = float(tpp2m_imfp_A(137.0, material="W"))
         th_src_w = np.arange(1.0, 73.0, 2.0)
         th_gw, ph_gw = np.meshgrid(th_src_w, ph_w, indexing="ij")
@@ -456,7 +448,7 @@ def main() -> int:
                 if math.isfinite(rw) and rw > best_w[0]:
                     best_w = (rw, float(sh), mir, cand_w)
         r_w2d, sh_w, mir_w, sim_wal = best_w
-        ridx_48 = int(np.argmin(np.abs(th_f - 48.0)))
+        ridx_48 = select_polar_ring(th_f, 48.0, tol_deg=0.5)
         x_w = np.arange(0.0, 360.0, 2.0)
         e_w = exp_o1[ridx_48, ::2]
         t_w = sim_wal[ridx_48, ::2]
@@ -473,7 +465,7 @@ def main() -> int:
         ed_w_base = ed_w_360[::-1] if mir_w else ed_w_360
         ed_w_al = np.roll(ed_w_base, int(round(sh_w)))[::2]
 
-        xc_w, ec_w, [tc_w, edc_w] = _crop_continuous_azim(x_w, e_w, t_w, ed_w_al)
+        xc_w, ec_w, [tc_w, edc_w] = extract_measured_sector(x_w, e_w, t_w, ed_w_al, min_coverage=0.95)
         # Raw unscaled metrics first!
         w_sl = r10._rp_pair(xc_w, tc_w, ec_w, axis="angle", input_kind="chi", vi=10.0)
         r_ed_w = r10._pearson_r(edc_w, ec_w)
@@ -526,6 +518,13 @@ def main() -> int:
         "Experimental Validation — Solids & 2D Materials (8/8 Systems: korringa v0.5.0 + Taris v0.2.0 vs EDAC)",
         ncols=4,
     )
+    print("\n=== Whole-Figure Panel-by-Panel Referee Audit (§7b) ===")
+    for k in solid_keys:
+        tv = systems[k].get("taris_vs_exp") or {}
+        rv = tv.get("slice_pearson_r", tv.get("pearson_r"))
+        rpv = tv.get("slice_pendry_rp", tv.get("pendry_rp"))
+        pa = audit_panel_metrics(k, rv, rpv)
+        print(f"  [{pa.status:10s}] {k:24s} r={pa.pearson_r} R_P={pa.pendry_rp} {'; '.join(pa.reasons)}")
     print(f"\nDONE in {time.perf_counter() - t0:.1f}s -> {out_png.name}", flush=True)
     return 0
 
