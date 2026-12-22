@@ -839,8 +839,43 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if args.command == "run":
+        from .dsl import JOB_SCHEMA_VERSION, Job
+
         cfg_path = Path(args.config)
-        cfg = json.loads(cfg_path.read_text())
+        raw_text = cfg_path.read_text(encoding="utf-8")
+        if cfg_path.suffix.lower() in (".yaml", ".yml"):
+            try:
+                import yaml
+
+                cfg = yaml.safe_load(raw_text)
+            except ImportError:
+                cfg = json.loads(raw_text)
+        else:
+            cfg = json.loads(raw_text)
+
+        is_job = isinstance(cfg, dict) and (
+            cfg.get("schema") == JOB_SCHEMA_VERSION
+            or ("sample" in cfg and "probe" in cfg)
+        )
+        if is_job:
+            job = Job.from_dict(cfg)
+            if args.device:
+                job.engine.device = args.device
+            if args.formulation:
+                job.engine.formulation = args.formulation
+            if args.method:
+                job.engine.method = args.method
+            if args.propagator:
+                job.engine.propagator = args.propagator
+            if args.output:
+                job.capture.output_dir = str(Path(args.output).parent)
+            res, report = job.run()
+            if args.output and hasattr(res, "save"):
+                res.save(Path(args.output))
+            if not args.quiet:
+                print(report.format_cards())
+            return 0
+
         res = run_config(
             cfg,
             device_override=args.device,

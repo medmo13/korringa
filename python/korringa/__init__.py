@@ -3169,6 +3169,11 @@ __all__ = [
     "PanelAudit",
     "audit_panel_metrics",
     "render_curves_all",
+    # Unified Korringa + Taris Job DSL
+    "Job",
+    "StructureSpec",
+    "PotentialSpec",
+    "ProbeSpec",
 ]
 
 
@@ -3215,4 +3220,10 @@ from .verify import (  # noqa: E402
     shift_energy_padded,
     verify_cluster,
     verify_phase_export,
+)
+from .dsl import (  # noqa: E402
+    Job,
+    PotentialSpec,
+    ProbeSpec,
+    StructureSpec,
 )

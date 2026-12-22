@@ -1,0 +1,633 @@
+"""Publication-grade Matplotlib Studio 3-panel crystal/cluster preview renderer.
+
+Kept strictly separate from ``korringa.viz`` so importing ``korringa``,
+``korringa.viz``, ``korringa.tui.builder``, or ``korringa.tui.renderers`` never
+imports ``matplotlib``. All ``matplotlib`` imports happen lazily inside
+:func:`render_cluster_figure`.
+
+Layout:
+  - Panel A: Top orthographic view ``[001]`` (x-y) with emitter double halo,
+    dashed nearest-neighbor coordination shell, and labeled ``d_NN``.
+  - Panel B: Side orthographic view ``[100]`` (x-z) showing layer heights,
+    buckling, translucent ``z_surf`` surface barrier plane, and emitter depth ``d``.
+  - Panel C: 3D isometric studio view with dual-colored bonds, depth-cued
+    multi-layer shaded spheres (ambient rim + specular highlight), axis triad,
+    and a crisp ``2 Å`` scale bar.
+  - Header & footer: crisp title, element swatch legend with counts, and
+    compact ``ClusterCertificate`` metadata strip.
+
+SPDX-License-Identifier: MIT
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import math
+from pathlib import Path
+from typing import Any, Optional, Tuple, Union
+
+import numpy as np
+
+from . import viz
+
+# Studio color tokens (light publication palette)
+_FIG_BG = "#FAFBFD"
+_AX_BG = "#FFFFFF"
+_SPINE = "#CBD5E1"
+_GRID = "#E8EEF5"
+_TEXT_DARK = "#0F172A"
+_TEXT_MUTED = "#475569"
+_EMITTER_HALO = "#E11D48"   # crisp rose-crimson accent
+_EMITTER_RING = "#F59E0B"   # amber inner accent
+_SURFACE_BLUE = "#2563EB"
+_BOND_LIGHT = "#94A3B8"
+_DEPTH_FADE_BG = np.array([241.0, 245.0, 249.0]) / 255.0
+
+
+def _unpack_cluster_and_cert(
+    cluster_or_vc: Any,
+    certificate: Any | None = None,
+) -> tuple[Any, Any | None, float | None]:
+    """Accept either a ``VerifiedCluster`` or a plain ``Cluster`` / mapping."""
+    cert = certificate
+    cl = cluster_or_vc
+    if hasattr(cluster_or_vc, "cluster") and hasattr(cluster_or_vc, "certificate"):
+        cl = cluster_or_vc.cluster
+        if cert is None:
+            cert = cluster_or_vc.certificate
+    z_surf = getattr(cl, "z_surf", None)
+    if z_surf is None and isinstance(cl, dict):
+        z_surf = cl.get("z_surf", None)
+    z_surf_val = float(z_surf) if z_surf is not None and math.isfinite(float(z_surf)) else None
+    return cl, cert, z_surf_val
+
+
+# Approximate covalent radii (Å) for chemically accurate bond detection
+_COVALENT_R_A: dict[str, float] = {
+    "H": 0.31, "He": 0.28, "Li": 1.28, "Be": 0.96, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
+    "Na": 1.66, "Mg": 1.41, "Al": 1.21, "Si": 1.11, "P": 1.07, "S": 1.05, "Cl": 1.02, "K": 2.03, "Ca": 1.76,
+    "Ti": 1.60, "V": 1.53, "Cr": 1.39, "Mn": 1.39, "Fe": 1.32, "Co": 1.26, "Ni": 1.24, "Cu": 1.32, "Zn": 1.22,
+    "Ga": 1.22, "Ge": 1.20, "As": 1.19, "Se": 1.20, "Br": 1.20, "Zr": 1.75, "Nb": 1.64, "Mo": 1.54, "Rh": 1.42,
+    "Pd": 1.39, "Ag": 1.45, "In": 1.42, "Sn": 1.39, "Sb": 1.39, "Te": 1.38, "Ta": 1.70, "W": 1.62, "Ir": 1.41,
+    "Pt": 1.36, "Au": 1.36, "Pb": 1.46, "Bi": 1.48,
+}
+
+
+def _compute_chemical_bonds(
+    pos: np.ndarray,
+    symbols: list[str],
+    z_arr: np.ndarray,
+    max_atoms: int = 450,
+) -> list[tuple[int, int]]:
+    """Compute chemically aware nearest-neighbor bonds using covalent radii."""
+    real = np.where(z_arr > 0)[0]
+    if real.size < 2 or real.size > max_atoms:
+        return []
+    pr = pos[real]
+    cr = np.array([_COVALENT_R_A.get(symbols[int(idx)].strip(), 1.30) for idx in real], dtype=np.float64)
+    diff = pr[:, None, :] - pr[None, :, :]
+    dmat = np.linalg.norm(diff, axis=-1)
+    rcut = np.minimum(3.35, 1.16 * (cr[:, None] + cr[None, :]))
+    # Keep B-B, C-C, Mo-S, W-S, Cu-Cu, Ag-Ag crisp; exclude long weak adlayer-metal bonds slightly above sum
+    np.fill_diagonal(dmat, np.inf)
+    ia, ib = np.where(np.triu((dmat <= rcut) & (dmat > 0.4), k=1))
+    return [(int(real[a]), int(real[b])) for a, b in zip(ia.tolist(), ib.tolist())]
+
+
+def _atom_radii_A(z_arr: np.ndarray, rmt: np.ndarray | None) -> np.ndarray:
+    """Visual atomic radii in Angstroms calibrated for orthographic clarity."""
+    if rmt is not None:
+        return np.clip(0.36 * rmt, 0.28, 0.62)
+    # Smooth covalent-like curve spanning H/B (small) through Ag/Au/W (large)
+    z_clip = np.clip(z_arr.astype(np.float64), 1.0, 92.0)
+    r = 0.28 + 0.0040 * z_clip + 0.06 * np.sqrt(z_clip / 30.0)
+    return np.where(z_arr == 0, 0.24, np.clip(r, 0.28, 0.60))
+
+
+def _blend(rgb: np.ndarray, target: np.ndarray, t: float) -> np.ndarray:
+    t_c = max(0.0, min(1.0, float(t)))
+    return np.clip((1.0 - t_c) * rgb + t_c * target, 0.0, 1.0)
+
+
+def _draw_shaded_sphere_2d(
+    ax: Any,
+    Circle: Any,
+    x: float,
+    y: float,
+    radius: float,
+    color_rgb: np.ndarray,
+    *,
+    depth_fade: float = 0.0,
+    is_emitter: bool = False,
+    zorder: float = 2.0,
+    edge_alpha: float = 0.78,
+) -> None:
+    """Draw a clean modern VESTA-like shaded sphere using layered vector circles."""
+    base = _blend(color_rgb, _DEPTH_FADE_BG, depth_fade)
+    rim_rgb = _blend(base, np.array([0.08, 0.12, 0.19]), 0.48)
+    edge_col = _EMITTER_HALO if is_emitter else rim_rgb
+    lw = 1.45 if is_emitter else 0.65
+
+    if is_emitter:
+        halo_outer = Circle(
+            (x, y),
+            radius * 1.46,
+            facecolor="none",
+            edgecolor=_EMITTER_HALO,
+            linewidth=1.55,
+            alpha=0.88,
+            zorder=zorder - 0.02,
+        )
+        halo_inner = Circle(
+            (x, y),
+            radius * 1.24,
+            facecolor="#FEF3C7",
+            edgecolor=_EMITTER_RING,
+            linewidth=1.15,
+            alpha=0.92,
+            zorder=zorder - 0.01,
+        )
+        ax.add_patch(halo_outer)
+        ax.add_patch(halo_inner)
+
+    # Slight soft body disc
+    ax.add_patch(
+        Circle(
+            (x, y),
+            radius,
+            facecolor=tuple(base),
+            edgecolor=(*edge_col, edge_alpha) if not is_emitter else _EMITTER_HALO,
+            linewidth=lw,
+            zorder=zorder,
+        )
+    )
+    # Offset lit midtone cap (upper-left key light)
+    lit = _blend(base, np.array([1.0, 1.0, 1.0]), 0.28)
+    ax.add_patch(
+        Circle(
+            (x - 0.16 * radius, y + 0.16 * radius),
+            radius * 0.66,
+            facecolor=tuple(lit),
+            edgecolor="none",
+            alpha=0.52 * (1.0 - 0.45 * depth_fade),
+            zorder=zorder + 0.002,
+        )
+    )
+    # Crisp specular highlight
+    spec = _blend(base, np.array([1.0, 1.0, 1.0]), 0.80)
+    ax.add_patch(
+        Circle(
+            (x - 0.28 * radius, y + 0.28 * radius),
+            radius * 0.26,
+            facecolor=tuple(spec),
+            edgecolor="none",
+            alpha=0.72 * (1.0 - 0.55 * depth_fade),
+            zorder=zorder + 0.004,
+        )
+    )
+
+
+def _style_ortho_ax(ax: Any, title: str, xlabel: str, ylabel: str) -> None:
+    ax.set_facecolor(_AX_BG)
+    ax.set_title(title, fontsize=10.5, fontweight="bold", color=_TEXT_DARK, pad=9, loc="left")
+    ax.set_xlabel(xlabel, fontsize=9.0, color=_TEXT_MUTED, labelpad=4)
+    ax.set_ylabel(ylabel, fontsize=9.0, color=_TEXT_MUTED, labelpad=4)
+    ax.tick_params(labelsize=8.0, colors=_TEXT_MUTED, length=3.0, width=0.7)
+    ax.grid(True, linestyle=":", linewidth=0.6, color=_GRID, zorder=0)
+    ax.set_axisbelow(True)
+    for sp in ax.spines.values():
+        sp.set_edgecolor(_SPINE)
+        sp.set_linewidth(0.85)
+    ax.set_aspect("equal", adjustable="box")
+
+
+def _compute_nn_shell(pos: np.ndarray, z_arr: np.ndarray, em_idx: int) -> tuple[float | None, int]:
+    """Return nearest-neighbor distance (Å) and approximate count around emitter."""
+    if pos.shape[0] < 2:
+        return None, 0
+    dists = np.linalg.norm(pos - pos[em_idx : em_idx + 1], axis=1)
+    dists[em_idx] = np.inf
+    real_mask = z_arr > 0
+    real_mask[em_idx] = False
+    if not np.any(real_mask):
+        return None, 0
+    d_real = dists[real_mask]
+    d_min = float(np.min(d_real))
+    if not math.isfinite(d_min) or d_min <= 1e-6:
+        return None, 0
+    cn = int(np.sum(d_real <= 1.18 * d_min))
+    return d_min, cn
+
+
+def _draw_scale_bar(
+    ax: Any,
+    x0: float,
+    y0: float,
+    length_A: float = 2.0,
+    *,
+    label: str | None = None,
+) -> None:
+    """Draw a crisp publication scale bar with end caps in data coordinates."""
+    txt = label or f"{length_A:g} Å"
+    tick = 0.08 * length_A
+    ax.plot([x0, x0 + length_A], [y0, y0], color=_TEXT_DARK, linewidth=2.2, solid_capstyle="butt", zorder=20)
+    ax.plot([x0, x0], [y0 - tick, y0 + tick], color=_TEXT_DARK, linewidth=1.2, zorder=20)
+    ax.plot([x0 + length_A, x0 + length_A], [y0 - tick, y0 + tick], color=_TEXT_DARK, linewidth=1.2, zorder=20)
+    ax.text(
+        x0 + 0.5 * length_A,
+        y0 + 1.55 * tick,
+        txt,
+        ha="center",
+        va="bottom",
+        fontsize=8.2,
+        fontweight="bold",
+        color=_TEXT_DARK,
+        bbox=dict(boxstyle="round,pad=0.14", facecolor="#FFFFFF", edgecolor="none", alpha=0.80),
+        zorder=21,
+    )
+
+
+def _draw_axis_triad(ax: Any, R_cam: np.ndarray, origin_xy: tuple[float, float], length: float) -> None:
+    """Draw a clean 3D crystallographic axis triad projected by ``R_cam``."""
+    ox, oy = origin_xy
+    axes_spec = [
+        (np.array([1.0, 0.0, 0.0]), "x", "#DC2626"),
+        (np.array([0.0, 1.0, 0.0]), "y", "#16A34A"),
+        (np.array([0.0, 0.0, 1.0]), "z", "#2563EB"),
+    ]
+    # Draw faint backdrop disc so labels remain readable over atoms
+    import matplotlib.patches as mpatches
+
+    ax.add_patch(
+        mpatches.Circle(
+            (ox, oy),
+            length * 1.38,
+            facecolor="#FFFFFF",
+            edgecolor=_SPINE,
+            linewidth=0.7,
+            alpha=0.86,
+            zorder=18,
+        )
+    )
+    for vec, name, col in axes_spec:
+        proj = vec @ R_cam
+        dx, dy = float(proj[0]) * length, float(proj[1]) * length
+        if math.hypot(dx, dy) < 0.05 * length:
+            continue
+        ax.annotate(
+            "",
+            xy=(ox + dx, oy + dy),
+            xytext=(ox, oy),
+            arrowprops=dict(arrowstyle="-|>,head_length=0.35,head_width=0.22", color=col, lw=1.45),
+            zorder=19,
+        )
+        ax.text(
+            ox + 1.24 * dx,
+            oy + 1.24 * dy,
+            name,
+            ha="center",
+            va="center",
+            fontsize=7.6,
+            fontweight="bold",
+            color=col,
+            zorder=20,
+        )
+
+
+def render_cluster_figure(
+    cluster_or_vc: Any,
+    out_path: Union[str, Path],
+    *,
+    title: Optional[str] = None,
+    certificate: Any | None = None,
+    elev_deg: float = 24.0,
+    azim_deg: float = 38.0,
+    dpi: int = 220,
+    show_bonds: bool = True,
+    show_z_surf: bool = True,
+    annotate_nn: bool = True,
+    figsize: Tuple[float, float] = (14.4, 5.25),
+) -> Path:
+    """Render a modern 3-panel light-studio figure (Top + Side + 3D Iso) of a cluster.
+
+    Supports ``.png``, ``.pdf``, and ``.svg`` output paths transparently.
+    """
+    import matplotlib
+
+    matplotlib.use("Agg", force=False)
+    import matplotlib.patches as mpatches
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+
+    cl, cert, z_surf_val = _unpack_cluster_and_cert(cluster_or_vc, certificate)
+    pos, symbols, z_arr, em_idx, rmt = viz._extract_cluster_arrays(cl)
+    n = pos.shape[0]
+    out_p = Path(out_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+
+    fig = plt.figure(figsize=figsize, facecolor=_FIG_BG)
+    gs = GridSpec(
+        1,
+        3,
+        figure=fig,
+        left=0.052,
+        right=0.985,
+        top=0.77,
+        bottom=0.165,
+        wspace=0.22,
+    )
+    ax_top = fig.add_subplot(gs[0, 0])
+    ax_side = fig.add_subplot(gs[0, 1])
+    ax_iso = fig.add_subplot(gs[0, 2])
+
+    if n == 0:
+        for ax, lbl in ((ax_top, "A  Top [001]"), (ax_side, "B  Side [100]"), (ax_iso, "C  3D Studio")):
+            _style_ortho_ax(ax, lbl, "x (Å)", "y (Å)")
+            ax.text(0.5, 0.5, "Empty cluster", transform=ax.transAxes, ha="center", va="center", color=_TEXT_MUTED)
+        fig.savefig(out_p, dpi=dpi, facecolor=_FIG_BG)
+        plt.close(fig)
+        return out_p
+
+    # Center horizontally around emitter for clean crystallographic framing
+    origin = pos[em_idx].copy()
+    p_rel = pos - origin[None, :]
+    z_surf_rel = (z_surf_val - float(origin[2])) if z_surf_val is not None else None
+    radii = _atom_radii_A(z_arr, rmt)
+    colors = [viz._site_color01(symbols[i], int(z_arr[i])) for i in range(n)]
+    bonds = _compute_chemical_bonds(pos, symbols, z_arr) if show_bonds else []
+    nn_dist, nn_cn = _compute_nn_shell(pos, z_arr, em_idx)
+
+    # Shared bounds with generous padding so nothing touches spines
+    xy_min = np.min(p_rel[:, :2] - radii[:, None], axis=0)
+    xy_max = np.max(p_rel[:, :2] + radii[:, None], axis=0)
+    xy_span = float(max(xy_max[0] - xy_min[0], xy_max[1] - xy_min[1], 4.0))
+    xy_pad = 0.13 * xy_span
+    xc = 0.5 * float(xy_min[0] + xy_max[0])
+    yc = 0.5 * float(xy_min[1] + xy_max[1])
+    xy_half = 0.5 * xy_span + xy_pad
+
+    z_min_v = float(np.min(p_rel[:, 2] - radii))
+    z_max_v = float(np.max(p_rel[:, 2] + radii))
+    if z_surf_rel is not None and show_z_surf:
+        z_max_v = max(z_max_v, z_surf_rel + 0.6)
+    z_span_v = max(z_max_v - z_min_v, 3.0)
+    z_mid = 0.5 * (z_min_v + z_max_v)
+    xz_half = max(xy_half, 0.5 * z_span_v + 0.16 * z_span_v)
+    # Give Panel B a nicely balanced vertical framing around slab + z_surf (equal aspect kept via adjustable box)
+    ax_side_z_lo = z_mid - xz_half
+    ax_side_z_hi = z_mid + xz_half
+
+    # --- Panel A: Top View [001] (x-y) ---
+    _style_ortho_ax(ax_top, "A   Top View [001]", "x (Å)", "y (Å)")
+    if show_bonds:
+        for i, j in bonds:
+            zm = 0.5 * float(p_rel[i, 2] + p_rel[j, 2])
+            z_span = max(float(np.ptp(p_rel[:, 2])), 1e-6)
+            zf = 0.52 * (1.0 - (zm - float(p_rel[:, 2].min())) / z_span)
+            ax_top.plot(
+                [p_rel[i, 0], p_rel[j, 0]],
+                [p_rel[i, 1], p_rel[j, 1]],
+                color=_blend(np.array([0.45, 0.52, 0.62]), _DEPTH_FADE_BG, zf),
+                linewidth=1.05,
+                alpha=0.72,
+                zorder=1.0 + 0.001 * zm,
+            )
+    z_lo, z_hi = float(p_rel[:, 2].min()), float(p_rel[:, 2].max())
+    z_rng = max(z_hi - z_lo, 1e-6)
+    for i in np.argsort(p_rel[:, 2]):
+        fade = 0.44 * (1.0 - (float(p_rel[i, 2]) - z_lo) / z_rng) if z_rng > 0.25 else 0.0
+        _draw_shaded_sphere_2d(
+            ax_top,
+            mpatches.Circle,
+            float(p_rel[i, 0]),
+            float(p_rel[i, 1]),
+            float(radii[i]),
+            colors[i],
+            depth_fade=fade,
+            is_emitter=(int(i) == em_idx),
+            zorder=2.0 + (float(p_rel[i, 2]) - z_lo) / z_rng * 5.0,
+        )
+    if annotate_nn and nn_dist is not None:
+        nn_circle = mpatches.Circle(
+            (0.0, 0.0),
+            nn_dist,
+            facecolor="none",
+            edgecolor=_EMITTER_HALO,
+            linestyle=(0, (4, 3)),
+            linewidth=1.20,
+            alpha=0.86,
+            zorder=12,
+        )
+        ax_top.add_patch(nn_circle)
+        # Callout placed diagonally into upper-right open corner inside axes
+        ang_c = math.radians(38.0)
+        p_ring = (nn_dist * math.cos(ang_c), nn_dist * math.sin(ang_c))
+        p_txt = (xc + xy_half * 0.94, yc + xy_half * 0.93)
+        ax_top.annotate(
+            rf"$d_{{\mathrm{{NN}}}} = {nn_dist:.3f}\ \mathrm{{\AA}}$ (CN={nn_cn})",
+            xy=p_ring,
+            xytext=p_txt,
+            ha="right",
+            va="top",
+            fontsize=7.6,
+            fontweight="bold",
+            color=_EMITTER_HALO,
+            bbox=dict(boxstyle="round,pad=0.22", facecolor="#FFF1F2", edgecolor="#FDA4AF", linewidth=0.8, alpha=0.96),
+            arrowprops=dict(arrowstyle="-|>,head_length=0.32,head_width=0.18", color=_EMITTER_HALO, lw=1.0, alpha=0.85, connectionstyle="arc3,rad=-0.12"),
+            zorder=16,
+        )
+    ax_top.set_xlim(xc - xy_half, xc + xy_half)
+    ax_top.set_ylim(yc - xy_half, yc + xy_half)
+
+    # --- Panel B: Side View [100] (x-z) ---
+    _style_ortho_ax(ax_side, "B   Side View [100]", "x (Å)", "z − z_emit (Å)")
+    if show_z_surf and z_surf_rel is not None:
+        ax_side.axhspan(z_surf_rel, z_mid + xz_half + 1.0, facecolor="#EFF6FF", alpha=0.55, zorder=0.2)
+        ax_side.axhline(z_surf_rel, color=_SURFACE_BLUE, linestyle="--", linewidth=1.35, alpha=0.90, zorder=11)
+        ax_side.text(
+            xc + xz_half * 0.96,
+            z_surf_rel + 0.18,
+            f"z_surf ({z_surf_val:.2f} Å)",
+            ha="right",
+            va="bottom",
+            fontsize=7.5,
+            fontweight="bold",
+            color=_SURFACE_BLUE,
+            bbox=dict(boxstyle="round,pad=0.12", facecolor="#FFFFFF", edgecolor="none", alpha=0.86),
+            zorder=14,
+        )
+        if z_surf_rel > 0.35:
+            x_arr = xc - xz_half * 0.80
+            ax_side.annotate(
+                "",
+                xy=(x_arr, z_surf_rel),
+                xytext=(x_arr, 0.0),
+                arrowprops=dict(arrowstyle="<->", color=_SURFACE_BLUE, lw=1.15),
+                zorder=13,
+            )
+            ax_side.text(
+                x_arr + 0.22,
+                0.5 * z_surf_rel,
+                f"d={z_surf_rel:.2f} Å",
+                ha="left",
+                va="center",
+                fontsize=7.4,
+                fontweight="bold",
+                color=_SURFACE_BLUE,
+                bbox=dict(boxstyle="round,pad=0.10", facecolor="#FFFFFF", edgecolor="none", alpha=0.82),
+                zorder=14,
+            )
+    if show_bonds:
+        y_lo, y_hi = float(p_rel[:, 1].min()), float(p_rel[:, 1].max())
+        y_rng = max(y_hi - y_lo, 1e-6)
+        for i, j in bonds:
+            ym = 0.5 * float(p_rel[i, 1] + p_rel[j, 1])
+            yf = 0.50 * ((ym - y_lo) / y_rng) if y_rng > 0.25 else 0.0
+            ax_side.plot(
+                [p_rel[i, 0], p_rel[j, 0]],
+                [p_rel[i, 2], p_rel[j, 2]],
+                color=_blend(np.array([0.45, 0.52, 0.62]), _DEPTH_FADE_BG, yf),
+                linewidth=1.05,
+                alpha=0.70,
+                zorder=1.0,
+            )
+    y_lo, y_hi = float(p_rel[:, 1].min()), float(p_rel[:, 1].max())
+    y_rng = max(y_hi - y_lo, 1e-6)
+    # Atoms with smaller y are closer to viewer looking along +y -> larger y drawn first
+    for i in np.argsort(-p_rel[:, 1]):
+        fade = 0.44 * ((float(p_rel[i, 1]) - y_lo) / y_rng) if y_rng > 0.25 else 0.0
+        _draw_shaded_sphere_2d(
+            ax_side,
+            mpatches.Circle,
+            float(p_rel[i, 0]),
+            float(p_rel[i, 2]),
+            float(radii[i]),
+            colors[i],
+            depth_fade=fade,
+            is_emitter=(int(i) == em_idx),
+            zorder=2.0 + (y_hi - float(p_rel[i, 1])) / y_rng * 5.0,
+        )
+    ax_side.axhline(0.0, color=_EMITTER_RING, linestyle=":", linewidth=0.95, alpha=0.75, zorder=1.1)
+    ax_side.set_xlim(xc - xz_half, xc + xz_half)
+    ax_side.set_ylim(ax_side_z_lo, ax_side_z_hi)
+
+    # --- Panel C: 3D Isometric Studio View ---
+    _style_ortho_ax(ax_iso, f"C   3D Studio (el={elev_deg:.0f}°, az={azim_deg:.0f}°)", "u (Å)", "v (Å)")
+    ax_iso.grid(False)
+    ax_iso.set_xticks([])
+    ax_iso.set_yticks([])
+    ax_iso.set_xlabel("")
+    ax_iso.set_ylabel("")
+    center_3d = 0.5 * (p_rel.min(axis=0) + p_rel.max(axis=0))
+    R_cam = viz._camera_basis(elev_deg, azim_deg)
+    p_cam = (p_rel - center_3d[None, :]) @ R_cam
+
+    d_lo, d_hi = float(p_cam[:, 2].min()), float(p_cam[:, 2].max())
+    d_rng = max(d_hi - d_lo, 1e-6)
+    u_min, u_max = float(np.min(p_cam[:, 0] - radii)), float(np.max(p_cam[:, 0] + radii))
+    v_min, v_max = float(np.min(p_cam[:, 1] - radii)), float(np.max(p_cam[:, 1] + radii))
+    iso_span = max(u_max - u_min, v_max - v_min, 4.0)
+    iso_half = 0.5 * iso_span * 1.24
+    uc, vc = 0.5 * (u_min + u_max), 0.5 * (v_min + v_max)
+
+    if show_bonds:
+        for i, j in bonds:
+            dm = 0.5 * float(p_cam[i, 2] + p_cam[j, 2])
+            fade = 0.52 * (1.0 - (dm - d_lo) / d_rng)
+            mid = 0.5 * (p_cam[i, :2] + p_cam[j, :2])
+            c_i = _blend(colors[i], np.array([0.38, 0.44, 0.52]), 0.35)
+            c_j = _blend(colors[j], np.array([0.38, 0.44, 0.52]), 0.35)
+            c_i = _blend(c_i, _DEPTH_FADE_BG, fade)
+            c_j = _blend(c_j, _DEPTH_FADE_BG, fade)
+            z_ord = 1.5 + (dm - d_lo) / d_rng * 5.0 - 0.05
+            ax_iso.plot([p_cam[i, 0], mid[0]], [p_cam[i, 1], mid[1]], color=tuple(c_i), lw=1.75, solid_capstyle="round", zorder=z_ord)
+            ax_iso.plot([mid[0], p_cam[j, 0]], [mid[1], p_cam[j, 1]], color=tuple(c_j), lw=1.75, solid_capstyle="round", zorder=z_ord)
+
+    for i in np.argsort(p_cam[:, 2]):
+        fade = 0.48 * (1.0 - (float(p_cam[i, 2]) - d_lo) / d_rng)
+        _draw_shaded_sphere_2d(
+            ax_iso,
+            mpatches.Circle,
+            float(p_cam[i, 0]),
+            float(p_cam[i, 1]),
+            float(radii[i]),
+            colors[i],
+            depth_fade=fade,
+            is_emitter=(int(i) == em_idx),
+            zorder=2.0 + (float(p_cam[i, 2]) - d_lo) / d_rng * 5.0,
+        )
+
+    ax_iso.set_xlim(uc - iso_half, uc + iso_half)
+    ax_iso.set_ylim(vc - iso_half, vc + iso_half)
+
+    # Axis triad (bottom-left) & scale bar (bottom-right)
+    triad_len = 0.145 * iso_half
+    _draw_axis_triad(ax_iso, R_cam, (uc - iso_half * 0.78, vc - iso_half * 0.74), triad_len)
+    scale_len = 2.0 if iso_half <= 9.0 else 5.0
+    _draw_scale_bar(ax_iso, uc + iso_half * 0.86 - scale_len, vc - iso_half * 0.82, length_A=scale_len)
+
+    # --- Header: title + element swatch legend ---
+    em_sym = symbols[em_idx]
+    fig_title = title or f"Cluster Studio Preview — {em_sym}[{em_idx}] Emitter ({n} atoms)"
+    fig.text(0.052, 0.935, fig_title, fontsize=13.0, fontweight="bold", color=_TEXT_DARK, ha="left", va="top")
+
+    counts = Counter(symbols)
+    legend_handles = []
+    for sym, cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        # Pick matching Z for palette
+        idx_s = symbols.index(sym)
+        col = viz._site_color01(sym, int(z_arr[idx_s]))
+        legend_handles.append(
+            mpatches.Patch(facecolor=tuple(col), edgecolor="#475569", linewidth=0.7, label=f"{sym} ({cnt})")
+        )
+    legend_handles.append(
+        mpatches.Patch(
+            facecolor="#FEF3C7",
+            edgecolor=_EMITTER_HALO,
+            linewidth=1.5,
+            label=f"Emitter: {em_sym}[{em_idx}]",
+        )
+    )
+    fig.legend(
+        handles=legend_handles,
+        loc="upper left",
+        bbox_to_anchor=(0.048, 0.885),
+        ncol=min(8, len(legend_handles)),
+        frameon=False,
+        fontsize=8.6,
+        handlelength=1.25,
+        columnspacing=1.35,
+    )
+
+    # --- Footer: ClusterCertificate strip ---
+    if cert is not None:
+        cert_txt = cert.summary()
+        badge_bg = "#ECFDF5" if not getattr(cert, "warnings", ()) else "#FEF3C7"
+        badge_edge = "#10B981" if not getattr(cert, "warnings", ()) else "#F59E0B"
+        badge_fg = "#065F46" if not getattr(cert, "warnings", ()) else "#92400E"
+        status_tag = "CERTIFIED PASS" if not getattr(cert, "warnings", ()) else "CERTIFIED (WARNINGS)"
+        line = f"{status_tag}  |  {cert_txt}"
+    else:
+        nn_txt = f"d_NN={nn_dist:.3f} Å, CN={nn_cn}" if nn_dist is not None else "d_NN=n/a"
+        z_txt = f"z_surf={z_surf_val:.2f} Å" if z_surf_val is not None else "z_surf=n/a"
+        badge_bg, badge_edge, badge_fg = "#F1F5F9", "#CBD5E1", _TEXT_MUTED
+        line = f"GEOMETRY PREVIEW  |  N={n} atoms  ·  em={em_sym}[{em_idx}]  ·  {nn_txt}  ·  {z_txt}"
+
+    fig.text(
+        0.518,
+        0.036,
+        line,
+        ha="center",
+        va="center",
+        fontsize=8.0,
+        family="monospace",
+        color=badge_fg,
+        bbox=dict(boxstyle="round,pad=0.38", facecolor=badge_bg, edgecolor=badge_edge, linewidth=0.9),
+    )
+
+    fig.savefig(out_p, dpi=dpi, facecolor=_FIG_BG)
+    plt.close(fig)
+    return out_p
+
+
+__all__ = ["render_cluster_figure"]

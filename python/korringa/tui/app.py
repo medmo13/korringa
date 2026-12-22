@@ -19,25 +19,34 @@ import numpy as np
 import korringa
 from korringa.crystal import Cluster
 from korringa.tui.builder import (
+    BEAMLINE_KINDS,
     CLUSTER_SHAPES,
     DEVICES,
     FORMULATIONS,
     IMFP_MODELS,
+    MT_RULES,
+    POTENTIAL_BACKENDS,
     PRECISIONS,
     PRESET_NAMES,
     PROPAGATORS,
+    RELATIVITY_MODES,
     SCAN_TYPES,
     SCREENING_MODELS,
     SOLVER_METHODS,
+    TARIS_CRYSTALS,
     TUIState,
     XC_MODELS,
     build_cluster,
+    compute_taris_phase_preview,
     estimate_vram_and_memory,
+    generate_bibtex,
     generate_reproducible_script,
+    generate_reproducible_yaml,
     load_result_file,
     run_simulation,
+    verify_state_cluster,
 )
-from korringa.tui.renderers import plot_result_braille, rgb_to_halfblock
+from korringa.tui.renderers import braille_plot, plot_result_braille, rgb_to_halfblock
 from korringa.viz import render_cluster_rgb, render_stereographic_rgb, save_png
 
 _MISSING_TEXTUAL_MSG = (
@@ -75,8 +84,8 @@ if _TEXTUAL_AVAILABLE:
     class KorringaTUIApp(App[None]):
         """Interactive 5-tab Textual workbench for ``korringa`` PED / XPD / PhD simulations."""
 
-        TITLE = f"Korringa v{korringa.version()} — Multiple-Scattering Photoelectron Diffraction Workbench"
-        SUB_TITLE = "Setup · Analytical 3D Cluster · Live VRAM & Telemetry · Diffraction Plots · Script Export"
+        TITLE = f"Korringa Studio v{korringa.version()} + Taris v0.2.0 — Unified PED / XPD / PhD Workbench"
+        SUB_TITLE = "Structure & Taris ModOps · Verified 3D Cluster · Potential & Telemetry · Diffraction Plots · Job DSL / YAML / BibTeX"
 
         CSS = """
         Screen {
@@ -242,9 +251,9 @@ if _TEXTUAL_AVAILABLE:
         """
 
         BINDINGS = [
-            Binding("1", "tab_1", "Setup"),
+            Binding("1", "tab_1", "Structure"),
             Binding("2", "tab_2", "Cluster 3D"),
-            Binding("3", "tab_3", "Telemetry"),
+            Binding("3", "tab_3", "Potential/VRAM"),
             Binding("4", "tab_4", "Plot"),
             Binding("5", "tab_5", "Export"),
             Binding("r", "run_sim", "Run"),
@@ -284,6 +293,8 @@ if _TEXTUAL_AVAILABLE:
             self.show_bonds: bool = True
             self.plot_quantity: str = "intensity"
             self.plot_colormap: str = "inferno"
+            self.export_view: str = "python"  # "python" | "yaml" | "bibtex"
+            self.last_cert_summary: str = "pending"
             self._busy: bool = False
 
         def compose(self) -> ComposeResult:
@@ -292,16 +303,16 @@ if _TEXTUAL_AVAILABLE:
             with Vertical(id="workspace"):
                 yield Static("", id="error-banner")
                 with TabbedContent(initial="tab-setup", id="tabs"):
-                    # Tab 1: Setup
-                    with TabPane("1: Setup", id="tab-setup"):
+                    # Tab 1: Structure & Taris
+                    with TabPane("1: Structure & Taris", id="tab-setup"):
                         with ScrollableContainer(classes="scroll-pane"):
-                            yield Static("Initializing cluster & VRAM budget…", id="setup-kpi", classes="kpi-strip")
+                            yield Static("Initializing cluster, Certificate & VRAM budget…", id="setup-kpi", classes="kpi-strip")
 
                             with Vertical(classes="card"):
-                                yield Label("A. CLUSTER PRESET & GEOMETRY", classes="sec-title")
+                                yield Label("A. STRUCTURE SOURCE, VERIFIED PRESET & TARIS SLAB (hkl)", classes="sec-title")
                                 with Horizontal(classes="row-2"):
                                     with Vertical():
-                                        yield Label("Preset", classes="ctrl-label")
+                                        yield Label("Source / Preset", classes="ctrl-label")
                                         yield Select(
                                             [(p, p) for p in PRESET_NAMES],
                                             value=s.preset,
@@ -311,6 +322,30 @@ if _TEXTUAL_AVAILABLE:
                                     with Vertical():
                                         yield Label("Custom file (.json/.xyz/.cif/POSCAR)", classes="ctrl-label")
                                         yield Input(value=s.custom_path, placeholder="/path/to/cluster.json", id="inp-custom-path")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Taris formula", classes="ctrl-label")
+                                        yield Input(value=s.taris_formula, id="inp-taris-formula")
+                                    with Vertical():
+                                        yield Label("Crystal", classes="ctrl-label")
+                                        yield Select(
+                                            [(c, c) for c in TARIS_CRYSTALS],
+                                            value=s.taris_crystal,
+                                            allow_blank=False,
+                                            id="sel-taris-crystal",
+                                        )
+                                    with Vertical():
+                                        yield Label("Facet (h,k,l)", classes="ctrl-label")
+                                        yield Input(value=s.taris_facet, id="inp-taris-facet")
+                                    with Vertical():
+                                        yield Label("Slab layers", classes="ctrl-label")
+                                        yield Input(value=str(s.taris_layers), id="inp-taris-layers")
+                                with Horizontal(classes="row-btn"):
+                                    yield Button("+ Ads O", id="btn-op-ads", variant="default")
+                                    yield Button("+ Vacancy", id="btn-op-vac", variant="default")
+                                    yield Button("+ Relax L1", id="btn-op-relax", variant="default")
+                                    yield Button("Clear Ops", id="btn-op-clear", variant="warning")
+                                    yield Label("Ops: none", id="lbl-modops")
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Radius (Å)", classes="ctrl-label")
@@ -463,12 +498,53 @@ if _TEXTUAL_AVAILABLE:
                             yield Switch(value=True, id="sw-emitter")
                             yield Label("Bonds")
                             yield Switch(value=True, id="sw-bonds")
+                            yield Button("Studio PNG", id="btn-studio-png", variant="success")
                         yield Static("Cluster not built yet.", id="cluster-meta", classes="kpi-strip")
                         yield Static("Rendering analytical 3D cluster…", id="cluster-canvas")
 
-                    # Tab 3: Run & Live VRAM/Telemetry
-                    with TabPane("3: Run & Telemetry", id="tab-telemetry"):
+                    # Tab 3: Taris Potential & Live VRAM/Telemetry
+                    with TabPane("3: Potential & VRAM", id="tab-telemetry"):
                         with ScrollableContainer(classes="scroll-pane"):
+                            with Vertical(classes="card"):
+                                yield Label("TARIS v0.2.0 MUFFIN-TIN POTENTIAL & BEAMLINE", classes="sec-title")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("Potential backend", classes="ctrl-label")
+                                        yield Select(
+                                            [(b, b) for b in POTENTIAL_BACKENDS],
+                                            value=s.potential_backend,
+                                            allow_blank=False,
+                                            id="sel-pot-backend",
+                                        )
+                                    with Vertical():
+                                        yield Label("Relativity", classes="ctrl-label")
+                                        yield Select(
+                                            [(r, r) for r in RELATIVITY_MODES],
+                                            value=s.relativity,
+                                            allow_blank=False,
+                                            id="sel-relativity",
+                                        )
+                                    with Vertical():
+                                        yield Label("MT radius rule", classes="ctrl-label")
+                                        yield Select(
+                                            [(m, m) for m in MT_RULES],
+                                            value=s.mt_rule,
+                                            allow_blank=False,
+                                            id="sel-mt-rule",
+                                        )
+                                    with Vertical():
+                                        yield Label("Beamline", classes="ctrl-label")
+                                        yield Select(
+                                            [(bk, bk) for bk in BEAMLINE_KINDS],
+                                            value=s.beamline_kind,
+                                            allow_blank=False,
+                                            id="sel-beamline",
+                                        )
+                                with Horizontal(classes="row-btn"):
+                                    yield Button("Compute δ_ℓ(E)", id="btn-phase-preview", variant="success")
+                                    yield Label("Empty Spheres")
+                                    yield Switch(value=s.empty_spheres, id="sw-empty-spheres")
+                                yield Static("Click 'Compute δ_ℓ(E)' for live Taris emitter phase-shift preview.", id="phase-braille", classes="plot-box")
                             yield Static("Checking VRAM budget…", id="vram-kpi", classes="kpi-strip")
                             yield Static("", id="vram-warn", classes="warn-strip")
                             yield Static("No simulation run yet — press r to run.", id="run-kpi", classes="kpi-strip")
@@ -500,18 +576,22 @@ if _TEXTUAL_AVAILABLE:
                             yield Static("", id="stereo-canvas")
                             yield Static("(no plot yet)", id="plot-braille", classes="plot-box")
 
-                    # Tab 5: Script Export
-                    with TabPane("5: Script Export", id="tab-export"):
+                    # Tab 5: Unified Script / YAML / BibTeX Export
+                    with TabPane("5: Export & Spec", id="tab-export"):
                         with Horizontal(classes="row-2"):
                             with Vertical():
                                 yield Label("Export directory", classes="ctrl-label")
                                 yield Input(value=s.export_dir, id="inp-outdir")
                         with Horizontal(classes="row-btn"):
+                            yield Button("View .py", id="view-py", variant="primary")
+                            yield Button("View .yaml", id="view-yaml")
+                            yield Button("View .bib", id="view-bib")
                             yield Button("Save .py (e)", id="exp-py", variant="primary")
+                            yield Button("Save .yaml", id="exp-yaml", variant="success")
+                            yield Button("Save .bib", id="exp-bib")
+                            yield Button("Studio PNG", id="exp-studio-png", variant="success")
                             yield Button("Save .json", id="exp-json")
                             yield Button("Save .csv", id="exp-csv")
-                            yield Button("Save .npz", id="exp-npz")
-                            yield Button("Cluster PNG", id="exp-cluster-png")
                             yield Button("Stereo PNG", id="exp-stereo-png")
                         yield ScrollableContainer(Static("", id="script-preview"), id="script-box")
 
@@ -521,7 +601,7 @@ if _TEXTUAL_AVAILABLE:
         def on_mount(self) -> None:
             tbl = self.query_one("#tbl-telemetry", DataTable)
             tbl.add_columns("Energy (eV)", "Method", "Device", "Prec", "Iters", "Total (ms)", "Res", "VRAM (MiB)", "RSS (MiB)")
-            self._log(f"[bold #38bdf8]Korringa v{korringa.version()}[/] TUI ready.")
+            self._log(f"[bold #38bdf8]Korringa Studio v{korringa.version()} + Taris v0.2.0[/] ready.")
             self._refresh_script_preview()
             self._refresh_vram_display()
             self._build_cluster_worker()
@@ -615,14 +695,47 @@ if _TEXTUAL_AVAILABLE:
                 s.n_phi = max(4, int(round(nph)))
                 s.tol = float(self.query_one("#inp-tol", Input).value or s.tol)
                 s.export_dir = self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out"
+                # Unified Taris fields
+                s.taris_formula = self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula
+                tc = self.query_one("#sel-taris-crystal", Select).value
+                if isinstance(tc, str):
+                    s.taris_crystal = tc
+                s.taris_facet = self.query_one("#inp-taris-facet", Input).value.strip() or s.taris_facet
+                s.taris_layers = max(1, int(self.query_one("#inp-taris-layers", Input).value or s.taris_layers))
+                for wid, attr in (
+                    ("#sel-pot-backend", "potential_backend"),
+                    ("#sel-relativity", "relativity"),
+                    ("#sel-mt-rule", "mt_rule"),
+                    ("#sel-beamline", "beamline_kind"),
+                ):
+                    v = self.query_one(wid, Select).value
+                    if isinstance(v, str):
+                        setattr(s, attr, v)
             except ValueError as exc:
                 self._show_error(f"Invalid input value: {exc}")
             return s
 
-        def _refresh_script_preview(self) -> None:
-            script = generate_reproducible_script(self.state)
+        def _refresh_modops_label(self) -> None:
             try:
-                syn = Syntax(script, "python", theme="monokai", line_numbers=True)
+                ops = self.state.mod_ops
+                txt = "Ops: none" if not ops else "Ops: " + ", ".join(str(o.get("kind", "?")) for o in ops)
+                self.query_one("#lbl-modops", Label).update(txt)
+            except Exception:
+                pass
+
+        def _refresh_script_preview(self) -> None:
+            mode = self.export_view
+            if mode == "yaml":
+                txt = generate_reproducible_yaml(self.state)
+                lexer = "yaml"
+            elif mode == "bibtex":
+                txt = generate_bibtex(self.state)
+                lexer = "latex"
+            else:
+                txt = generate_reproducible_script(self.state)
+                lexer = "python"
+            try:
+                syn = Syntax(txt, lexer, theme="monokai", line_numbers=True)
                 self.query_one("#script-preview", Static).update(syn)
             except Exception:
                 pass
@@ -647,8 +760,8 @@ if _TEXTUAL_AVAILABLE:
                 self.query_one("#setup-kpi", Static).update(
                     f"[bold #38bdf8]Preset:[/] {self.state.preset}  |  "
                     f"[bold]Atoms:[/] {est['n_atoms']}  |  "
-                    f"[bold]Scan:[/] {self.state.scan_type}  |  "
-                    f"[bold]Solver:[/] {self.state.solver_method} ({self.state.device}/{self.state.precision})  |  "
+                    f"[bold #34d399]Cert:[/] {self.last_cert_summary}  |  "
+                    f"[bold]Potential:[/] {self.state.potential_backend}  |  "
                     f"[bold {color}]VRAM:[/] {est['estimated_vram_mib']:.1f}/{est['vram_total_mib']:.2f} MiB"
                 )
             except Exception:
@@ -674,7 +787,7 @@ if _TEXTUAL_AVAILABLE:
                 f"[bold #38bdf8]{self.state.preset}[/]  |  "
                 f"[bold]N_atoms:[/] {c.n_atoms}  |  "
                 f"[bold #facc15]Emitter:[/] #{c.emitter_index} ({em_sym})  |  "
-                f"[bold]l_max:[/] {c.l_max}  |  "
+                f"[bold #34d399]Cert:[/] {self.last_cert_summary}  |  "
                 f"[bold]elev/azim:[/] {self.cam_elev:.0f}° / {self.cam_azim:.0f}°"
             )
             try:
@@ -810,11 +923,18 @@ if _TEXTUAL_AVAILABLE:
                 def _apply() -> None:
                     self._clear_error()
                     self.cluster = cl
+                    try:
+                        vc = verify_state_cluster(self.state, cl)
+                        c = vc.certificate
+                        self.last_cert_summary = f"PASS CN={c.emitter_cn} C{c.rotational_order}"
+                    except Exception:
+                        self.last_cert_summary = "warn"
                     self.last_cluster_rgb = rgb
                     self._refresh_vram_display()
+                    self._refresh_modops_label()
                     self._refresh_script_preview()
                     self._render_cluster_panel()
-                    self._log(f"[#34d399]Built cluster:[/] {self.state.preset} ({cl.n_atoms} atoms, l_max={cl.l_max}).")
+                    self._log(f"[#34d399]Built & verified:[/] {self.state.preset} ({cl.n_atoms} atoms, {self.last_cert_summary}).")
 
                 self.call_from_thread(_apply)
             except Exception as exc:
@@ -915,6 +1035,48 @@ if _TEXTUAL_AVAILABLE:
             elif event.control.id == "sw-bonds":
                 self.show_bonds = bool(event.value)
                 self._render_cluster_panel()
+            elif event.control.id == "sw-empty-spheres":
+                self.state.empty_spheres = bool(event.value)
+                self._refresh_script_preview()
+
+        def _export_studio_preview(self) -> None:
+            if self.cluster is None:
+                self._show_error("Build a cluster first.")
+                return
+            self._sync_state_from_widgets()
+            out_p = Path(self.state.export_dir).expanduser() / "cluster_studio.png"
+            vc = verify_state_cluster(self.state, self.cluster)
+            vc.render_preview(
+                out_p,
+                title=f"{self.state.preset} — Korringa Studio Preview",
+                elev_deg=self.cam_elev,
+                azim_deg=self.cam_azim,
+                backend="studio",
+            )
+            self._log(f"[#34d399]Saved Studio 3-panel preview:[/] {out_p}")
+
+        @work(thread=True)
+        def _phase_preview_worker(self) -> None:
+            try:
+                data = compute_taris_phase_preview(self.state, self.cluster)
+                energies = data["energies_eV"]
+                deltas = data["deltas_rad"]
+                colors = ("#38bdf8", "#f59e0b", "#34d399", "#f472b6")
+                curves = [
+                    (f"l={l}", energies, deltas[:, l], colors[l % len(colors)])
+                    for l in range(deltas.shape[1])
+                ]
+                bp = braille_plot(
+                    curves,
+                    cols=68,
+                    rows=8,
+                    title=f"Emitter {data['emitter_symbol']} (Z={data['emitter_z']}) δ_ℓ(E) [{data['source']}]",
+                    xlabel="E (eV)",
+                    ylabel="rad",
+                )
+                self.call_from_thread(lambda: self.query_one("#phase-braille", Static).update(bp))
+            except Exception as exc:
+                self.call_from_thread(self._show_error, f"Phase preview failed: {exc}")
 
         @on(Button.Pressed)
         def _on_button_pressed(self, event: Button.Pressed) -> None:
@@ -923,6 +1085,52 @@ if _TEXTUAL_AVAILABLE:
                 if bid == "btn-build":
                     self._sync_state_from_widgets()
                     self._build_cluster_worker()
+                elif bid == "btn-op-ads":
+                    self.state.mod_ops.append({"kind": "adsorbate", "params": {"adsorbate": "O", "site": "ontop", "height_angstrom": 1.9, "absorber_on_adsorbate": True}})
+                    self._refresh_modops_label()
+                    self._refresh_script_preview()
+                elif bid == "btn-op-vac":
+                    self.state.mod_ops.append({"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": 1}})
+                    self._refresh_modops_label()
+                    self._refresh_script_preview()
+                elif bid == "btn-op-relax":
+                    self.state.mod_ops.append({"kind": "relax_layer", "params": {"layer": 1, "dz_angstrom": -0.05, "dr_radial_angstrom": 0.0}})
+                    self._refresh_modops_label()
+                    self._refresh_script_preview()
+                elif bid == "btn-op-clear":
+                    self.state.mod_ops.clear()
+                    self._refresh_modops_label()
+                    self._refresh_script_preview()
+                elif bid == "btn-phase-preview":
+                    self._sync_state_from_widgets()
+                    self._phase_preview_worker()
+                elif bid in ("btn-studio-png", "exp-studio-png"):
+                    self._export_studio_preview()
+                elif bid == "view-py":
+                    self.export_view = "python"
+                    self._refresh_script_preview()
+                elif bid == "view-yaml":
+                    self.export_view = "yaml"
+                    self._refresh_script_preview()
+                elif bid == "view-bib":
+                    self.export_view = "bibtex"
+                    self._refresh_script_preview()
+                elif bid == "exp-yaml":
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "job.yaml"
+                    out_p.parent.mkdir(parents=True, exist_ok=True)
+                    out_p.write_text(generate_reproducible_yaml(self.state), encoding="utf-8")
+                    self.export_view = "yaml"
+                    self._refresh_script_preview()
+                    self._log(f"[#34d399]Saved YAML job spec:[/] {out_p}")
+                elif bid == "exp-bib":
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "refs.bib"
+                    out_p.parent.mkdir(parents=True, exist_ok=True)
+                    out_p.write_text(generate_bibtex(self.state), encoding="utf-8")
+                    self.export_view = "bibtex"
+                    self._refresh_script_preview()
+                    self._log(f"[#34d399]Saved BibTeX references:[/] {out_p}")
                 elif bid in ("btn-run", "btn-run-tel"):
                     self.action_run_sim()
                 elif bid == "btn-go-3d":

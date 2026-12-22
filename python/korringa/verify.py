@@ -283,10 +283,36 @@ class VerifiedCluster:
         *,
         width: int = 640,
         height: int = 480,
-        elev_deg: float = 25.0,
-        azim_deg: float = 35.0,
+        elev_deg: float = 24.0,
+        azim_deg: float = 38.0,
+        backend: str = "studio",
+        title: Optional[str] = None,
+        dpi: int = 220,
     ) -> Path:
-        """Render a pure-NumPy 3D preview PNG using ``korringa.viz``."""
+        """Render a publication-grade 3-panel Matplotlib studio preview (or pure-NumPy fallback).
+
+        Parameters
+        ----------
+        backend:
+            ``"studio"`` (default) uses :func:`korringa.viz_studio.render_cluster_figure`
+            with automatic fallback to pure-NumPy ``korringa.viz.render_cluster_rgb`` if
+            ``matplotlib`` is unavailable; ``"numpy"`` forces the pure-NumPy ray-caster.
+        """
+        if backend == "studio":
+            try:
+                from . import viz_studio
+
+                return viz_studio.render_cluster_figure(
+                    self,
+                    out_png,
+                    title=title,
+                    certificate=self.certificate,
+                    elev_deg=elev_deg,
+                    azim_deg=azim_deg,
+                    dpi=dpi,
+                )
+            except ImportError:
+                pass
         from . import viz
 
         rgb = viz.render_cluster_rgb(
