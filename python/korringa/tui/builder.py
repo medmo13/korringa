@@ -85,6 +85,10 @@ PROPAGATORS: tuple[str, ...] = ("auto", "pair_rtr", "shell_gemm", "fmm", "edgedp
 XC_MODELS: tuple[str, ...] = ("hedin_lundqvist_complex", "hedin_lundqvist_real", "xalpha")
 IMFP_MODELS: tuple[str, ...] = ("tpp2m", "hedin_lundqvist", "seah_dench")
 SCREENING_MODELS: tuple[str, ...] = ("neutral", "zplus1", "slater_transition")
+MPSE_ELF_PRESETS: tuple[str, ...] = ("Cu", "Al", "Au", "Si", "MgO", "Diamond")
+
+BOHR_TO_ANGSTROM = 0.529177210903
+RY_TO_EV = 13.605693122994
 
 
 @dataclass
@@ -146,6 +150,13 @@ class TUIState:
     debye_K: float = 343.0
     domains_deg: str = ""
     empty_spheres: bool = False
+
+    # Taris diagnostics (BO empty spheres & MPSE/GW optical poles)
+    bo_max_es: int = 8
+    bo_n_init: int = 3
+    bo_n_iter: int = 4
+    mpse_preset: str = "Cu"
+    mpse_n_poles: int = 12
 
     # Typed beamline fields
     beamline_kind: str = "fixed_linear"
@@ -404,6 +415,19 @@ def verify_state_cluster(state: TUIState, cluster: Optional[Cluster] = None) -> 
     )
 
 
+def _taris_xc_rel_tokens(state: TUIState) -> tuple[str, str]:
+    """Map ``TUIState`` XC and relativity strings to Taris tokens."""
+    xc_low = str(state.xc_model).lower()
+    if "xalpha" in xc_low or "slater" in xc_low:
+        xc_tok = "xalpha"
+    elif "real" in xc_low:
+        xc_tok = "hl_real"
+    else:
+        xc_tok = "hl"
+    rel_tok = "sr" if str(state.relativity).lower().startswith("s") else "nr"
+    return xc_tok, rel_tok
+
+
 def compute_taris_phase_preview(
     state: TUIState,
     cluster: Optional[Cluster] = None,
@@ -412,11 +436,15 @@ def compute_taris_phase_preview(
     e_max_ev: float = 400.0,
     n_e: int = 24,
 ) -> dict[str, Any]:
-    """Compute emitter phase shifts ``delta_l(E)`` (l=0..3) for Tab 3 live Braille preview."""
+    """Compute emitter phase shifts ``delta_l(E)``, ``Re V_MT(r)`` profiles, and prototype table."""
     cl = cluster if cluster is not None else build_cluster(state)
     energies = np.linspace(float(e_min_ev), float(e_max_ev), max(6, int(n_e)))
     em_z = int(cl.z_atomic[cl.emitter_index]) if cl.n_atoms else 29
     em_sym = cl.symbols[cl.emitter_index] if cl.n_atoms else "Cu"
+    proto_rows: list[dict[str, Any]] = []
+    v_mt_curves: list[tuple[str, np.ndarray, np.ndarray]] = []
+    v_cons_ev = float("nan")
+    rs_int = float("nan")
     try:
         import taris
 
@@ -425,24 +453,20 @@ def compute_taris_phase_preview(
             np.asarray(cl.positions, dtype=np.float64),
             absorber_index=int(cl.emitter_index),
         )
-        xc_low = str(state.xc_model).lower()
-        if "xalpha" in xc_low or "slater" in xc_low:
-            xc_tok = "xalpha"
-        elif "real" in xc_low:
-            xc_tok = "hl_real"
-        else:
-            xc_tok = "hl"
+        xc_tok, rel_tok = _taris_xc_rel_tokens(state)
         mt_tok = state.mt_rule if state.mt_rule in MT_RULES else "norman"
-        rel_tok = "sr" if str(state.relativity).lower().startswith("s") else "nr"
         mt = taris.build_muffintin(t_cl, xc=xc_tok, mt_mode=mt_tok)
         res = taris.compute_tmatrix(mt, energies, relativity=rel_tok, lmax_mode="imposed", imposed_lmax=3)
         deltas = np.asarray(res.delta_all, dtype=np.complex128)
         proto_id = 0
         a2p = getattr(mt, "atom_to_proto", getattr(mt, "atom_to_type", None))
+        counts: dict[int, int] = {}
         if a2p is not None:
             a2t = np.asarray(a2p).ravel()
             if a2t.size > 0:
                 proto_id = int(a2t[int(cl.emitter_index) % a2t.size])
+                for p in a2t:
+                    counts[int(p)] = counts.get(int(p), 0) + 1
         if deltas.ndim == 3:
             if deltas.shape[0] == energies.size:
                 deltas = deltas[:, proto_id % deltas.shape[1], :]
@@ -453,15 +477,41 @@ def compute_taris_phase_preview(
         deltas = np.unwrap(np.real(deltas[:, : min(4, deltas.shape[1])]), period=np.pi, axis=0)
         protos = getattr(mt, "prototypes", ()) or ()
         n_proto = len(protos) if protos else int(getattr(mt, "n_prototypes", 1))
+        v_cons_ev = float(np.real(getattr(mt, "v_cons_ry", 0.0))) * RY_TO_EV
+        rs_int = float(getattr(mt, "rs_int", 0.0))
+        r_a_all: list[float] = []
+        for idx, pr in enumerate(protos):
+            p_idx = int(getattr(pr, "proto_index", idx))
+            p_z = int(getattr(pr, "z", 0))
+            p_sym = str(getattr(pr, "symbol", "X"))
+            r_mt_a = float(getattr(pr, "r_mt_bohr", 0.0)) * BOHR_TO_ANGSTROM
+            r_a_all.append(r_mt_a)
+            proto_rows.append(
+                {
+                    "proto_index": p_idx,
+                    "z": p_z,
+                    "symbol": p_sym,
+                    "r_mt_A": r_mt_a,
+                    "count": int(counts.get(p_idx, 0)),
+                    "v_cons_ev": v_cons_ev,
+                    "rs_int": rs_int,
+                }
+            )
+            if len(v_mt_curves) < 4 and hasattr(pr, "r_bohr") and hasattr(pr, "v_coul_ry"):
+                rr = np.asarray(pr.r_bohr, dtype=np.float64) * BOHR_TO_ANGSTROM
+                vv = np.asarray(pr.v_coul_ry, dtype=np.float64) * RY_TO_EV
+                vv_clip = np.clip(vv, -140.0, 20.0)
+                ok = np.isfinite(rr) & np.isfinite(vv_clip) & (rr > 0.05) & (rr <= r_mt_a * 1.05)
+                if np.any(ok):
+                    v_mt_curves.append((f"p{p_idx}:{p_sym}(Z={p_z})", rr[ok], vv_clip[ok]))
         rmt_txt = ""
-        if protos and hasattr(protos[0], "r_mt_bohr"):
-            r_a = [float(pr.r_mt_bohr) * 0.52917721 for pr in protos]
-            rmt_txt = f" | R_MT=[{min(r_a):.2f}, {max(r_a):.2f}] Å ({n_proto} proto)"
+        if r_a_all:
+            rmt_txt = f" | R_MT=[{min(r_a_all):.2f}, {max(r_a_all):.2f}] Å ({n_proto} proto)"
         mt_summary = f"Taris MT ({xc_tok}/{mt_tok}/{rel_tok}){rmt_txt}"
         source = f"Taris v{taris.version()} · {xc_tok}/{mt_tok}/{rel_tok}"
     except Exception as exc:
         # Lightweight analytic Born-screened preview fallback so TUI stays responsive
-        k = np.sqrt(np.maximum(energies, 1.0) / 13.605693)
+        k = np.sqrt(np.maximum(energies, 1.0) / RY_TO_EV)
         z_eff = max(1.0, float(em_z)) ** 0.45
         deltas = np.column_stack([
             np.arctan2(z_eff / (1.0 + 0.35 * (l + 1) * k), 1.0 + 0.15 * l * k)
@@ -476,7 +526,150 @@ def compute_taris_phase_preview(
         "emitter_z": em_z,
         "source": source,
         "mt_summary": mt_summary,
+        "prototypes": proto_rows,
+        "v_mt_curves": v_mt_curves,
+        "v_cons_ev": v_cons_ev,
+        "rs_int": rs_int,
     }
+
+
+def run_bo_empty_spheres(
+    state: TUIState,
+    cluster: Optional[Cluster] = None,
+    *,
+    max_es: Optional[int] = None,
+    n_init: Optional[int] = None,
+    n_iter: Optional[int] = None,
+) -> tuple[Cluster, dict[str, Any]]:
+    """Run Taris Bayesian empty-sphere optimization and return ``(new_cluster, summary)``."""
+    import taris
+
+    cl = cluster if cluster is not None else build_cluster(state)
+    xc_tok, rel_tok = _taris_xc_rel_tokens(state)
+    use_max = max(1, int(max_es if max_es is not None else state.bo_max_es))
+    use_init = max(1, int(n_init if n_init is not None else state.bo_n_init))
+    use_iter = max(1, int(n_iter if n_iter is not None else state.bo_n_iter))
+
+    t_cl = taris.Cluster(
+        [str(s) for s in cl.symbols],
+        np.asarray(cl.positions, dtype=np.float64),
+        absorber_index=int(cl.emitter_index),
+    )
+    bo = taris.optimize_empty_spheres(
+        t_cl,
+        level=state.core_level.strip() or "2p",
+        xc=xc_tok,
+        relativity=rel_tok,
+        max_empty_spheres=use_max,
+        n_init=use_init,
+        n_iter=use_iter,
+    )
+    best_t = bo.best_cluster
+    best_syms = [
+        "X" if int(z) == 0 else str(sym)
+        for sym, z in zip(best_t.symbols, best_t.atomic_numbers)
+    ]
+    n_es = sum(1 for z in best_t.atomic_numbers if int(z) == 0)
+    prev_meta = dict(getattr(cl, "metadata", None) or {})
+    base_name = str(prev_meta.get("name") or state.preset).split("+BO(")[0]
+    prev_meta["name"] = f"{base_name}+BO({n_es}ES)"
+    prev_meta["bo_n_es"] = int(n_es)
+    core_lvl = str(getattr(getattr(cl, "emitter", None), "core_level", None) or state.core_level.strip() or "3p")
+    new_cl = Cluster(
+        positions=np.asarray(best_t.positions_angstrom, dtype=np.float64),
+        symbols=best_syms,
+        emitter_index=int(best_t.absorber_index),
+        core_level=core_lvl,
+        l_max=int(cl.l_max),
+        V0_eV=float(cl.V0_eV),
+        temperature_K=float(cl.temperature_K),
+        z_surf=cl.z_surf,
+        debye_temp_K=getattr(cl, "debye_temp_K", None),
+        metadata=prev_meta,
+    )
+
+    bm = bo.baseline_metrics or {}
+    om = bo.best_metrics or {}
+    emt_b = bm.get("interstitial_std_ev")
+    emt_o = om.get("interstitial_std_ev")
+    has_emt = (
+        emt_b is not None
+        and emt_o is not None
+        and np.isfinite(float(emt_b))
+        and np.isfinite(float(emt_o))
+    )
+    metric_key = "interstitial_std_ev" if has_emt else "loss"
+    metric_label = "E_MT (eV)" if has_emt else "Loss"
+    base_val = float(emt_b) if has_emt else float(bo.baseline_loss)
+
+    history = list(getattr(bo, "history", ()) or ())
+    trial_vals = np.asarray(
+        [float(h.get(metric_key, h.get("loss", np.nan))) for h in history],
+        dtype=np.float64,
+    )
+    evals = np.arange(1, trial_vals.size + 1, dtype=np.float64)
+    if trial_vals.size > 0 and np.any(np.isfinite(trial_vals)):
+        best_so_far = np.minimum.accumulate(np.where(np.isfinite(trial_vals), trial_vals, np.inf))
+    else:
+        best_so_far = np.array([], dtype=np.float64)
+
+    summary = {
+        "n_es": int(n_es),
+        "baseline_loss": float(bo.baseline_loss),
+        "best_loss": float(bo.best_loss),
+        "void_before": 100.0 * float(bm.get("interstitial_frac", 0.0)),
+        "void_after": 100.0 * float(om.get("interstitial_frac", 0.0)),
+        "emt_before": float(emt_b) if has_emt else float("nan"),
+        "emt_after": float(emt_o) if has_emt else float("nan"),
+        "best_params": dict(bo.best_params or {}),
+        "evals": evals,
+        "trial_vals": trial_vals,
+        "best_so_far": best_so_far,
+        "base_val": base_val,
+        "metric_label": metric_label,
+    }
+    return new_cl, summary
+
+
+def compute_mpse_pole_diagnostics(
+    state: TUIState,
+    *,
+    preset: Optional[str] = None,
+    n_poles: Optional[int] = None,
+    rs_bohr: Optional[float] = None,
+) -> dict[str, Any]:
+    """Compute Taris MPSE/GW optical ELF poles and self-energy ``Σ(E)`` diagnostics."""
+    import taris
+
+    mat = str(preset or state.mpse_preset or "Cu")
+    np_cnt = max(1, min(64, int(n_poles if n_poles is not None else (state.mpse_n_poles or 12))))
+    elf = taris.get_optical_elf(mat, n_grid=300, omega_max_ev=120.0)
+    with taris.get_optical_poles(mat, n_poles=np_cnt) as poles:
+        diag = poles.diagnostics
+        rs_ref = float(getattr(diag, "rs_ref_bohr", 2.67) or 2.67)
+        rs_use = float(rs_bohr if rs_bohr is not None else rs_ref)
+        if not np.isfinite(rs_use) or rs_use <= 0.0:
+            rs_use = 2.67
+        se_e = np.linspace(15.0, 260.0, 40)
+        se = poles.eval_self_energy(se_e, rs_bohr=rs_use)
+        return {
+            "material": mat,
+            "n_poles": int(poles.n_poles),
+            "omega_ev": np.asarray(poles.omega_ev, dtype=np.float64),
+            "weight": np.asarray(poles.weight, dtype=np.float64),
+            "gamma_ev": np.asarray(poles.gamma_ev, dtype=np.float64),
+            "elf_omega_ev": np.asarray(elf.omega_ev, dtype=np.float64),
+            "elf_values": np.asarray(elf.elf, dtype=np.float64),
+            "se_energies_ev": np.asarray(se.energies_ev, dtype=np.float64),
+            "re_sigma_ev": np.asarray(se.re_sigma_ev, dtype=np.float64),
+            "im_sigma_mag_ev": np.asarray(se.im_sigma_mag_ev, dtype=np.float64),
+            "imfp_angstrom": np.asarray(se.imfp_angstrom, dtype=np.float64),
+            "f_sum_ratio": float(getattr(diag, "f_sum_ratio", 0.0)),
+            "kk_ps_sum": float(getattr(diag, "kk_ps_sum", 0.0)),
+            "bethe_mean_exc_ev": float(getattr(diag, "bethe_mean_exc_ev", 0.0)),
+            "omega_p_ref_ev": float(getattr(diag, "omega_p_ref_ev", 0.0)),
+            "rs_bohr": rs_use,
+        }
 
 
 def generate_reproducible_yaml(state: TUIState) -> str:
@@ -901,6 +1094,7 @@ __all__ = [
     "FORMULATIONS",
     "IMFP_MODELS",
     "MOD_OP_KINDS",
+    "MPSE_ELF_PRESETS",
     "MT_RULES",
     "POTENTIAL_BACKENDS",
     "PRECISIONS",
@@ -914,6 +1108,7 @@ __all__ = [
     "TUIState",
     "XC_MODELS",
     "build_cluster",
+    "compute_mpse_pole_diagnostics",
     "compute_taris_phase_preview",
     "estimate_vram_and_memory",
     "generate_bibtex",
@@ -921,6 +1116,7 @@ __all__ = [
     "generate_reproducible_yaml",
     "load_cluster_file",
     "load_result_file",
+    "run_bo_empty_spheres",
     "run_simulation",
     "state_to_job",
     "verify_state_cluster",

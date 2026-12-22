@@ -26,6 +26,7 @@ from korringa.tui.builder import (
     FORMULATIONS,
     IMFP_MODELS,
     MOD_OP_KINDS,
+    MPSE_ELF_PRESETS,
     MT_RULES,
     POTENTIAL_BACKENDS,
     PRECISIONS,
@@ -39,12 +40,14 @@ from korringa.tui.builder import (
     TUIState,
     XC_MODELS,
     build_cluster,
+    compute_mpse_pole_diagnostics,
     compute_taris_phase_preview,
     estimate_vram_and_memory,
     generate_bibtex,
     generate_reproducible_script,
     generate_reproducible_yaml,
     load_result_file,
+    run_bo_empty_spheres,
     run_simulation,
     verify_state_cluster,
 )
@@ -241,6 +244,11 @@ if _TEXTUAL_AVAILABLE:
             background: #0b1120;
             border: round #334155;
             margin-bottom: 1;
+        }
+        #tbl-protos {
+            height: auto;
+            min-height: 5;
+            max-height: 9;
         }
         #script-box {
             height: 1fr;
@@ -591,15 +599,45 @@ if _TEXTUAL_AVAILABLE:
                                         yield Label("Domains (° e.g. 0,120,240)", classes="ctrl-label")
                                         yield Input(value=s.domains_deg, placeholder="0,120,240", id="inp-domains")
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("Compute δ_ℓ(E)", id="btn-phase-preview", variant="success")
+                                    yield Button("Compute δ_ℓ(E) + V_MT(r)", id="btn-phase-preview", variant="success")
                                     yield Label("Empty Spheres")
                                     yield Switch(value=s.empty_spheres, id="sw-empty-spheres")
                                     yield Label("Thermal T_l")
                                     yield Switch(value=s.thermal_tmatrix, id="sw-thermal")
                                     yield Label("Helicity")
                                     yield Select([("RCP (+1)", "1"), ("LCP (-1)", "-1")], value=str(s.helicity), allow_blank=False, id="sel-helicity")
-                                yield Label("MT: click Compute δ_ℓ(E)", id="lbl-mt-summary")
-                                yield Static("Click 'Compute δ_ℓ(E)' for live Taris emitter phase-shift preview.", id="phase-braille", classes="plot-box")
+                                yield Label("MT: click Compute δ_ℓ(E) + V_MT(r)", id="lbl-mt-summary")
+                                yield Static("Click 'Compute δ_ℓ(E) + V_MT(r)' for live Taris emitter phase-shift preview.", id="phase-braille", classes="plot-box")
+                                yield Static("Click 'Compute δ_ℓ(E) + V_MT(r)' for Re V_MT(r) radial potential profiles.", id="plot-pot", classes="plot-box")
+                                yield DataTable(id="tbl-protos")
+                            with Vertical(classes="card"):
+                                yield Label("TARIS BO EMPTY-SPHERE OPTIMIZATION", classes="sec-title")
+                                with Horizontal(classes="row-3"):
+                                    with Vertical():
+                                        yield Label("Max empty spheres", classes="ctrl-label")
+                                        yield Input(value=str(s.bo_max_es), id="inp-bo-max-es")
+                                    with Vertical():
+                                        yield Label("BO init,iter", classes="ctrl-label")
+                                        yield Input(value=f"{s.bo_n_init},{s.bo_n_iter}", id="inp-bo-iters")
+                                    with Vertical():
+                                        yield Label("Action", classes="ctrl-label")
+                                        yield Button("Run BO Empty Spheres", id="btn-run-bo", variant="success")
+                                yield Static("BO ES: idle — click 'Run BO Empty Spheres' to optimize interstitial empty spheres.", id="bo-kpi", classes="kpi-strip")
+                                yield Static("(no BO trace yet)", id="plot-bo", classes="plot-box")
+                            with Vertical(classes="card"):
+                                yield Label("TARIS MPSE / GW OPTICAL POLES & SELF-ENERGY Σ(E)", classes="sec-title")
+                                with Horizontal(classes="row-3"):
+                                    with Vertical():
+                                        yield Label("ELF preset", classes="ctrl-label")
+                                        yield Select([(m, m) for m in MPSE_ELF_PRESETS], value=s.mpse_preset, allow_blank=False, id="sel-mpse-preset")
+                                    with Vertical():
+                                        yield Label("N poles", classes="ctrl-label")
+                                        yield Input(value=str(s.mpse_n_poles), id="inp-mpse-poles")
+                                    with Vertical():
+                                        yield Label("Action", classes="ctrl-label")
+                                        yield Button("Plot MPSE/GW Poles", id="btn-mpse-poles", variant="success")
+                                yield Static("MPSE/GW: click 'Plot MPSE/GW Poles' to inspect optical ELF poles & Σ(E).", id="mpse-kpi", classes="kpi-strip")
+                                yield Static("(no MPSE/GW plot yet)", id="plot-mpse", classes="plot-box")
                             yield Static("Checking VRAM budget…", id="vram-kpi", classes="kpi-strip")
                             yield Static("", id="vram-warn", classes="warn-strip")
                             yield Static("No simulation run yet — press r to run.", id="run-kpi", classes="kpi-strip")
@@ -659,6 +697,8 @@ if _TEXTUAL_AVAILABLE:
         def on_mount(self) -> None:
             tbl = self.query_one("#tbl-telemetry", DataTable)
             tbl.add_columns("Energy (eV)", "Method", "Device", "Prec", "Iters", "Total (ms)", "Res", "VRAM (MiB)", "RSS (MiB)")
+            tbl_p = self.query_one("#tbl-protos", DataTable)
+            tbl_p.add_columns("Proto", "Z #", "Sym", "R_MT (Å)", "Count", "V_cons (eV)", "r_s (a₀)")
             self._log(f"[bold #38bdf8]Korringa Studio v{korringa.version()} + Taris v0.2.0[/] ready.")
             self._refresh_script_preview()
             self._refresh_vram_display()
@@ -773,6 +813,14 @@ if _TEXTUAL_AVAILABLE:
             _try("taris_formula", lambda: setattr(s, "taris_formula", self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula))
             _try("taris_facet", lambda: setattr(s, "taris_facet", self.query_one("#inp-taris-facet", Input).value.strip() or s.taris_facet))
             _try("taris_layers", lambda: setattr(s, "taris_layers", max(1, int(self.query_one("#inp-taris-layers", Input).value or s.taris_layers))))
+            _try("bo_max_es", lambda: setattr(s, "bo_max_es", max(1, int(self.query_one("#inp-bo-max-es", Input).value or s.bo_max_es))))
+            def _set_bo_iters() -> None:
+                ni, nit = self._parse_pair(self.query_one("#inp-bo-iters", Input).value, (float(s.bo_n_init), float(s.bo_n_iter)))
+                s.bo_n_init = max(1, int(round(ni)))
+                s.bo_n_iter = max(1, int(round(nit)))
+            _try("bo_iters", _set_bo_iters)
+            _try("mpse_preset", lambda: setattr(s, "mpse_preset", v) if isinstance((v := self.query_one("#sel-mpse-preset", Select).value), str) else None)
+            _try("mpse_n_poles", lambda: setattr(s, "mpse_n_poles", max(1, min(64, int(self.query_one("#inp-mpse-poles", Input).value or s.mpse_n_poles)))))
             if bad:
                 self._show_error("Invalid input: " + "; ".join(bad[:2]))
             return s
@@ -1173,11 +1221,156 @@ if _TEXTUAL_AVAILABLE:
                     xlabel="E (eV)",
                     ylabel="rad",
                 )
-                self.call_from_thread(lambda: self.query_one("#phase-braille", Static).update(bp))
+                v_curves_raw = data.get("v_mt_curves", ())
+                pot_series = [
+                    (lbl, rr, vv, colors[i % len(colors)])
+                    for i, (lbl, rr, vv) in enumerate(v_curves_raw)
+                ]
+                pot_bp = braille_plot(
+                    pot_series,
+                    cols=68,
+                    rows=9,
+                    title="Re V_MT(r) — Muffin-Tin Radial Coulomb Potentials (clipped ≥ -140 eV)",
+                    xlabel="r (Å)",
+                    ylabel="V_MT (eV)",
+                )
+                proto_rows = list(data.get("prototypes", ()) or ())
                 mt_txt = str(data.get("mt_summary", data["source"]))
-                self.call_from_thread(lambda: self.query_one("#lbl-mt-summary", Label).update(mt_txt))
+
+                def _apply_mt() -> None:
+                    self.query_one("#phase-braille", Static).update(bp)
+                    self.query_one("#plot-pot", Static).update(pot_bp)
+                    self.query_one("#lbl-mt-summary", Label).update(mt_txt)
+                    tbl_p = self.query_one("#tbl-protos", DataTable)
+                    tbl_p.clear(columns=False)
+                    for pr in proto_rows:
+                        tbl_p.add_row(
+                            str(pr["proto_index"]),
+                            str(pr["z"]),
+                            str(pr["symbol"]),
+                            f"{float(pr['r_mt_A']):.3f}",
+                            str(pr["count"]),
+                            f"{float(pr['v_cons_ev']):.2f}",
+                            f"{float(pr['rs_int']):.3f}",
+                        )
+
+                self.call_from_thread(_apply_mt)
             except Exception as exc:
                 self.call_from_thread(self._show_error, f"Phase preview failed: {exc}")
+
+        @work(thread=True)
+        def _run_bo_worker(self) -> None:
+            try:
+                self.call_from_thread(
+                    self._log,
+                    f"[bold #f59e0b]BO empty-sphere search[/] (max_es={self.state.bo_max_es}, init={self.state.bo_n_init}, iter={self.state.bo_n_iter})…",
+                )
+                new_cl, summary = run_bo_empty_spheres(self.state, cluster=self.cluster)
+                rgb = render_cluster_rgb(
+                    new_cl,
+                    width=420,
+                    height=260,
+                    elev_deg=self.cam_elev,
+                    azim_deg=self.cam_azim,
+                    show_emitter=self.show_emitter,
+                    show_bonds=self.show_bonds,
+                )
+                evals = summary["evals"]
+                trial_vals = summary["trial_vals"]
+                best_so_far = summary["best_so_far"]
+                base_val = float(summary["base_val"])
+                metric_lbl = str(summary["metric_label"])
+                series = []
+                if evals.size > 0:
+                    series.append(("No-ES base", evals, np.full_like(evals, base_val), "#94a3b8"))
+                    series.append((f"Trial {metric_lbl}", evals, trial_vals, "#f59e0b"))
+                    series.append((f"Best {metric_lbl}", evals, best_so_far, "#38bdf8"))
+                bo_bp = braille_plot(
+                    series,
+                    cols=68,
+                    rows=8,
+                    title=f"BO Empty-Sphere Optimization Trace ({metric_lbl})",
+                    xlabel="Eval #",
+                    ylabel=metric_lbl,
+                )
+                bp = summary["best_params"]
+                kpi_txt = (
+                    f"[bold #f59e0b]BO ES:[/] {summary['n_es']}  |  "
+                    f"[bold]loss:[/] {summary['baseline_loss']:.2f} → {summary['best_loss']:.2f}  |  "
+                    f"[bold]void:[/] {summary['void_before']:.0f}% → {summary['void_after']:.0f}%  |  "
+                    f"r_min={float(bp.get('r_min', 0.0)):.2f} Å, α_ES={float(bp.get('es_overlap', 0.0)):.2f}"
+                )
+
+                def _apply_bo() -> None:
+                    self._clear_error()
+                    self.cluster = new_cl
+                    try:
+                        vc = verify_state_cluster(self.state, new_cl)
+                        c = vc.certificate
+                        self.last_cert_summary = f"PASS CN={c.emitter_cn} C{c.rotational_order}"
+                    except Exception:
+                        self.last_cert_summary = "warn"
+                    self.last_cluster_rgb = rgb
+                    self.query_one("#bo-kpi", Static).update(kpi_txt)
+                    self.query_one("#plot-bo", Static).update(bo_bp)
+                    self._refresh_vram_display()
+                    self._render_cluster_panel()
+                    self._log(
+                        f"[#34d399]BO complete:[/] placed {summary['n_es']} Z=0 ES "
+                        f"(loss {summary['baseline_loss']:.2f} → {summary['best_loss']:.2f})."
+                    )
+
+                self.call_from_thread(_apply_bo)
+            except Exception as exc:
+                self.call_from_thread(self._show_error, f"BO empty-sphere optimization failed: {exc}")
+
+        @work(thread=True)
+        def _run_mpse_worker(self) -> None:
+            try:
+                mp = compute_mpse_pole_diagnostics(self.state)
+                e_se = mp["se_energies_ev"]
+                re_s = mp["re_sigma_ev"]
+                im_s = mp["im_sigma_mag_ev"]
+                imfp = mp["imfp_angstrom"]
+                idx_150 = int(np.argmin(np.abs(e_se - 150.0))) if e_se.size else 0
+                lam_150 = float(imfp[idx_150]) if imfp.size else float("nan")
+
+                # Summarize top optical poles (omega_j, weight g_j)
+                om = mp["omega_ev"]
+                wt = mp["weight"]
+                top_order = np.argsort(-wt)[: min(4, wt.size)]
+                top_txt = ", ".join(f"{float(om[i]):.1f}eV({float(wt[i]):.2f})" for i in top_order)
+
+                mp_bp = braille_plot(
+                    [
+                        ("Re Σ(E)", e_se, re_s, "#38bdf8"),
+                        ("|Im Σ(E)|", e_se, im_s, "#f59e0b"),
+                    ],
+                    cols=68,
+                    rows=8,
+                    title=f"MPSE/GW Self-Energy Σ(E) — {mp['material']} ({mp['n_poles']} poles, r_s={mp['rs_bohr']:.2f} a₀)",
+                    xlabel="E (eV)",
+                    ylabel="eV",
+                )
+                kpi_txt = (
+                    f"[bold #38bdf8]{mp['material']}[/] ({mp['n_poles']} poles)  |  "
+                    f"[bold]f-sum:[/] {mp['f_sum_ratio']:.3f}  |  "
+                    f"[bold]KK:[/] {mp['kk_ps_sum']:.3f}  |  "
+                    f"[bold]ω_p:[/] {mp['omega_p_ref_ev']:.1f} eV  |  "
+                    f"[bold]I_Bethe:[/] {mp['bethe_mean_exc_ev']:.1f} eV  |  "
+                    f"[bold]λ(150):[/] {lam_150:.1f} Å\n"
+                    f"[dim]Top poles: {top_txt}[/]"
+                )
+
+                def _apply_mpse() -> None:
+                    self._clear_error()
+                    self.query_one("#mpse-kpi", Static).update(kpi_txt)
+                    self.query_one("#plot-mpse", Static).update(mp_bp)
+                    self._log(f"[#34d399]MPSE/GW poles ready:[/] {mp['material']} ({mp['n_poles']} poles, f-sum={mp['f_sum_ratio']:.3f}).")
+
+                self.call_from_thread(_apply_mpse)
+            except Exception as exc:
+                self.call_from_thread(self._show_error, f"MPSE/GW pole diagnostics failed: {exc}")
 
         @on(Button.Pressed)
         def _on_button_pressed(self, event: Button.Pressed) -> None:
@@ -1225,6 +1418,12 @@ if _TEXTUAL_AVAILABLE:
                 elif bid == "btn-phase-preview":
                     self._sync_state_from_widgets()
                     self._phase_preview_worker()
+                elif bid == "btn-run-bo":
+                    self._sync_state_from_widgets()
+                    self._run_bo_worker()
+                elif bid == "btn-mpse-poles":
+                    self._sync_state_from_widgets()
+                    self._run_mpse_worker()
                 elif bid in ("btn-studio-png", "exp-studio-png"):
                     self._export_studio_preview()
                 elif bid == "view-py":

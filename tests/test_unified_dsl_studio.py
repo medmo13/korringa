@@ -374,3 +374,115 @@ def test_audit_regressions_all_4_groups(tmp_path: Path) -> None:
     # 9. compute_taris_phase_preview reads real R_MT from mt.prototypes
     pv = builder.compute_taris_phase_preview(builder.TUIState(preset="Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4))
     assert "R_MT=[" in pv["mt_summary"]
+
+
+def test_taris_vmt_and_prototypes_diagnostics() -> None:
+    st = builder.TUIState(preset="Cu(111)", radius_A=4.0, depth_A=3.0, l_max=4)
+    pv = builder.compute_taris_phase_preview(st)
+    protos = pv["prototypes"]
+    curves = pv["v_mt_curves"]
+    assert len(protos) >= 1
+    assert all(p["r_mt_A"] > 0.0 and p["count"] >= 0 for p in protos)
+    assert len(curves) >= 1
+    for _lbl, rr, vv in curves:
+        assert rr.size > 0 and vv.size == rr.size
+        assert np.all(np.isfinite(rr)) and np.all(np.isfinite(vv))
+
+
+def test_taris_bo_empty_spheres_diagnostic() -> None:
+    st = builder.TUIState(
+        preset="Cu(111)",
+        radius_A=4.0,
+        depth_A=3.0,
+        l_max=4,
+        bo_max_es=4,
+        bo_n_init=2,
+        bo_n_iter=2,
+    )
+    cl_in = builder.build_cluster(st)
+    new_cl, summary = builder.run_bo_empty_spheres(st, cl_in, max_es=4, n_init=2, n_iter=2)
+    assert isinstance(new_cl, kg.Cluster)
+    assert new_cl.n_atoms >= cl_in.n_atoms
+    assert np.isfinite(summary["baseline_loss"])
+    assert np.isfinite(summary["best_loss"])
+    assert summary["evals"].size >= 1
+    assert summary["best_so_far"].size == summary["evals"].size
+
+
+def test_taris_mpse_pole_diagnostics() -> None:
+    st = builder.TUIState(mpse_preset="Cu", mpse_n_poles=8)
+    mp = builder.compute_mpse_pole_diagnostics(st)
+    assert mp["material"] == "Cu"
+    assert mp["omega_ev"].size == 8
+    assert mp["weight"].size == 8
+    assert 0.9 <= mp["f_sum_ratio"] <= 1.1
+    assert np.all(np.isfinite(mp["re_sigma_ev"]))
+    assert np.all(np.isfinite(mp["im_sigma_mag_ev"]))
+    assert np.all(np.isfinite(mp["imfp_angstrom"]))
+
+
+def test_taris_tui_app_removed_and_delegates() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    assert not (repo_root / "extern" / "taris" / "python" / "taris" / "tui" / "app.py").exists()
+    from korringa.tui.app import KorringaTUIApp
+    from taris.tui import TarisTUI, run_tui
+
+    assert TarisTUI is KorringaTUIApp
+    assert callable(run_tui)
+
+
+def test_unified_tui_tab3_taris_diagnostics_pilot(tmp_path: Path) -> None:
+    pytest.importorskip("textual")
+    from textual.widgets import DataTable, Static
+    from korringa.tui.app import KorringaTUIApp
+
+    init_state = builder.TUIState(
+        preset="Cu(111)",
+        radius_A=4.0,
+        depth_A=3.0,
+        l_max=4,
+        bo_max_es=2,
+        bo_n_init=1,
+        bo_n_iter=1,
+        mpse_preset="Cu",
+        mpse_n_poles=8,
+        export_dir=str(tmp_path),
+    )
+
+    async def _run() -> None:
+        app = KorringaTUIApp(initial_state=init_state)
+        async with app.run_test(size=(136, 48)) as pilot:
+            for _ in range(50):
+                if app.cluster is not None:
+                    break
+                await pilot.pause(0.05)
+            assert app.cluster is not None
+
+            app.action_tab_3()
+            await pilot.pause(0.15)
+            app.query_one("#btn-phase-preview").press()
+            app.query_one("#btn-mpse-poles").press()
+            app.query_one("#btn-run-bo").press()
+
+            for _ in range(240):
+                pot_txt = str(app.query_one("#plot-pot", Static).render())
+                mp_txt = str(app.query_one("#plot-mpse", Static).render())
+                bo_txt = str(app.query_one("#plot-bo", Static).render())
+                n_rows = app.query_one("#tbl-protos", DataTable).row_count
+                if (
+                    "Re V_MT(r)" in pot_txt
+                    and n_rows >= 1
+                    and "MPSE/GW Self-Energy" in mp_txt
+                    and "BO Empty-Sphere" in bo_txt
+                ):
+                    break
+                await pilot.pause(0.1)
+
+            assert "Re V_MT(r)" in str(app.query_one("#plot-pot", Static).render())
+            assert app.query_one("#tbl-protos", DataTable).row_count >= 1
+            assert "MPSE/GW Self-Energy" in str(app.query_one("#plot-mpse", Static).render())
+            assert "BO Empty-Sphere" in str(app.query_one("#plot-bo", Static).render())
+            assert not app.query_one("#error-banner").has_class("visible")
+            await pilot.press("q")
+
+    asyncio.run(_run())
