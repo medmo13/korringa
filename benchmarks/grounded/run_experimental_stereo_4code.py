@@ -227,14 +227,20 @@ def _align_mos2_px(chi_360: np.ndarray, th_f: np.ndarray, th_d: np.ndarray, az_d
     return sim_al, sh_opt, mir_opt, r_px, rc_px
 
 
-def _plot_4x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
+def _plot_5x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     ncols = len(items)
-    fig, axes = plt.subplots(4, ncols, figsize=(3.35 * ncols, 13.4), dpi=200, subplot_kw={"projection": "polar"})
-    row_labels = ["Experiment", "korringa v0.5.0\n+ Taris v0.2.0", "EDAC\n(fresh paper setup)", "MsSpec\n(reference MT)"]
+    fig, axes = plt.subplots(5, ncols, figsize=(3.35 * ncols, 16.4), dpi=200, subplot_kw={"projection": "polar"})
+    row_labels = [
+        "Experiment",
+        "Paper Sim\n(Authors' own)",
+        "korringa v0.5.0\n+ Taris v0.2.0",
+        "Fresh EDAC\n(local compiled)",
+        "MsSpec\n(reference MT)",
+    ]
 
     pcm_ag = None
     pcm_rdbu = None
@@ -245,8 +251,8 @@ def _plot_4x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
         rmax = math.tan(0.5 * math.radians(float(th[-1])))
         P, R = np.meshgrid(np.radians(ph_deg), rad)
 
-        maps = [it["exp_disc"], it["kt_disc"], it["edac_disc"], it["msspec_disc"]]
-        badges = [it["badge_exp"], it["badge_kt"], it["badge_edac"], it["badge_ms"]]
+        maps = [it["exp_disc"], it["paper_sim_disc"], it["kt_disc"], it["edac_disc"], it["msspec_disc"]]
+        badges = [it["badge_exp"], it["badge_paper"], it["badge_kt"], it["badge_edac"], it["badge_ms"]]
         wrapped = [np.hstack([m, m[:, :1]]) for m in maps]
 
         if it["cmap"] == "inferno":
@@ -261,7 +267,7 @@ def _plot_4x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
         cmap = plt.get_cmap(it["cmap"]).copy()
         cmap.set_bad(color="#E2E8F0")
 
-        for row in range(4):
+        for row in range(5):
             ax = axes[row, col]
             arr = wrapped[row]
             ax.set_theta_zero_location("N")
@@ -276,32 +282,32 @@ def _plot_4x5_stereographic(items: List[Dict[str, Any]], out_png: Path) -> None:
             ax.tick_params(axis="x", pad=1)
             ax.grid(color="#334155" if it["cmap"] != "inferno" else "#CBD5E1", lw=0.45, ls="--", alpha=0.55)
             if row == 0:
-                ax.set_title(f"{it['title']}\n{badges[row]}", fontsize=8.3, fontweight="bold", pad=11)
+                ax.set_title(f"{it['title']}\n{badges[row]}", fontsize=8.2, fontweight="bold", pad=11)
             else:
-                ax.set_title(badges[row], fontsize=7.6, fontweight="bold", pad=10)
+                ax.set_title(badges[row], fontsize=7.3, fontweight="bold", pad=9)
             if it["key"] == "ag001" and row == 0:
                 ax.plot([math.radians(45.0)], [math.tan(0.5 * math.radians(54.7))], "^", ms=5.5, mfc="none", mec="#FDE047", mew=1.3)
                 ax.plot([math.radians(90.0)], [math.tan(0.5 * math.radians(45.0))], "o", ms=5.5, mfc="none", mec="#38BDF8", mew=1.3)
                 pcm_ag = pcm
-            if it["key"] == "mos2" and row == 1:
+            if it["key"] == "mos2" and row == 2:
                 pcm_rdbu = pcm
 
     fig.suptitle(
-        "4-Code 2D Stereographic XPD Comparison: Experiment vs korringa+Taris vs EDAC vs MsSpec (1°×1°)",
-        fontsize=13.0, fontweight="bold", y=0.985,
+        "5-Row 2D Stereographic XPD Audit: Experiment vs Paper Sim vs korringa+Taris vs Fresh EDAC vs MsSpec (1°×1°)",
+        fontsize=12.6, fontweight="bold", y=0.988,
     )
-    fig.subplots_adjust(left=0.132, right=0.932, bottom=0.03, top=0.915, wspace=0.33, hspace=0.34)
+    fig.subplots_adjust(left=0.132, right=0.932, bottom=0.025, top=0.930, wspace=0.33, hspace=0.34)
     for row, lbl in enumerate(row_labels):
         pos_ax = axes[row, 0].get_position()
         fig.text(0.010, 0.5 * (pos_ax.y0 + pos_ax.y1), lbl, va="center", ha="left", fontsize=8.8, fontweight="bold", color="#111827")
 
     if pcm_ag is not None:
-        cb_ag_ax = fig.add_axes([0.102, 0.08, 0.008, 0.80])
+        cb_ag_ax = fig.add_axes([0.102, 0.06, 0.008, 0.84])
         cb_ag = fig.colorbar(pcm_ag, cax=cb_ag_ax)
         cb_ag.ax.tick_params(labelsize=6.5)
         cb_ag.ax.yaxis.set_ticks_position("left")
     if pcm_rdbu is not None:
-        cb_rd_ax = fig.add_axes([0.955, 0.08, 0.009, 0.80])
+        cb_rd_ax = fig.add_axes([0.955, 0.06, 0.009, 0.84])
         cb_rd = fig.colorbar(pcm_rdbu, cax=cb_rd_ax)
         cb_rd.ax.tick_params(labelsize=6.8)
         cb_rd.set_label("Normalized anisotropy χ(θ, φ)", fontsize=8.5)
@@ -408,24 +414,32 @@ def main() -> int:
     # Align EDAC disc to crystal [100] frame (same orientation as Experiment, korringa, MsSpec)
     ag_ed_al = np.roll(ag_ed_1, int(round(ag_ed_p0 - ag_kt["metrics"]["phi0_deg"])), axis=1)
     z_ag_ms = np.load(AG_MAPS_NPZ)
+    ag_paper_src = np.asarray(z_ag_ms["chi2d_R10p5_fine_aa"], float)[:71, :360]
+    ag_paper_r = sp._pearson_r(ag_paper_src, ag_kt["exp_disc"])
     ag_ms_src = np.asarray(z_ag_ms["chi2d_R7p0_fine_aa"], float)[:71, :360]  # (71, 360)
     ag_ms_r = sp._pearson_r(ag_ms_src, ag_kt["exp_disc"])
     ag_ms_ra = sp._ra_metric(ag_ms_src, ag_kt["exp_disc"])
+    ag_kt_vp = sp._pearson_r(ag_kt["sim_disc"], ag_paper_src)
+    ag_ed_vp = sp._pearson_r(ag_ed_al, ag_paper_src)
+    ag_ms_vp = sp._pearson_r(ag_ms_src, ag_paper_src)
     ag_item = {
         "key": "ag001", "title": "Ag(001) Ag 3d₅/₂ (1,118.7 eV)", "cmap": "inferno",
         "th_grid": th_f_ag, "ph_grid": np.arange(360.0),
-        "exp_disc": ag_kt["exp_disc"], "kt_disc": ag_kt["sim_disc"],
-        "edac_disc": ag_ed_al, "msspec_disc": ag_ms_src,
+        "exp_disc": ag_kt["exp_disc"], "paper_sim_disc": ag_paper_src,
+        "kt_disc": ag_kt["sim_disc"], "edac_disc": ag_ed_al, "msspec_disc": ag_ms_src,
         "az_44": ag_kt["az_44"],
-        "badge_exp": "2,050 angles (C4)",
-        "badge_kt": f"r={ag_kt['metrics']['r_raw']:.3f}, c4={ag_kt['metrics']['r_c4_map']:.3f}",
-        "badge_edac": f"r={ag_ed_r:.3f}, Rₐ={ag_ed_ra:.3f}",
-        "badge_ms": f"r_c4={ag_ms_r:.3f}, Rₐ={ag_ms_ra:.3f}",
+        "badge_exp": "Liang 2018 (2,050 pts)",
+        "badge_paper": f"Conv_EYE R=10.5Å (r={ag_paper_r:.3f})",
+        "badge_kt": f"r={ag_kt['metrics']['r_c4_map']:.3f} (vs R10.5 {ag_kt_vp:.2f})",
+        "badge_edac": f"r={ag_ed_r:.3f} (vs R10.5 {ag_ed_vp:.2f})",
+        "badge_ms": f"r={ag_ms_r:.3f} (vs R10.5 {ag_ms_vp:.2f})",
         "metrics": {
             "kt": ag_kt["metrics"],
-            "edac": {"r_raw": sp._rfloat(ag_ed_r), "R_a_raw": sp._rfloat(ag_ed_ra), "phi0_deg": ag_ed_p0, "r_c4_map": sp._rfloat(sp._pearson_r(ag_ed_1, ag_kt["exp_disc"])), "wall_ms": sp._rfloat(dt_ag_ed, 1)},
-            "msspec": {"r_c4_map": sp._rfloat(ag_ms_r), "R_a_c4": sp._rfloat(ag_ms_ra), "source": "Conv_EYE chi2d_R7p0_fine_aa"},
-            "kt_vs_edac_r": sp._rfloat(sp._pearson_r(ag_kt["sim_disc"], ag_ed_1)),
+            "paper_sim": {"source": "Conv_EYE chi2d_R10p5_fine_aa (Liang 2018 has no published sim)", "r_c4_map": sp._rfloat(ag_paper_r)},
+            "edac": {"r_raw": sp._rfloat(ag_ed_r), "R_a_raw": sp._rfloat(ag_ed_ra), "phi0_deg": ag_ed_p0, "r_c4_map": sp._rfloat(sp._pearson_r(ag_ed_al, ag_kt["exp_disc"])), "r_vs_paper": sp._rfloat(ag_ed_vp), "wall_ms": sp._rfloat(dt_ag_ed, 1)},
+            "msspec": {"r_c4_map": sp._rfloat(ag_ms_r), "R_a_c4": sp._rfloat(ag_ms_ra), "r_vs_paper": sp._rfloat(ag_ms_vp), "source": "Conv_EYE chi2d_R7p0_fine_aa"},
+            "kt_vs_paper_r": sp._rfloat(ag_kt_vp),
+            "kt_vs_edac_r": sp._rfloat(sp._pearson_r(ag_kt["sim_disc"], ag_ed_al)),
             "kt_vs_msspec_r": sp._rfloat(sp._pearson_r(ag_kt["sim_disc"], ag_ms_src)),
         },
     }
@@ -454,19 +468,23 @@ def main() -> int:
     rec_p = hb_ms["stage_b"]["opt_160_record"]
     p_ms_1 = _resample_scattered_to_1deg(np.asarray(rec_p["theta"], float), np.asarray(rec_p["phi"], float), np.asarray(rec_p["cross_section"], float), th_p, twin=0.35, sigma_deg=2.5)
     p_ms_al, _, p_ms_r, _ = sp._best_align_1deg(p_ms_1, p_exp, mask=mp, step=1)
+    p_kt_vp = sp._pearson_r(pore_kt["sim_disc"][mp], p_pub_al[mp])
+    p_ms_vp = sp._pearson_r(p_ms_al[mp], p_pub_al[mp])
     pore_item = {
         "key": "hbn_pore", "title": "h-BN/Rh(111) Pore N 1s", "cmap": "RdBu_r",
         "th_grid": th_p, "ph_grid": np.arange(360.0),
-        "exp_disc": p_exp, "kt_disc": pore_kt["sim_disc"],
-        "edac_disc": p_ed_al, "pub_edac_disc": p_pub_al, "msspec_disc": p_ms_al,
+        "exp_disc": p_exp, "paper_sim_disc": p_pub_al,
+        "kt_disc": pore_kt["sim_disc"], "edac_disc": p_ed_al, "pub_edac_disc": p_pub_al, "msspec_disc": p_ms_al,
         "badge_exp": "de Lima 2020 Fig. 2(a)",
-        "badge_kt": f"r={pore_kt['metrics']['r_exp']:.3f}, Rχ={pore_kt['metrics']['R_chi']:.2f}",
+        "badge_paper": f"Fig. 2(b) EDAC (r={p_pub_r:.3f})",
+        "badge_kt": f"r={pore_kt['metrics']['r_exp']:.3f} (vs pub {p_kt_vp:.2f})",
         "badge_edac": f"r={p_ed_r:.3f} (vs pub {p_ed_vs_pub:.2f})",
-        "badge_ms": f"r={p_ms_r:.3f}, Rχ={sp._rchi(p_ms_al[mp], p_exp[mp]):.2f}",
+        "badge_ms": f"r={p_ms_r:.3f} (vs pub {p_ms_vp:.2f})",
         "metrics": {
-            "kt": pore_kt["metrics"],
+            "kt": {**pore_kt["metrics"], "r_vs_paper_sim": sp._rfloat(p_kt_vp)},
+            "paper_sim": {"source": "de Lima 2020 Fig. 2(b) published EDAC", "r_exp": sp._rfloat(p_pub_r)},
             "edac_fresh": {"r_exp": sp._rfloat(p_ed_r), "R_chi": sp._rfloat(sp._rchi(p_ed_al[mp], p_exp[mp])), "r_vs_pub_edac": sp._rfloat(p_ed_vs_pub), "pub_edac_r_exp": sp._rfloat(p_pub_r), "wall_ms": sp._rfloat(dt_p_ed, 1)},
-            "msspec": {"r_exp": sp._rfloat(p_ms_r), "R_chi": sp._rfloat(sp._rchi(p_ms_al[mp], p_exp[mp])), "source": "hbn_boss_opt stage_b opt_160_record"},
+            "msspec": {"r_exp": sp._rfloat(p_ms_r), "R_chi": sp._rfloat(sp._rchi(p_ms_al[mp], p_exp[mp])), "r_vs_paper_sim": sp._rfloat(p_ms_vp), "source": "hbn_boss_opt stage_b opt_160_record"},
         },
     }
     print(f"    -> Pore KT r={pore_kt['metrics']['r_exp']:.3f} | EDAC fresh r={p_ed_r:.3f} (vs pub {p_ed_vs_pub:.3f}, {dt_p_ed:.0f} ms) | MsSpec r={p_ms_r:.3f}", flush=True)
@@ -493,19 +511,23 @@ def main() -> int:
     rec_w = hb_ms["stage_c"]["opt_160_record"]
     w_ms_1 = _resample_scattered_to_1deg(np.asarray(rec_w["theta"], float), np.asarray(rec_w["phi"], float), np.asarray(rec_w["cross_section"], float), th_w, twin=0.35, sigma_deg=2.5)
     w_ms_al, _, w_ms_r, _ = sp._best_align_1deg(w_ms_1, w_exp, mask=mw, step=1)
+    w_kt_vp = sp._pearson_r(wire_kt["sim_disc"][mw], w_pub_al[mw])
+    w_ms_vp = sp._pearson_r(w_ms_al[mw], w_pub_al[mw])
     wire_item = {
         "key": "hbn_wire", "title": "h-BN/Rh(111) Wire N 1s", "cmap": "RdBu_r",
         "th_grid": th_w, "ph_grid": np.arange(360.0),
-        "exp_disc": w_exp, "kt_disc": wire_kt["sim_disc"],
-        "edac_disc": w_ed_al, "pub_edac_disc": w_pub_al, "msspec_disc": w_ms_al,
+        "exp_disc": w_exp, "paper_sim_disc": w_pub_al,
+        "kt_disc": wire_kt["sim_disc"], "edac_disc": w_ed_al, "pub_edac_disc": w_pub_al, "msspec_disc": w_ms_al,
         "badge_exp": "de Lima 2020 Fig. 2(e)",
-        "badge_kt": f"r={wire_kt['metrics']['r_exp']:.3f}, Rχ={wire_kt['metrics']['R_chi']:.2f}",
+        "badge_paper": f"Fig. 2(f) EDAC (r={w_pub_r:.3f})",
+        "badge_kt": f"r={wire_kt['metrics']['r_exp']:.3f} (vs pub {w_kt_vp:.2f})",
         "badge_edac": f"r={w_ed_r:.3f} (vs pub {w_ed_vs_pub:.2f})",
-        "badge_ms": f"r={w_ms_r:.3f}, Rχ={sp._rchi(w_ms_al[mw], w_exp[mw]):.2f}",
+        "badge_ms": f"r={w_ms_r:.3f} (vs pub {w_ms_vp:.2f})",
         "metrics": {
-            "kt": wire_kt["metrics"],
+            "kt": {**wire_kt["metrics"], "r_vs_paper_sim": sp._rfloat(w_kt_vp)},
+            "paper_sim": {"source": "de Lima 2020 Fig. 2(f) published EDAC", "r_exp": sp._rfloat(w_pub_r)},
             "edac_fresh": {"r_exp": sp._rfloat(w_ed_r), "R_chi": sp._rfloat(sp._rchi(w_ed_al[mw], w_exp[mw])), "r_vs_pub_edac": sp._rfloat(w_ed_vs_pub), "pub_edac_r_exp": sp._rfloat(w_pub_r), "wall_ms": sp._rfloat(dt_w_ed, 1)},
-            "msspec": {"r_exp": sp._rfloat(w_ms_r), "R_chi": sp._rfloat(sp._rchi(w_ms_al[mw], w_exp[mw])), "source": "hbn_boss_opt stage_c opt_160_record"},
+            "msspec": {"r_exp": sp._rfloat(w_ms_r), "R_chi": sp._rfloat(sp._rchi(w_ms_al[mw], w_exp[mw])), "r_vs_paper_sim": sp._rfloat(w_ms_vp), "source": "hbn_boss_opt stage_c opt_160_record"},
         },
     }
     print(f"    -> Wire KT r={wire_kt['metrics']['r_exp']:.3f} | EDAC fresh r={w_ed_r:.3f} (vs pub {w_ed_vs_pub:.3f}, {dt_w_ed:.0f} ms) | MsSpec r={w_ms_r:.3f}", flush=True)
@@ -527,20 +549,36 @@ def main() -> int:
     m_ms_th = np.asarray(z_m_fp["mos2_th_fpms"], float)
     m_ms_1 = sp._upsample_to_1deg(m_ms_th, 2.0, m_ms_src[:, :180], th_f_m)
     m_ms_al, _, _, m_ms_r, m_ms_rc = _align_mos2_px(m_ms_1, th_f_m, th_d_m, az_d_m, chi_r_m)
+    # Bana 2018 Fig. 3(c) published EDAC grey sector (77,338 px)
+    r_g_m, az_g_m, chi_g_m = np.asarray(z_m["r_grey"], float), np.asarray(z_m["az_grey"], float) % 360.0, np.asarray(z_m["chi_grey"], float)
+    th_g_m = np.degrees(2.0 * np.arctan(r_g_m * math.tan(0.5 * math.radians(79.3))))
+    th_bm = np.arange(0.0, 72.0, 2.0); ph_bm = np.arange(0.0, 362.0, 2.0)
+    accm = np.zeros((th_bm.size - 1, ph_bm.size - 1)); cntm = np.zeros((th_bm.size - 1, ph_bm.size - 1), dtype=np.int64)
+    itm = np.clip(np.searchsorted(th_bm, th_g_m) - 1, 0, accm.shape[0] - 1)
+    ipm = np.clip(np.searchsorted(ph_bm, az_g_m) - 1, 0, accm.shape[1] - 1)
+    np.add.at(accm, (itm, ipm), chi_g_m); np.add.at(cntm, (itm, ipm), 1)
+    m_grey_2 = np.where(cntm > 0, accm / np.maximum(cntm, 1), np.nan)
+    rgi_mg = RegularGridInterpolator((0.5 * (th_bm[:-1] + th_bm[1:]), np.append(0.5 * (ph_bm[:-1] + ph_bm[1:]), 361.0)), np.hstack([m_grey_2, m_grey_2[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+    m_paper_1 = rgi_mg(np.stack(np.meshgrid(th_f_m, np.arange(360.0), indexing="ij"), axis=-1))
+    m_kt_vp = sp._pearson_r(mos2_kt["sim_disc"], m_paper_1)
+    m_ed_vp = sp._pearson_r(m_ed_al, m_paper_1)
+    m_ms_vp = sp._pearson_r(m_ms_al, m_paper_1)
     mos2_item = {
         "key": "mos2", "title": "2H-MoS₂/Au(111) Mo 3d (130 eV)", "cmap": "RdBu_r",
         "th_grid": th_f_m, "ph_grid": np.arange(360.0),
-        "exp_disc": mos2_kt["exp_disc"], "kt_disc": mos2_kt["sim_disc"],
-        "edac_disc": m_ed_al, "msspec_disc": m_ms_al,
+        "exp_disc": mos2_kt["exp_disc"], "paper_sim_disc": m_paper_1,
+        "kt_disc": mos2_kt["sim_disc"], "edac_disc": m_ed_al, "msspec_disc": m_ms_al,
         "az_48": mos2_kt["az_cuts"][48],
         "badge_exp": "Bana 2018 (38,999 px)",
-        "badge_kt": f"r={mos2_kt['metrics']['r_38999px']:.3f}, Rχ={mos2_kt['metrics']['R_chi_38999px']:.3f}",
-        "badge_edac": f"r={m_ed_r:.3f}, Rχ={m_ed_rc:.3f}",
-        "badge_ms": f"r={m_ms_r:.3f}, Rχ={m_ms_rc:.3f}",
+        "badge_paper": "Fig. 3(c) grey EDAC (77k px)",
+        "badge_kt": f"r={mos2_kt['metrics']['r_38999px']:.3f} (vs pub {m_kt_vp:.2f})",
+        "badge_edac": f"r={m_ed_r:.3f} (vs pub {m_ed_vp:.2f})",
+        "badge_ms": f"r={m_ms_r:.3f} (vs pub {m_ms_vp:.2f})",
         "metrics": {
-            "kt": mos2_kt["metrics"],
-            "edac": {"r_38999px": sp._rfloat(m_ed_r), "R_chi_38999px": sp._rfloat(m_ed_rc), "wall_ms": sp._rfloat(dt_m_ed, 1)},
-            "msspec": {"r_38999px": sp._rfloat(m_ms_r), "R_chi_38999px": sp._rfloat(m_ms_rc), "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"},
+            "kt": {**mos2_kt["metrics"], "r_vs_paper_sim": sp._rfloat(m_kt_vp)},
+            "paper_sim": {"source": "Bana 2018 Fig. 3(c) grey EDAC (77,338 px)"},
+            "edac": {"r_38999px": sp._rfloat(m_ed_r), "R_chi_38999px": sp._rfloat(m_ed_rc), "r_vs_paper_sim": sp._rfloat(m_ed_vp), "wall_ms": sp._rfloat(dt_m_ed, 1)},
+            "msspec": {"r_38999px": sp._rfloat(m_ms_r), "R_chi_38999px": sp._rfloat(m_ms_rc), "r_vs_paper_sim": sp._rfloat(m_ms_vp), "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"},
             "kt_vs_edac_r": sp._rfloat(sp._pearson_r(mos2_kt["sim_disc"], m_ed_al)),
             "kt_vs_msspec_r": sp._rfloat(sp._pearson_r(mos2_kt["sim_disc"], m_ms_al)),
         },
@@ -578,19 +616,28 @@ def main() -> int:
         w_ms_1 = rgi_wm(np.stack(np.meshgrid(th_f_w, np.arange(360.0), indexing="ij"), axis=-1))
     w_ms_al, _, w_ms_r, _ = sp._best_align_1deg(w_ms_1, exp_wo1, step=1)
     w_ms_rc = sp._rchi(w_ms_al, exp_wo1)
+    # Bignardi 2019 Fig. 2(a) published EDAC grey sector ONLY (4,041 bins; orange ONLY = Experiment!)
+    chi_wg = np.asarray(z_w["chi_grey"], float)
+    rgi_wg = RegularGridInterpolator((0.5 * (tb[:-1] + tb[1:]), np.append(0.5 * (pb[:-1] + pb[1:]), 361.0)), np.hstack([chi_wg, chi_wg[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
+    exp_wg1 = rgi_wg(np.stack(np.meshgrid(th_f_w, np.arange(360.0), indexing="ij"), axis=-1))
+    w_kt_vp = sp._pearson_r(ws2_kt["sim_disc"], exp_wg1)
+    w_ed_vp = sp._pearson_r(w_tmd_ed_al, exp_wg1)
+    w_ms_vp = sp._pearson_r(w_ms_al, exp_wg1)
     ws2_item = {
         "key": "ws2", "title": "2H-WS₂/Au(111) W 4f (137 eV)", "cmap": "RdBu_r",
         "th_grid": th_f_w, "ph_grid": np.arange(360.0),
-        "exp_disc": ws2_kt["exp_disc"], "kt_disc": ws2_kt["sim_disc"],
-        "edac_disc": w_tmd_ed_al, "msspec_disc": w_ms_al,
-        "badge_exp": "Bignardi 2019 (grey+org)",
-        "badge_kt": f"r={ws2_kt['metrics']['r_orange']:.3f}, Rχ={ws2_kt['metrics']['R_chi_orange']:.3f}",
-        "badge_edac": f"r={w_tmd_ed_r:.3f}, Rχ={w_tmd_ed_rc:.3f}",
-        "badge_ms": f"r={w_ms_r:.3f} (half-disc)",
+        "exp_disc": exp_wo1, "paper_sim_disc": exp_wg1,
+        "kt_disc": ws2_kt["sim_disc"], "edac_disc": w_tmd_ed_al, "msspec_disc": w_ms_al,
+        "badge_exp": "Bignardi 2019 (orange only)",
+        "badge_paper": "Fig. 2(a) grey EDAC (4,041)",
+        "badge_kt": f"r={ws2_kt['metrics']['r_orange']:.3f} (vs pub {w_kt_vp:.2f})",
+        "badge_edac": f"r={w_tmd_ed_r:.3f} (vs pub {w_ed_vp:.2f})",
+        "badge_ms": f"r={w_ms_r:.3f} (vs pub {w_ms_vp:.2f})",
         "metrics": {
-            "kt": ws2_kt["metrics"],
-            "edac": {"r_orange": sp._rfloat(w_tmd_ed_r), "R_chi_orange": sp._rfloat(w_tmd_ed_rc), "wall_ms": sp._rfloat(dt_wt_ed, 1)},
-            "msspec": {"r_orange": sp._rfloat(w_ms_r), "R_chi_orange": sp._rfloat(w_ms_rc), "source": "FULL_POTENTIAL ws2_mt"},
+            "kt": {**ws2_kt["metrics"], "r_vs_paper_sim": sp._rfloat(w_kt_vp)},
+            "paper_sim": {"source": "Bignardi 2019 Fig. 2(a) grey EDAC (4,041 bins)"},
+            "edac": {"r_orange": sp._rfloat(w_tmd_ed_r), "R_chi_orange": sp._rfloat(w_tmd_ed_rc), "r_vs_paper_sim": sp._rfloat(w_ed_vp), "wall_ms": sp._rfloat(dt_wt_ed, 1)},
+            "msspec": {"r_orange": sp._rfloat(w_ms_r), "R_chi_orange": sp._rfloat(w_ms_rc), "r_vs_paper_sim": sp._rfloat(w_ms_vp), "source": "FULL_POTENTIAL ws2_mt"},
             "kt_vs_edac_r": sp._rfloat(sp._pearson_r(ws2_kt["sim_disc"], w_tmd_ed_al)),
             "kt_vs_msspec_r": sp._rfloat(sp._pearson_r(ws2_kt["sim_disc"], w_ms_al)),
         },
@@ -602,7 +649,7 @@ def main() -> int:
 
     png_stereo = _FINAL_DIR / "experimental_stereographic_4systems.png"
     png_polar = _FINAL_DIR / "experimental_polar_theta_scans.png"
-    _plot_4x5_stereographic([ag_item, pore_item, wire_item, mos2_item, ws2_item], png_stereo)
+    _plot_5x5_stereographic([ag_item, pore_item, wire_item, mos2_item, ws2_item], png_stereo)
     _plot_4way_polar_cuts(ag_item, pore_item, wire_item, mos2_item, cofe, png_polar)
 
     summary = {

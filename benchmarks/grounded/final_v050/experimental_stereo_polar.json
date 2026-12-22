@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-22T14:17:56.513501+00:00",
+  "timestamp_utc": "2026-12-22T14:37:49.964179+00:00",
   "korringa_version": "0.5.0",
   "taris_version": "0.2.0",
   "codes_compared": [
@@ -18,18 +18,25 @@
         "polar_100_r": 0.44725,
         "polar_110_r": 0.4435
       },
+      "paper_sim": {
+        "source": "Conv_EYE chi2d_R10p5_fine_aa (Liang 2018 has no published sim)",
+        "r_c4_map": 0.63746
+      },
       "edac": {
         "r_raw": 0.39095,
         "R_a_raw": 0.80631,
         "phi0_deg": 37.5,
         "r_c4_map": 0.34426,
-        "wall_ms": 4982.3
+        "r_vs_paper": 0.38943,
+        "wall_ms": 3483.2
       },
       "msspec": {
         "r_c4_map": 0.49193,
         "R_a_c4": 0.76725,
+        "r_vs_paper": 0.7435,
         "source": "Conv_EYE chi2d_R7p0_fine_aa"
       },
+      "kt_vs_paper_r": 0.66475,
       "kt_vs_edac_r": 0.71318,
       "kt_vs_msspec_r": 0.90831
     },
@@ -40,18 +47,24 @@
         "edac_r_exp": 0.86771,
         "phi0_deg": 0.0,
         "mirror": false,
-        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
+        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)",
+        "r_vs_paper_sim": 0.52335
+      },
+      "paper_sim": {
+        "source": "de Lima 2020 Fig. 2(b) published EDAC",
+        "r_exp": 0.86771
       },
       "edac_fresh": {
         "r_exp": 0.38653,
         "R_chi": 0.85068,
         "r_vs_pub_edac": 0.51562,
         "pub_edac_r_exp": 0.86771,
-        "wall_ms": 15995.4
+        "wall_ms": 9145.8
       },
       "msspec": {
         "r_exp": 0.90081,
         "R_chi": 0.18862,
+        "r_vs_paper_sim": 0.86801,
         "source": "hbn_boss_opt stage_b opt_160_record"
       }
     },
@@ -62,18 +75,24 @@
         "edac_r_exp": 0.90231,
         "phi0_deg": 62.0,
         "mirror": true,
-        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)"
+        "note": "T=0 static diagnostic (korringa default N T_D=100K caused over-damping)",
+        "r_vs_paper_sim": 0.71728
+      },
+      "paper_sim": {
+        "source": "de Lima 2020 Fig. 2(f) published EDAC",
+        "r_exp": 0.90231
       },
       "edac_fresh": {
         "r_exp": 0.70156,
         "R_chi": 0.5079,
         "r_vs_pub_edac": 0.76878,
         "pub_edac_r_exp": 0.90231,
-        "wall_ms": 25641.2
+        "wall_ms": 14828.8
       },
       "msspec": {
         "r_exp": 0.81261,
         "R_chi": 0.33976,
+        "r_vs_paper_sim": 0.8244,
         "source": "hbn_boss_opt stage_c opt_160_record"
       }
     },
@@ -82,16 +101,22 @@
         "r_38999px": 0.84067,
         "R_chi_38999px": 0.29408,
         "phi0_deg": 92.0,
-        "mirror": true
+        "mirror": true,
+        "r_vs_paper_sim": 0.65383
+      },
+      "paper_sim": {
+        "source": "Bana 2018 Fig. 3(c) grey EDAC (77,338 px)"
       },
       "edac": {
         "r_38999px": 0.85645,
         "R_chi_38999px": 0.26731,
-        "wall_ms": 1099.0
+        "r_vs_paper_sim": 0.69308,
+        "wall_ms": 798.7
       },
       "msspec": {
         "r_38999px": 0.8747,
         "R_chi_38999px": 0.23505,
+        "r_vs_paper_sim": 0.75894,
         "source": "FULL_POTENTIAL mos2_X_mt_s2 (l=14)"
       },
       "kt_vs_edac_r": 0.9795,
@@ -103,22 +128,28 @@
         "r_combined": 0.85782,
         "R_chi_orange": 0.28647,
         "R_chi_combined": 0.2643,
-        "phi0_deg": 91.0,
-        "mirror": false
+        "phi0_deg": 32.0,
+        "mirror": true,
+        "r_vs_paper_sim": 0.87087
+      },
+      "paper_sim": {
+        "source": "Bignardi 2019 Fig. 2(a) grey EDAC (4,041 bins)"
       },
       "edac": {
         "r_orange": 0.86096,
         "R_chi_orange": 0.26725,
-        "wall_ms": 2380.7
+        "r_vs_paper_sim": 0.90956,
+        "wall_ms": 1148.3
       },
       "msspec": {
         "r_orange": 0.89152,
         "R_chi_orange": 0.19263,
+        "r_vs_paper_sim": -0.26363,
         "source": "FULL_POTENTIAL ws2_mt"
       },
       "kt_vs_edac_r": 0.94403,
       "kt_vs_msspec_r": -0.14537
     }
   },
-  "elapsed_s": 104.0
+  "elapsed_s": 48.67
 }
