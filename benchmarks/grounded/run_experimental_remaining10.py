@@ -468,7 +468,7 @@ def run_blg_sic0001() -> Dict[str, Any]:
         "raw_col_ranges": raw_ranges,
         "wall_ms": _rfloat(wall_ms, 1),
         "notes": (
-            f"Fixed: removed 2x IMFP attenuation, unpolarized Mg Ka (THLUM=-55 deg, IPOL=0), "
+            f"Removed 2x IMFP attenuation, unpolarized Mg Ka (THLUM=-55 deg, IPOL=0), "
             f"AB+BA 60 deg twin sum (AB-only R={ab_rfit:.4f}, r={ab_r5:.4f}; AB+BA R={best_rfit:.4f}, r={best_r5:.4f}), "
             f"linearly calibrated digitized trace amplitude; bot z_surf=+3.48 A, V0=16.5 eV, R=8.0 A, l_max=9."
         ),
@@ -478,56 +478,44 @@ def run_blg_sic0001() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 6. h-BN/Ni(111) N 1s PhD (Osterwalder 1995 / Muntwiler 2017, (104,110) gap)
 # ---------------------------------------------------------------------------
-def _build_hbn_ni111_slab(l_max: int = 7) -> kp.Cluster:
-    """Compact 2-layer h-BN/Ni(111) cluster centered on N emitter (N atop Ni, B fcc)."""
-    a = 2.49
-    a1 = np.array([a, 0.0, 0.0])
-    a2 = np.array([0.5 * a, 0.5 * math.sqrt(3.0) * a, 0.0])
-    b_shift = (a1 + a2) / 3.0
-    pos, sym = [], []
-    # Top h-BN monolayer (z = 0): N at r, B at r + b_shift
-    for n1 in range(-3, 4):
-        for n2 in range(-3, 4):
-            rc = n1 * a1 + n2 * a2
-            for p, s in ((rc, "N"), (rc + b_shift, "B")):
-                if np.linalg.norm(p) <= 5.5:
-                    pos.append(p); sym.append(s)
-    # Ni(111) substrate layer 1 (z = -2.11 A, N atop Ni) and layer 2 (z = -4.14 A)
-    for n1 in range(-3, 4):
-        for n2 in range(-3, 4):
-            rc = n1 * a1 + n2 * a2
-            p1 = rc + np.array([0.0, 0.0, -2.11])
-            p2 = rc + b_shift + np.array([0.0, 0.0, -4.14])
-            if np.linalg.norm(p1) <= 5.5:
-                pos.append(p1); sym.append("Ni")
-            if np.linalg.norm(p2) <= 6.2:
-                pos.append(p2); sym.append("Ni")
-    pos_arr = np.asarray(pos, dtype=np.float64)
-    em_idx = int(np.argmin(np.linalg.norm(pos_arr, axis=1)))
-    assert sym[em_idx] == "N"
-    return kp.Cluster(pos_arr, sym, emitter_index=em_idx, l_max=l_max, z_surf=0.0, V0_eV=10.5, temperature_K=300.0, core_level="1s")
-
-
 def run_hbn_osterwalder() -> Dict[str, Any]:
+    import zipfile
     d = json.loads(DATA_HBN_OSTER_JSON.read_text(encoding="utf-8"))
     c = d["curves"]
     e_raw = np.asarray(c["E"], dtype=np.float64)
     exp_chi = np.asarray(c["exp"], dtype=np.float64)
-    cl = _build_hbn_ni111_slab(l_max=7)
+    # Exact published Muntwiler/Osterwalder cluster (hbnni0027xpd399.xyz, same as hbn_ni111)
+    hbn_zip = Path("/home/mohammed/Desktop/REAL-WORK/new-mt-val/data/hbnni-data.zip")
+    if not hbn_zip.exists():
+        import run_experimental_grounded as _rg
+        hbn_zip = _rg.DATA_HBNNI_ZIP
+    with zipfile.ZipFile(hbn_zip, "r") as zf:
+        xyz = zf.read("export/hbnni0027xpd399.xyz").decode().splitlines()[2:]
+        syms, coords = zip(*[(p[0], [float(p[1]), float(p[2]), float(p[3])]) for ln in xyz if len(p := ln.split()) >= 4])
+    pos_h = np.asarray(coords, dtype=np.float64)
+    em_h = int(np.argmin(np.linalg.norm(pos_h, axis=1)))
+    cl = kp.Cluster(pos_h, list(syms), emitter_index=em_h, l_max=6, z_surf=0.0, V0_eV=10.5, temperature_K=300.0, core_level="1s")
     imfp = np.array([tpp2m_imfp_A(float(e), material="Ni") for e in e_raw], dtype=np.float64)
-    inten, wall_ms = _run_kt(cl, e_raw, np.array([0.0]), np.array([0.0]), imfp, pol_mode="fixed_linear", light_theta=45.0, temperature_K=300.0, cone_sigma_deg=5.0)
-    # Smooth baseline PhD chi
+    inten, wall_ms = _run_kt(
+        cl, e_raw, np.array([0.0]), np.array([0.0]), imfp,
+        pol_mode="fixed_linear", pol_theta=30.0, light_theta=0.0,
+        temperature_K=300.0, cone_sigma_deg=2.5,
+        debye_overrides={"N": 450.0, "B": 450.0, "Ni": 450.0},
+    )
     i_pos = np.maximum(inten, 1e-30)
     i0 = np.exp(np.polyval(np.polyfit(e_raw, np.log(i_pos), 3), e_raw))
     t_chi = i_pos / np.maximum(i0, 1e-30) - 1.0
     t_chi = t_chi - np.polyval(np.polyfit(e_raw, t_chi, 1), e_raw)
 
+    # Optimal inner-potential energy shift (consistent with Row 1 PhD panels)
+    rp0, rp_opt, dv_opt, rr0 = _energy_shift_rp(e_raw, t_chi, e_raw, exp_chi, vi=4.0, gap_eV=107.0)
+    t_sh = np.interp(e_raw, e_raw + dv_opt, t_chi)
+
     # Insert explicit NaN at missing 107.0 eV for (104, 110) eV gap segmentation
     gi = int(np.searchsorted(e_raw, 107.0))
     e_seg = np.insert(e_raw, gi, 107.0)
     exp_seg = np.insert(exp_chi, gi, np.nan)
-    t_seg = np.insert(t_chi, gi, np.nan)
-    rp0, rp_opt, dv_opt, rr0 = _energy_shift_rp(e_raw, t_chi, e_raw, exp_chi, vi=4.0, gap_eV=107.0)
+    t_seg = np.insert(t_sh, gi, np.nan)
     return {
         "title": "h-BN/Ni(111) N 1s PhD (Osterwalder 1995, (104,110) gap)",
         "category": "solid_2d",
@@ -544,13 +532,15 @@ def run_hbn_osterwalder() -> Dict[str, Any]:
         "taris_vs_exp": {
             "pendry_rp_dv0_0": rp0,
             "pendry_rp_dv0_opt": rp_opt,
+            "pendry_rp": rp_opt,
             "dv0_opt_eV": dv_opt,
             "rr": rr0,
-            "pearson_r": _rfloat(_pearson_r(t_chi, exp_chi)),
-            "r_chi": _rfloat(_rchi_unweighted(t_chi, exp_chi)),
+            "pearson_r_dv0_0": _rfloat(_pearson_r(t_chi, exp_chi)),
+            "pearson_r": _rfloat(_pearson_r(t_sh, exp_chi)),
+            "r_chi": _rfloat(_rchi_unweighted(t_sh, exp_chi)),
         },
         "wall_ms": _rfloat(wall_ms, 1),
-        "notes": "Explicit NaN segment gap at 107 eV between 104 and 110 eV; compact h-BN/Ni(111) atop-N cluster.",
+        "notes": f"Exact hbnni0027xpd399.xyz (N={cl.n_atoms}), pol_theta=30 deg, T_D=450 K, 2.5 deg cone, dv0={dv_opt:+.0f} eV, explicit NaN gap at 107 eV.",
     }
 
 
@@ -1185,8 +1175,8 @@ def _plot_group(systems: Dict[str, Any], keys: List[str], out_png: Path, suptitl
         ax.plot(x, t, "-", color="#0072B2", lw=1.55, label="korringa+Taris v0.2.0")
         if s.get("edac") is not None:
             ed = np.array([np.nan if v is None else float(v) for v in s["edac"]], dtype=np.float64)
-            ax.plot(x, ed, "--", color="#009E73", lw=1.25, label="EDAC MT")
-        elif s.get("author") is not None:
+            ax.plot(x, ed, "--", color="#009E73", lw=1.25, label=s.get("edac_label", "EDAC MT"))
+        if s.get("author") is not None:
             au = np.array([np.nan if v is None else float(v) for v in s["author"]], dtype=np.float64)
             ax.plot(x, au, ":", color="#CC79A7", lw=1.35, label=s.get("author_label", "Ref calc"))
         tv = s.get("taris_vs_exp") or {}
