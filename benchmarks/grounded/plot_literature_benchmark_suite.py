@@ -202,52 +202,77 @@ def plot_b3(b3: Dict[str, Any]) -> Path:
     return out
 
 
-def _upsample_c2_to_1deg(u_th: np.ndarray, u_ph_180: np.ndarray, grid_half: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # Tile C2 wedge to full 360 deg periodic
-    full_ph = np.concatenate([u_ph_180, u_ph_180 + 180.0])
-    full_g = np.concatenate([grid_half, grid_half], axis=1)
-    ph_per = np.append(full_ph, 360.0)
-    g_per = np.concatenate([full_g, full_g[:, :1]], axis=1)
-    th_1 = np.arange(0.0, 81.0, 1.0)
-    ph_1 = np.arange(0.0, 361.0, 1.0)
-    # Periodic spline in phi, then spline in theta
-    tmp = np.zeros((u_th.size, ph_1.size))
-    for i in range(u_th.size):
-        tmp[i] = CubicSpline(ph_per, g_per[i], bc_type="periodic")(ph_1)
-    out = np.zeros((th_1.size, ph_1.size))
-    for j in range(ph_1.size):
-        out[:, j] = CubicSpline(u_th, tmp[:, j], bc_type="natural")(th_1)
-    out = gaussian_filter(out, sigma=(1.2, 1.2), mode=("nearest", "wrap"))
-    return th_1, ph_1, out
+def _tile_c2_seam_closed(u_th: np.ndarray, u_ph_180: np.ndarray, grid_half: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Exact C2 tiling onto 0..360 deg (360 included so gouraud seam closes; zero blur)."""
+    full_ph = np.concatenate([u_ph_180, u_ph_180 + 180.0, [360.0]])
+    full_g = np.concatenate([grid_half, grid_half, grid_half[:, :1]], axis=1)
+    return u_th, full_ph, full_g
+
+
+def _style_journal_stereo(ax: Any, title: str, rmax: float) -> None:
+    """Clean EDAC Fig. 5 / house plot_stereo.py polar axes (no 45/135 spiderweb clutter)."""
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+    ax.set_rlim(0.0, rmax)
+    ax.set_xticks(np.deg2rad([0.0, 90.0, 180.0, 270.0]))
+    ax.set_xticklabels(["[001]", "[11̄0]", "", ""], fontsize=8.0, fontweight="bold")
+    ax.set_yticks([np.tan(np.deg2rad(30.0) / 2.0), np.tan(np.deg2rad(60.0) / 2.0)])
+    ax.set_yticklabels(["30°", "60°"], fontsize=6.5, color="#555555")
+    ax.grid(True, linestyle=":", linewidth=0.45, color="#888888", alpha=0.55)
+    ax.spines["polar"].set_linewidth(1.1)
+    ax.spines["polar"].set_color("#111111")
+    ax.set_title(title, fontsize=9.0, fontweight="bold", pad=10)
 
 
 def plot_b4(b4: Dict[str, Any]) -> Path:
-    u_th = np.asarray(b4["u_th"])
-    u_ph = np.asarray(b4["u_ph"])
-    panels = [
-        ("EDAC rec8 (N=150)", np.asarray(b4["chi_edac_150"]), f"14P: {b4['edac_150_ms']:.0f} ms"),
-        ("Korringa L1 (N=150)", np.asarray(b4["chi_k_l1_150"]), f"{b4['k_l1_150_ms']:.0f} ms | r={b4['r_l1_vs_edac']:.4f}"),
-        ("Korringa+Taris L2 (N=150)", np.asarray(b4["chi_k_l2_150"]), f"{b4['k_l2_150_ms']:.0f} ms | r={b4['r_l2_vs_edac']:.3f}"),
-        ("Korringa+Taris (N=393)", np.asarray(b4["chi_k_l2_393"]), f"EDAC Fig. 5 size | {b4['k_l2_393_ms']:.0f} ms"),
-    ]
-    fig, axes = plt.subplots(1, 4, figsize=(17.6, 4.9), subplot_kw={"projection": "polar"}, constrained_layout=True)
-    im = None
-    for ax, (title, g_half, sub) in zip(axes, panels):
-        th1, ph1, g1 = _upsample_c2_to_1deg(u_th, u_ph, g_half)
-        rr = np.tan(np.deg2rad(th1) / 2.0)
-        PP, RR = np.meshgrid(np.deg2rad(ph1), rr)
-        vmax = float(np.percentile(np.abs(g1), 98)) or 1.0
-        im = ax.pcolormesh(PP, RR, g1 / vmax, shading="gouraud", cmap="RdBu_r", vmin=-1.0, vmax=1.0)
-        ax.set_theta_zero_location("N")
-        ax.set_theta_direction(-1)
-        ax.set_yticks([np.tan(np.deg2rad(30)/2), np.tan(np.deg2rad(60)/2)])
-        ax.set_yticklabels(["30°", "60°"], fontsize=7)
-        ax.set_title(f"{title}\n{sub}", fontsize=9.2, fontweight="bold", pad=12)
-    cbar = fig.colorbar(im, ax=axes.tolist(), fraction=0.02, pad=0.02)
-    cbar.set_label("Per-panel normalized χ / χ₉₈")
-    fig.suptitle("Fig. B4 — Full 2D Stereographic XPD: W(110)+O(1×1) W 4f, 250 eV, LCP Normal Incidence (EDAC Fig. 5, 1°×1°)", fontsize=12.0, fontweight="bold")
+    u_th = np.asarray(b4["u_th"], dtype=np.float64)
+    u_ph = np.asarray(b4["u_ph"], dtype=np.float64)
+    th_p, ph_p, g_ed = _tile_c2_seam_closed(u_th, u_ph, np.asarray(b4["chi_edac_150"], dtype=np.float64))
+    _, _, g_k1 = _tile_c2_seam_closed(u_th, u_ph, np.asarray(b4["chi_k_l1_150"], dtype=np.float64))
+    _, _, g_k393 = _tile_c2_seam_closed(u_th, u_ph, np.asarray(b4["chi_k_l2_393"], dtype=np.float64))
+
+    scale_ed = max(float(np.max(np.abs(g_ed))), 1e-30)
+    g_diff = np.abs(g_k1 - g_ed) / scale_ed
+    raw_max_d = float(b4.get("raw_max_d_l1", np.max(g_diff)))
+    raw_rms_d = float(b4.get("raw_rms_d_l1", np.sqrt(np.mean(g_diff ** 2))))
+
+    # Shared symmetric intensity limits across EDAC & Korringa L1 (house plot_stereo.py rule)
+    vmin = min(float(g_ed.min()), float(g_k1.min()))
+    vmax = max(float(g_ed.max()), float(g_k1.max()))
+    rmax = float(np.tan(np.deg2rad(float(u_th[-1])) / 2.0))
+    rr = np.tan(np.deg2rad(th_p) / 2.0)
+    PP, RR = np.meshgrid(np.deg2rad(ph_p), rr)
+
+    fig = plt.figure(figsize=(17.2, 4.9), constrained_layout=True)
+    # Panel 1: EDAC rec8 (N=150) — gray_r (dark = high intensity, exact EDAC Fig. 5 convention)
+    ax1 = fig.add_subplot(1, 4, 1, projection="polar")
+    im1 = ax1.pcolormesh(PP, RR, g_ed, shading="gouraud", cmap="gray_r", vmin=vmin, vmax=vmax)
+    _style_journal_stereo(ax1, f"EDAC rec8 (N=150)\n14P: {b4['edac_150_ms']:.0f} ms (2°×2°, no blur)", rmax)
+    fig.colorbar(im1, ax=ax1, shrink=0.74, pad=0.08, label="χ = (I−I₀)/I₀")
+
+    # Panel 2: Korringa L1 (N=150) — exact shared vmin/vmax
+    ax2 = fig.add_subplot(1, 4, 2, projection="polar")
+    im2 = ax2.pcolormesh(PP, RR, g_k1, shading="gouraud", cmap="gray_r", vmin=vmin, vmax=vmax)
+    _style_journal_stereo(ax2, f"Korringa L1 (N=150)\n{b4['k_l1_150_ms']:.0f} ms | r={b4['r_l1_vs_edac']:.5f}", rmax)
+    fig.colorbar(im2, ax=ax2, shrink=0.74, pad=0.08, label="χ = (I−I₀)/I₀")
+
+    # Panel 3: |I_K - I_EDAC| / max|I_EDAC| — magma difference map (house plot_stereo.py rule)
+    ax3 = fig.add_subplot(1, 4, 3, projection="polar")
+    dvmax = max(float(np.max(g_diff)), 1e-4)
+    im3 = ax3.pcolormesh(PP, RR, g_diff, shading="gouraud", cmap="magma", vmin=0.0, vmax=dvmax)
+    _style_journal_stereo(ax3, f"|Δχ| / max|χ_EDAC|\nmax={raw_max_d:.2e}, rms={raw_rms_d:.2e} (raw)", rmax)
+    fig.colorbar(im3, ax=ax3, shrink=0.74, pad=0.08, label="|d|")
+
+    # Panel 4: Korringa + Taris at exact EDAC Fig. 5 size N=393
+    ax4 = fig.add_subplot(1, 4, 4, projection="polar")
+    v393 = float(np.percentile(np.abs(g_k393), 99)) or 1.0
+    im4 = ax4.pcolormesh(PP, RR, g_k393, shading="gouraud", cmap="gray_r", vmin=-v393, vmax=v393)
+    _style_journal_stereo(ax4, f"Korringa+Taris (N=393)\nEDAC Fig. 5 size | {b4['k_l2_393_ms']:.0f} ms", rmax)
+    fig.colorbar(im4, ax=ax4, shrink=0.74, pad=0.08, label="χ = (I−I₀)/I₀")
+
+    fig.suptitle("Fig. B4 — W(110)+O(1×1) W 4f, 250 eV, LCP Normal Incidence (EDAC Fig. 5 Style: 2°×2° Dense, gray_r + magma Diff)", fontsize=11.6, fontweight="bold")
     out = _OUT / "fig_B4_stereographic_w110o.png"
-    fig.savefig(out, dpi=160)
+    fig.savefig(out, dpi=180)
     plt.close(fig)
     return out
 

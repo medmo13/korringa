@@ -809,10 +809,10 @@ def run_b3(td: Path) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def run_b4(td: Path) -> Dict[str, Any]:
-    print("\n================ B4: 2D Stereographic XPD — W(110)+O 4f, 250 eV, LCP (EDAC Fig. 5) ================", flush=True)
-    # Use C2 wedge phi in [0, 180) at 4 deg step x theta in [0, 80] at 4 deg step -> tile to 360 deg
-    u_th = np.arange(0.0, 81.0, 4.0)
-    u_ph = np.arange(0.0, 180.0, 4.0)
+    print("\n================ B4: 2D Stereographic XPD — W(110)+O 4f, 250 eV, LCP (EDAC Fig. 5, dense 2x2) ================", flush=True)
+    # Dense 2 deg x 2 deg C2 wedge: phi in [0, 180) (90 pts) x theta in [0, 80] (41 pts) = 3,690 native points
+    u_th = np.arange(0.0, 81.0, 2.0)
+    u_ph = np.arange(0.0, 180.0, 2.0)
     th_g, ph_g = np.meshgrid(u_th, u_ph, indexing="ij")
     cl_150 = _build_w110_o(target_n=150, emitter_layer=1, l_max=8)
     cl_393 = _build_w110_o(target_n=393, emitter_layer=1, l_max=8)
@@ -831,19 +831,29 @@ def run_b4(td: Path) -> Dict[str, Any]:
         i0 = np.mean(g, axis=1, keepdims=True)
         return (g - i0) / np.maximum(i0, 1e-30)
 
-    r_l1 = _pearson_chi(_chi_az(k1_grid), _chi_az(ed_grid))
-    r_l2 = _pearson_chi(_chi_az(k2_grid), _chi_az(ed_grid))
-    print(f"  W(110)+O N=150: EDAC_14P={t_ed:.1f} ms | K_L1={t_k1:.1f} ms (r={r_l1:.5f}) | K_L2={t_k2:.1f} ms (r={r_l2:.4f})", flush=True)
-    print(f"  W(110)+O N=393 (EDAC Fig. 5 exact size): K_L2={t_k393:.1f} ms", flush=True)
+    chi_ed = _chi_az(ed_grid)
+    chi_k1 = _chi_az(k1_grid)
+    chi_k2 = _chi_az(k2_grid)
+    chi_k393 = _chi_az(k393_grid)
+    scale_ed = max(float(np.max(np.abs(chi_ed))), 1e-30)
+    raw_max_d = float(np.max(np.abs(chi_k1 - chi_ed)) / scale_ed)
+    raw_rms_d = float(np.sqrt(np.mean((chi_k1 - chi_ed) ** 2)) / scale_ed)
+
+    r_l1 = _pearson_chi(chi_k1, chi_ed)
+    r_l2 = _pearson_chi(chi_k2, chi_ed)
+    print(f"  W(110)+O N=150 (2x2, 3690 pts): EDAC_14P={t_ed:.1f} ms | K_L1={t_k1:.1f} ms (r={r_l1:.5f}, max|d|={raw_max_d:.3e}) | K_L2={t_k2:.1f} ms (r={r_l2:.4f})", flush=True)
+    print(f"  W(110)+O N=393 (EDAC Fig. 5 exact size, 2x2): K_L2={t_k393:.1f} ms", flush=True)
     return {
+        "grid_step_deg": 2.0,
         "u_th": u_th.tolist(), "u_ph": u_ph.tolist(),
         "edac_150_ms": round(t_ed, 2), "k_l1_150_ms": round(t_k1, 2),
         "k_l2_150_ms": round(t_k2, 2), "k_l2_393_ms": round(t_k393, 2),
         "r_l1_vs_edac": r_l1, "r_l2_vs_edac": r_l2,
-        "chi_edac_150": _chi_az(ed_grid).tolist(),
-        "chi_k_l1_150": _chi_az(k1_grid).tolist(),
-        "chi_k_l2_150": _chi_az(k2_grid).tolist(),
-        "chi_k_l2_393": _chi_az(k393_grid).tolist(),
+        "raw_max_d_l1": raw_max_d, "raw_rms_d_l1": raw_rms_d,
+        "chi_edac_150": chi_ed.tolist(),
+        "chi_k_l1_150": chi_k1.tolist(),
+        "chi_k_l2_150": chi_k2.tolist(),
+        "chi_k_l2_393": chi_k393.tolist(),
     }
 
 
