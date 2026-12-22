@@ -2854,6 +2854,7 @@ void apply_shells_gemm_impl(const RTRPlan& plan,
     std::vector<std::atomic<uint8_t>> atom_locks(need_locks ? plan.n_atoms : 0);
     for (auto& lk : atom_locks) lk.store(0, std::memory_order_relaxed);
 
+    SingleThreadBlasGuard blas_guard;
     parallel_for(0, static_cast<int>(tasks.size()), [&](int itask) {
         const auto& tk = tasks[itask];
         const BondShell& sh = plan.bond_shells[tk.shell_idx];

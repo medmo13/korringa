@@ -10671,6 +10671,9 @@ void solve_fgmres_gpu_panel(const GpuPropTarget& target,
     cuComplex one_c = make_cuComplex(1.0f, 0.0f), zero_c = make_cuComplex(0.0f, 0.0f),
               minus_one_c = make_cuComplex(-1.0f, 0.0f);
 
+    const double eff_tol = (!use_inner_f64 && cfg.precision == PrecisionMode::FP32)
+                               ? std::max(cfg.tol, 1e-6)
+                               : cfg.tol;
     while (true) {
         double max_col_rel = 0.0;
         for (int c = 0; c < q; ++c) {
@@ -10686,7 +10689,7 @@ void solve_fgmres_gpu_panel(const GpuPropTarget& target,
             std::fill(g_rhs[c].begin(), g_rhs[c].end(), c64(0.0, 0.0));
             g_rhs[c][0] = c64(bn, 0.0);
         }
-        if ((rel_res <= cfg.tol && max_col_rel <= cfg.tol * 2.0) || total_iters >= max_iters) break;
+        if ((rel_res <= eff_tol && max_col_rel <= eff_tol * 2.0) || total_iters >= max_iters) break;
 
         KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_inv_scales, inv_scales.data(), q * sizeof(double), cudaMemcpyHostToDevice, stream));
         k_col_to_strided_basis<TBasis, DevC64><<<grid, kBlock1D, 0, stream>>>(
@@ -10790,7 +10793,7 @@ void solve_fgmres_gpu_panel(const GpuPropTarget& target,
 
                 if (h_next > 1e-14 * std::max(1.0, std::abs(g_rhs[c][0]))) inv_scales[c] = 1.0 / h_next;
                 else { inv_scales[c] = 0.0; col_active[c] = false; }
-                if (norm_B_col[c] > 0.0 && std::abs(g_rhs[c][j + 1]) <= 0.5 * cfg.tol * norm_B_col[c]) {
+                if (norm_B_col[c] > 0.0 && std::abs(g_rhs[c][j + 1]) <= 0.5 * eff_tol * norm_B_col[c]) {
                     col_active[c] = false;
                 }
                 if (col_active[c]) any_active = true;
@@ -11028,7 +11031,9 @@ SolverOutput solve_fgmres_gpu_driver(const ClusterSpec& cluster,
     std::string mname = (method == SolverMethod::FGMRES_P2_Core) ? "FGMRES_P2_Core" : "FGMRES_P3_Ord2";
     populate_certificate_and_timings(cluster, atom_lmax_in, target, tmat, energy_idx, rel_res, est_rho,
                                      mname, max_iters_used, max_cycles_used, precond_ms, elapsed_ms(t0), out);
-    out.timings.precision_used = use_inner_f64 ? "FP64" : "MixedFP32_FP64";
+    out.timings.precision_used = use_inner_f64
+                                     ? "FP64"
+                                     : ((cfg.precision == PrecisionMode::FP32) ? "FP32" : "MixedFP32_FP64");
     return out;
 }
 

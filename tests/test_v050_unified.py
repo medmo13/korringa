@@ -194,3 +194,59 @@ def test_lean4_certificate_and_bundled_taris() -> None:
     assert (ROOT / "extern" / "taris" / "src" / "core" / "muffintin.cpp").exists()
     assert (ROOT / "Doxyfile").exists()
     assert (ROOT / "mkdocs.yml").exists()
+
+
+def test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning() -> None:
+    import warnings
+    import numpy as np
+    import korringa as kp
+    from korringa import metrics
+
+    a = 3.615
+    h = a / 2.0
+    pts = [
+        [i * h, j * h, k * h]
+        for i in range(-2, 3)
+        for j in range(-2, 3)
+        for k in range(-2, 1)
+        if (i + j + k) % 2 == 0 and np.linalg.norm([i * h, j * h, k * h]) <= 3.7
+    ]
+    cl = kp.Cluster(np.asarray(pts, dtype=np.float64), ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
+    th = np.arange(0.0, 61.0, 10.0)
+    ph = np.zeros_like(th)
+
+    pot_cpu = kp.PotentialConfig(l_max=4, imfp_override_A=5.0, thermal_model="static", device="cpu")
+    prop_cpu = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
+    post_cpu = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, fixed_crystal=True, device="cpu")
+
+    r_lu = kp.Simulation(cl, potential_config=pot_cpu, propagator_config=prop_cpu,
+                         solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
+                         post_config=post_cpu).run(np.array([150.0]), th, ph)
+    r_pc = kp.Simulation(cl, potential_config=pot_cpu, propagator_config=prop_cpu,
+                         solver_config=kp.SolverConfig(formulation="forward", method="block_pcocr_startree", precision="fp64", tol=1e-9, thermal_tmatrix=False, device="cpu"),
+                         post_config=post_cpu).run(np.array([150.0]), th, ph)
+    rp = float(metrics.pendry_r_factor(th, r_pc.intensity.ravel(), r_lu.intensity.ravel(), vi=4.0))
+    assert rp < 1e-12
+    assert r_pc.timings[0]["fallback_reason"] == ""
+
+    # Thermal warning guard when thermal_model != static and T > 0 with thermal_tmatrix=False
+    cl_300 = kp.Cluster(np.asarray(pts, dtype=np.float64), ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+    with warnings.catch_warnings(record=True) as wlog:
+        warnings.simplefilter("always")
+        kp.Simulation(cl_300, potential_config=kp.PotentialConfig(l_max=4, imfp_override_A=5.0, thermal_model="brouder", device="cpu"),
+                      propagator_config=prop_cpu,
+                      solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
+                      post_config=post_cpu).run(np.array([150.0]), th, ph)
+    assert any("thermal_tmatrix=False" in str(w.message) for w in wlog)
+
+    # CUDA mixed_fp32_fp64 check (only if GPU available)
+    if kp.gpu_info().get("cuda_available", False):
+        pot_g = kp.PotentialConfig(l_max=4, imfp_override_A=5.0, thermal_model="static", device="cuda")
+        prop_g = kp.PropagatorConfig(mode="pair_rtr", device="cuda")
+        post_g = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, fixed_crystal=True, device="cuda")
+        r_mx = kp.Simulation(cl, potential_config=pot_g, propagator_config=prop_g,
+                             solver_config=kp.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="mixed_fp32_fp64", tol=1e-8, thermal_tmatrix=False, device="cuda"),
+                             post_config=post_g).run(np.array([150.0]), th, ph)
+        assert r_mx.timings[0]["precision_used"] == "MixedFP32_FP64"
+        assert float(r_mx.timings[0]["final_rel_residual"]) < 1e-7
+

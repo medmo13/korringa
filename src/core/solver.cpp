@@ -3390,11 +3390,11 @@ bool try_reciprocity_gpu_solve(const ClusterSpec& cluster,
                                SolverOutput& gpu_out,
                                std::string* fail_reason_out = nullptr) {
     validate_tmat_finite(cluster, lay, tmat, energy_idx, cfg.thermal_tmatrix);
+    if (!resolve_use_gpu(cfg.device, lay.n_dim)) return false;
     if (static_cast<int>(cfg.method) >= static_cast<int>(SolverMethod::SymLDL)) {
         if (fail_reason_out) *fail_reason_out = "gpu_reciprocity_unsupported_method";
         return false;
     }
-    if (!resolve_use_gpu(cfg.device, lay.n_dim)) return false;
     const CudaBackendOps* ops = get_cuda_backend();
     if (!ops || !ops->solve_ms_reciprocity_gpu) {
         if (fail_reason_out) *fail_reason_out = "gpu_reciprocity_unavailable";

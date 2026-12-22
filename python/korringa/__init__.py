@@ -37,6 +37,7 @@ import json
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+import warnings
 import numpy as np
 
 from .crystal import (
@@ -1149,6 +1150,19 @@ class Simulation:
             pol_phi_deg=pol_phi_deg, pol_vec=pol_vec, fixed_crystal=fixed_crystal,
             apply_snell_jacobian=apply_snell_jacobian, store_per_emitter=store_per_emitter,
         )
+        _th_tok = str(pot.thermal_model).strip().lower().replace("_", "").replace("-", "")
+        if (
+            _th_tok not in ("static", "frozen", "none")
+            and float(self.cluster.temperature_K) > 0.0
+            and not bool(solv.thermal_tmatrix)
+        ):
+            warnings.warn(
+                f"thermal_model={pot.thermal_model!r} with temperature_K={float(self.cluster.temperature_K):g} K "
+                "has no effect when solver_config.thermal_tmatrix=False (running static T=0 K propagation). "
+                "Set thermal_tmatrix=True to enable Brouder Debye-Waller damping.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         dom_spec = self.domain_rotations if domain_rotations is None else domain_rotations
         rots = self.rotations_deg if rotations_deg is None else rotations_deg
