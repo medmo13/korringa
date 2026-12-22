@@ -21,6 +21,8 @@
  *
  * References:
  *   - H. A. van der Vorst and J. B. M. Melissen, IEEE Trans. Magn. 26, 706 (1990) [COCG]
+ *   - T. Sogabe and S.-L. Zhang, J. Comput. Appl. Math. 199, 297 (2007) [COCR / PCOCR]
+ *   - J. R. Bunch and L. Kaufman, Math. Comput. 31, 163 (1977) [symmetric LDL^T pivoting]
  *   - I. S. Duff, J. K. Reid, N. Munksgaard, and H. B. Nielsen (1979) [Block LDL^T]
  *   - J. B. Pendry, Surf. Sci. 57, 679 (1976); J. J. Barton & D. A. Shirley, PRB 32, 1892 (1985)
  */

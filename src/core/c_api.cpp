@@ -1,9 +1,13 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 
 /**
  * @file c_api.cpp
  * @brief C17/C23 public ABI implementation (`libkorringa.so`) with version-negotiated
  *        structs, thread-local error capture, and C++20 exception boundaries.
+ *
+ * References:
+ *   - J. Korringa, Physica 13, 392 (1947); W. Kohn and N. Rostoker, Phys. Rev. 94, 1111 (1954)
+ *   - Versioned struct ABI negotiation (`copy_struct_from_user` pattern, ISO C17/C23).
  */
 
 #include "korringa/korringa.h"

@@ -3,6 +3,11 @@
  * @brief x86-64 CPUID SIMD dispatch (AVX-512F+DQ+FMA, AVX2+FMA, SSE4.2),
  *        work-stealing C++20 ThreadPool, universal BLAS single-thread RAII guard,
  *        and planar (Re, Im) SoA SIMD vector/matrix kernels.
+ *
+ * References:
+ *   - K. Goto and R. A. van de Geijn, ACM Trans. Math. Softw. 34, 12 (2008) [BLAS3 blocking]
+ *   - OpenBLAS / Intel MKL / BLIS runtime thread-count guards preventing nested
+ *     OpenMP x BLAS oversubscription inside parallel bond-shell kernels.
  */
 
 #include "korringa/cuda_backend.hpp"

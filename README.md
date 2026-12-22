@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.0-0ea5e9.svg" alt="Version 0.4.0">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/version-0.5.0-0ea5e9.svg" alt="Version 0.5.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20-00599C.svg" alt="C++20">
   <img src="https://img.shields.io/badge/CUDA-Optional-76B900.svg" alt="CUDA Optional">
   <img src="https://img.shields.io/badge/Python-%3E%3D3.11%20%7C%20NumPy--only-3776AB.svg" alt="Python >=3.11 | NumPy-only">
@@ -25,18 +25,18 @@
 
 Cross-platform C++20 / SIMD / optional CUDA multiple-scattering photoelectron diffraction (**PED / XPD / PhD**) engine implementing exact Forward and Helmholtz-Reciprocity formulations, crystal bond-shell BLAS3 propagation, Damped-Helmholtz FMM, Rehr–Albers Edge-DP, exact adjoint position gradients, fixed-`z_surf` slab convergence, and optional lazy `Taris` interoperability.
 
-> **Versioning Policy:** `korringa` promoted from the `0.1.x` stabilization, `0.2.x` ABI/interop, and `0.3.x` adjoint/fitting waves to `0.4.0`. Single source of truth for the version string lives in `CMakeLists.txt` (`project(korringa VERSION 0.4.0 ...)`).
+> **Versioning Policy:** `korringa` follows incremental semantic versioning with bundled `Taris v0.2.0` (`KORRINGA_BUNDLE_TARIS=ON`). Single source of truth for the version string lives in `CMakeLists.txt` (`project(korringa VERSION 0.5.0 ...)`).
 
 ## Key Features
 
 - **Physics & Constants (CODATA 2018):** Unified `BOHR_A`, `RYDBERG_EV`, `HARTREE_EV`, `HBAR2_2ME = RYDBERG_EV * BOHR_A * BOHR_A`, and `ALPHA_FS` across C++ and Python; dimensionless internal T-matrix $t_\ell = \mathrm{i} \mathrm{e}^{\mathrm{i}\delta_\ell} \sin\delta_\ell$; Snell refraction and optional flux Jacobian (`apply_snell_jacobian`); sharp Snell, Jennings–Jones–Jepsen, and planar-averaged `SmoothDFT` barriers; Brouder thermal T-matrix renormalization, Beni–Platzman correlated Debye–Waller edge damping, and frozen-phonon Monte Carlo (`run_mc_frozen_phonon`).
-- **Propagators:** Variable-block Pair-RTR (K3/K5 deduplication & pruning), Crystal Bond-Shell batched BLAS3 (`ShellGEMM` with `lattice_spacing_A` integer-lattice offset deduplication), Damped-Helmholtz octree FMM (`FmmOctree`), and Rehr–Albers directed Edge-DP (`EdgeDP`).
-- **17 Registered Solvers + `Reflection2D`:** `Auto`, `SingleScattering`, `DenseLU` (FP64/FP32), `DenseLU_FP16`, `FGMRES_P3_Ord2`, `FGMRES_P2_Core`, `CBS` (with Osnabrugge/`g1opt` complex-shift & `PW` `GMRES(32)` rescue, excluded from `Auto`), `EdgeDP`, `SymLDL`, `COCG` (with `cocg_block_atoms`), `BiCGSTAB_Tree`, `FGMRES_Tree`, `FGMRES_PMultigrid`, `OutwardSweep`, `FGMRES_Sweep`, `RenormSeries_Omega`, and `EdgeDP_DAG`, plus opt-in `enable_reflection_symmetry` `(±1, ±1)` `Reflection2D` reduction.
-- **Adjoint Gradients & DWR Certificates:** Exact implicit-differentiation atomic-position gradients $\partial \mathcal{L} / \partial \mathbf{R}_a$ via $A^T \lambda = Q$ (with `dft_grid` plumbing) and opt-in `compute_dwr_bound` Dual-Weighted Residual bounds. **Note:** Set `SolverConfig.tol <= 1e-8` for `< 1e-7` finite-difference gradient agreement.
+- **Propagators:** Variable-block Pair-RTR (K3/K5 deduplication & pruning), Crystal Bond-Shell batched BLAS3 (`ShellGEMM` with undirected `±R` half-storage & `lattice_spacing_A` integer-lattice offset deduplication), Damped-Helmholtz octree FMM (`FmmOctree`), and Rehr–Albers directed Edge-DP (`EdgeDP`).
+- **19 `SolverMethod` Entries (`Auto` + 18 Solvers) & `Reflection2D`:** `Auto`, `SingleScattering`, `DenseLU` (FP64/FP32), `DenseLU_FP16`, `FGMRES_P3_Ord2`, `FGMRES_P2_Core`, `CBS` (with Osnabrugge/`g1opt` complex-shift & `PW` `GMRES(32)` rescue, excluded from `Auto`), `EdgeDP`, `SymLDL`, `COCG` (with `cocg_block_atoms`), `BiCGSTAB_Tree`, `FGMRES_Tree`, `FGMRES_PMultigrid`, `OutwardSweep`, `FGMRES_Sweep`, `RenormSeries_Omega`, `EdgeDP_DAG`, `Block_PCOCR` (`pair2/4`), and `Block_PCOCR_StarTree` (LAPACK `zsytrf_`/`zsytrs_` + BLAS3 `zgemm_`), plus opt-in `enable_reflection_symmetry` `(±1, ±1)` `Reflection2D` reduction and `detect_surface_point_group()`.
+- **Workflow & 5-Card Physics Ledger:** Physics-native `Sample` / `Probe` / `Engine` / `Capture` executor (`run_workflow`) emitting structured `KorringaReport` ledgers with optional RAM-to-disk capture of T-matrices, phase shifts, radial integrals, descriptors, HDF5, and NOMAD archives.
 - **Fixed-`z_surf` Slab Convergence:** `check_slab_convergence` sweeps `(radius_A, depth_A, l_max)` while holding `z_surf_A` strictly invariant and evaluating pole-free `pendry_rp` against the finest reference step.
 - **Telemetry:** Every solve reports `StageTimings` including `requested_method`, `method_used`, `device_used`, `precision_used`, `fallback_reason`, `preconditioner_ms`, `propagator_build_ms`, `fmm_build_ms`, `post_ms`, `final_rel_residual`, `estimated_spectral_radius`, and `simd_isa_used`.
-- **`Taris` Interoperability:** Strictly optional and lazy runtime integration (`korringa.from_taris()`, `Cluster.from_taris`, `Cluster.to_taris_dict`, `load_taris_scattering_inputs`, `taris.korringa_bundle/v1` `.npz`) preserving relativistic `k_tilde_angstrom` and per-energy `v0_snell_ev` (`v_mt0_eV = 0.0`).
-- **Metrics & Config:** Pure-NumPy `korringa.metrics` with pole-free Pendry $Y$-function (`pendry_rp`, `pendry_rp_2d`, `r_chi`, `pendry_rp_with_grad`, `poisson_nll_with_grad`) alongside legacy `pendry_r_factor*` / `compare_patterns`, hybrid `korringa.fit` (`fit_structure`, `run_hybrid_fit`), and schema-validated `KorringaConfig` (`korringa.config/v0.4.0`).
+- **Bundled `Taris v0.2.0` Interoperability:** Integrated single-site relativistic potential/T-matrix engine (`extern/taris/`) plus runtime helpers (`korringa.from_taris()`, `Cluster.from_taris`, `Cluster.to_taris_dict`, `load_taris_scattering_inputs`, `taris.korringa_bundle/v1` `.npz`) preserving relativistic `k_tilde_angstrom` and per-energy `v0_snell_ev` (`v_mt0_eV = 0.0`).
+- **Metrics, Fitting, Ecosystem & Config:** Pure-NumPy `korringa.metrics` with pole-free Pendry $Y$-function (`pendry_rp`, `pendry_rp_2d`, `r_chi`), hybrid `korringa.fit` (`fit_structure`, `run_hybrid_fit`), VRAM-admitted `korringa.batch`, `korringa.descriptors`, `korringa.io.{hdf5,nomad}`, `korringa.viz`, optional Textual `korringa.tui`, and schema-validated `KorringaConfig` (`korringa.config/v0.5.0`).
 
 ## Requirements
 
@@ -98,15 +98,12 @@ res = kp.polar_scan(
 )
 print(res.method_used, res.device_used, res.precision_used, res.total_ms)
 
-# Adjoint position gradients require tight Krylov tolerance (tol <= 1e-8)
-grad = kp.compute_adjoint_gradients(
-    cluster,
-    energies_eV=150.0,
-    theta_deg=[0.0, 30.0],
-    phi_deg=[0.0, 0.0],
-    solver_config=kp.SolverConfig(method="dense_lu", tol=1e-9),
-)
-print(grad["grad_R"].shape)
+# Use the physics-native workflow & 5-card KorringaReport ledger
+sample = kp.Sample(structure=cluster, emitter_indices=[0], temperature_k=0.0)
+probe = kp.Probe(spectroscopy="PED", energies_ev=[150.0], core_level="3p", theta_deg=np.linspace(0.0, 60.0, 13))
+engine = kp.Engine(method="Block_PCOCR_StarTree", device="cpu", potential_backend="builtin")
+wf_res, ledger = kp.run_workflow(sample, probe, engine, kp.Capture(report_json="ledger.json"))
+print(ledger.format_cards())
 
 # Fixed-z_surf optical slab convergence sweep
 conv = kp.check_slab_convergence("cu_111", radii_A=(4.5, 6.0), depths_A=(4.0, 5.5), l_max_values=(5, 6))
@@ -141,4 +138,4 @@ If you use `korringa` in scientific work, please cite the metadata in [CITATION.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [GNU General Public License v3.0 or later (GPL-3.0-or-later)](LICENSE).

@@ -37,6 +37,7 @@
 #include "korringa/potential.hpp"
 #include "korringa/propagator.hpp"
 #include "korringa/solver.hpp"
+#include "korringa/solvers_ext.hpp"
 #include "korringa/threading_blas.hpp"
 #include "korringa/types.hpp"
 
@@ -2737,6 +2738,55 @@ static PyObject* py_version(PyObject* /*self*/, PyObject* /*args*/) {
     return PyUnicode_FromString(korringa::version());
 }
 
+static PyObject* py_detect_surface_point_group(PyObject*, PyObject* args, PyObject* kwargs) {
+    static const char* kwlist[] = {"cluster", "emitter_atom_idx", "tol_A", nullptr};
+    PyObject* cl_obj = nullptr;
+    int em_idx = 0;
+    double tol_A = 1e-4;
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|id", const_cast<char**>(kwlist),
+                                     &cl_obj, &em_idx, &tol_A)) {
+        return nullptr;
+    }
+    try {
+        ClusterSpec cluster = parse_cluster(cl_obj);
+        PointGroupInfo pg = detect_surface_point_group(cluster, em_idx, tol_A);
+        PyObject* d = PyDict_New();
+        if (!d) return nullptr;
+        PyObject* s_name = PyUnicode_FromString(pg.name.c_str());
+        PyDict_SetItemString(d, "name", s_name);
+        PyDict_SetItemString(d, "point_group", s_name);
+        Py_DECREF(s_name);
+        PyObject* o_ord = PyLong_FromLong(pg.order);
+        PyDict_SetItemString(d, "order", o_ord);
+        PyDict_SetItemString(d, "group_order", o_ord);
+        Py_DECREF(o_ord);
+        PyObject* o_fold = PyLong_FromLong(pg.n_fold);
+        PyDict_SetItemString(d, "n_fold", o_fold);
+        Py_DECREF(o_fold);
+        PyDict_SetItemString(d, "has_mirror", pg.has_mirror ? Py_True : Py_False);
+        PyObject* o_norb = PyLong_FromLong(pg.n_orbits);
+        PyDict_SetItemString(d, "n_orbits", o_norb);
+        Py_DECREF(o_norb);
+        auto vec_to_list = [](const std::vector<int>& v) -> PyObject* {
+            PyObject* lst = PyList_New(static_cast<Py_ssize_t>(v.size()));
+            for (size_t i = 0; i < v.size(); ++i) {
+                PyList_SET_ITEM(lst, static_cast<Py_ssize_t>(i), PyLong_FromLong(v[i]));
+            }
+            return lst;
+        };
+        PyObject* a2o = vec_to_list(pg.atom_to_orbit);
+        PyObject* orep = vec_to_list(pg.orbit_rep);
+        PyObject* omul = vec_to_list(pg.orbit_mult);
+        PyDict_SetItemString(d, "atom_to_orbit", a2o); Py_DECREF(a2o);
+        PyDict_SetItemString(d, "orbit_rep", orep); Py_DECREF(orep);
+        PyDict_SetItemString(d, "orbit_mult", omul); Py_DECREF(omul);
+        return d;
+    } catch (const std::exception& e) {
+        PyErr_SetString(PyExc_RuntimeError, e.what());
+        return nullptr;
+    }
+}
+
 static PyObject* py_abi_version(PyObject* /*self*/, PyObject* /*args*/) {
     return PyLong_FromLong(1L);
 }
@@ -2811,6 +2861,8 @@ static PyMethodDef korringa_methods[] = {
      METH_VARARGS | METH_KEYWORDS, "Compute 3D isotropic Einstein harmonic oscillator <u^2>_3D (A^2)."},
     {"compute_correlated_debye_msrd", KORRINGA_KW(py_compute_correlated_debye_msrd),
      METH_VARARGS | METH_KEYWORDS, "Compute Beni-Platzman (1976) correlated bond MSRD sigma^2_CDW(R, T) (A^2)."},
+    {"detect_surface_point_group", KORRINGA_KW(py_detect_surface_point_group),
+     METH_VARARGS | METH_KEYWORDS, "Detect exact surface point-group symmetry (C_6v..C_1) centered on the emitter atom."},
     {"backend_info", py_backend_info,
      METH_NOARGS, "Query SIMD ISA, thread counts, CUDA status, VRAM, and host RSS."},
     {"cpu_info", py_cpu_info,

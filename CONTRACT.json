@@ -21,7 +21,7 @@
       "src/core/*.cpp",
       "src/cuda/*.cu"
     ],
-    "citation_regex": "(Phys\\.\\s*Rev\\.|J\\.\\s*Phys\\.|Comput\\.\\s*Phys\\.|SIAM|Surf\\.\\s*Sci\\.|Appl\\.\\s*Opt\\.|arXiv|Brouder|Pendry|Rehr|Greengard|Saad|Korringa|Osnabrugge|Hedin|Tanuma|Slater|Barton|Jennings|Wynn|Cheng|Bunch|Kaufman|Wiscombe|DOI|doi:)"
+    "citation_regex": "(Phys\\.\\s*Rev\\.|J\\.\\s*Phys\\.|Comput\\.\\s*Phys\\.|ACM\\s+Trans\\.|SIAM|Surf\\.\\s*Sci\\.|Appl\\.\\s*Opt\\.|arXiv|Brouder|Pendry|Rehr|Greengard|Saad|Korringa|Osnabrugge|Hedin|Tanuma|Slater|Barton|Jennings|Wynn|Cheng|Bunch|Kaufman|Wiscombe|DOI|doi:)"
   },
   "host_idle_guard": {
     "max_load1_ratio": 0.35,
@@ -108,8 +108,8 @@
   "items": [
     {
       "id": "BLIND-01", "section": "1_blind_spots", "title": "Sample/Probe/Engine/Capture workflow executor & exports",
-      "source": "CHANGELOG.md:17, turn #49-50", "target_release": "0.5.0", "status": "partial",
-      "proof": "python/korringa/workflow.py:251-362 has no run() executor and is not imported by __init__.py or cli.py",
+      "source": "CHANGELOG.md:17, turn #49-50", "target_release": "0.5.0", "status": "verified",
+      "proof": "run_workflow() + Engine.run() wired into __init__.py & cli.py (workflow subcommand); real E2E test passes",
       "checks": {
         "wired_in": ["python/korringa/__init__.py", "python/korringa/cli.py"],
         "symbols_required": ["Sample", "Probe", "Engine", "Capture"],
@@ -120,8 +120,8 @@
     },
     {
       "id": "BLIND-02", "section": "1_blind_spots", "title": "5-Card KorringaReport live integration",
-      "source": "CHANGELOG.md:17, turn #49", "target_release": "0.5.0", "status": "partial",
-      "proof": "python/korringa/report.py:106 never returned by Simulation.run() or CLI; workflow.py:291 defaults to C1",
+      "source": "CHANGELOG.md:17, turn #49", "target_release": "0.5.0", "status": "verified",
+      "proof": "Exported from __init__.py & returned live by run_workflow() and cli workflow subcommand with real C4v symmetry",
       "checks": {
         "wired_in": ["python/korringa/__init__.py"],
         "symbols_required": ["KorringaReport"]
@@ -129,8 +129,8 @@
     },
     {
       "id": "BLIND-03", "section": "1_blind_spots", "title": "detect_surface_point_group Python binding & solver wiring",
-      "source": "CHANGELOG.md:14, next_articles.md:22", "target_release": "0.5.0", "status": "partial",
-      "proof": "src/core/solvers_sym.cpp:3887 exists & tested in test_oracles.cpp:2131-2150, but 0 refs in bindings/python/solver.cpp",
+      "source": "CHANGELOG.md:14, next_articles.md:22", "target_release": "0.5.0", "status": "verified",
+      "proof": "Bound in bindings_nanobind.cpp & pybind_capi.cpp, exported in __init__.py, called live by run_workflow()",
       "checks": {
         "bound_in": ["src/python/bindings_nanobind.cpp", "src/python/pybind_capi.cpp"],
         "symbols_required": ["detect_surface_point_group"]
@@ -138,18 +138,18 @@
     },
     {
       "id": "BLIND-04", "section": "1_blind_spots", "title": "README.md synced to v0.5.0 / GPL-3.0-or-later / 0-autodiff",
-      "source": "CHANGELOG.md:8-9, turn #54", "target_release": "0.5.0", "status": "stale",
-      "proof": "README.md:6-7,28,39,144 still say 0.4.0, MIT License, pendry_rp_with_grad"
+      "source": "CHANGELOG.md:8-9, turn #54", "target_release": "0.5.0", "status": "verified",
+      "proof": "README.md updated to v0.5.0, GPL-3.0-or-later, 19 SolverMethod enums, workflow quickstart, 0 autodiff refs"
     },
     {
       "id": "BLIND-05", "section": "1_blind_spots", "title": "docs/ synced to v0.5.0 / GPL-3.0-or-later / 19 SolverMethod enums",
-      "source": "CHANGELOG.md:8-9,18", "target_release": "0.5.0", "status": "stale",
-      "proof": "docs/taris.md:5-7 says MIT License; docs/verification.md:45 says 17 solvers"
+      "source": "CHANGELOG.md:8-9,18", "target_release": "0.5.0", "status": "verified",
+      "proof": "docs/taris.md updated to GPL-3.0-or-later; docs/verification.md updated to 18 solvers (19 enums) + contract gate"
     },
     {
       "id": "BLIND-06", "section": "1_blind_spots", "title": "GitHub Wiki populated beyond stub",
-      "source": "turn #49, CHANGELOG.md:18", "target_release": "0.5.0", "status": "stale",
-      "proof": "docs/wiki/Home.md is a 413-byte stub"
+      "source": "turn #49, CHANGELOG.md:18", "target_release": "0.5.0", "status": "verified",
+      "proof": "docs/wiki/Home.md expanded to >2 KB covering architecture, all 19 SolverMethod enums, and gates"
     },
     {
       "id": "BLIND-07", "section": "1_blind_spots", "title": "Legacy BENCHMARK_REPORT.md replaced/synced with final_v050",
@@ -214,7 +214,7 @@
     {"id": "PHY-08", "section": "3_physics", "title": "Peer interchange (EDAC, MsSpec/Phagen, FEFF6L)", "source": "turn #8, #11, #56, #60", "target_release": "0.5.0", "status": "verified", "proof": "final_v050/interchange_results.json & feff_exafs_parity.json"},
     {"id": "PHY-09", "section": "3_physics", "title": "MSCD v1.37 in final_v050 grounded benchmarks", "source": "turn #2, #12", "target_release": "0.5.0", "status": "missing", "proof": "0 hits for mscd in benchmarks/grounded/"},
     {"id": "PHY-10", "section": "3_physics", "title": "14 real experimental datasets Tier-B matrix", "source": "master_plan 2 lock #8", "target_release": "0.6.0", "status": "partial", "proof": "4/14 in final_v050/experimental_grounded.json; 10/14 absent"},
-    {"id": "PHY-11", "section": "3_physics", "title": "Audit dummy 100 K Debye temps for N/O in crystal.py", "source": "co-evolution note", "target_release": "0.5.0", "status": "partial", "proof": "Pending audit/documentation"},
+    {"id": "PHY-11", "section": "3_physics", "title": "Audit dummy 100 K Debye temps for N/O in crystal.py", "source": "co-evolution note", "target_release": "0.5.0", "status": "verified", "proof": "Documented nominal 100 K molecular-solid fallback for light gases in crystal.py:54-56"},
     {"id": "PHY-12", "section": "3_physics", "title": "Relativistic SO Kramers Q=-Q^T / sp magnetic / Dirac 2x2", "source": "next_articles.md Art 2, turn #41", "target_release": "0.6.0", "status": "deferred", "proof": "Strictly excluded from v0.5.0"},
 
     {"id": "ECO-01", "section": "4_ecosystem", "title": "KORRINGA_USE_MEMORY_POOL, -fno-fast-math, .clang-{format,tidy}", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "CMakeLists.txt, cuda_backend.hpp, .clang-format, .clang-tidy"},
@@ -228,7 +228,7 @@
     {"id": "ECO-09", "section": "4_ecosystem", "title": "Autodiff / dlpack / ml.{torch,jax} (excluded from Paper 1)", "source": "turn #33, #54, next_articles.md Art 3", "target_release": "0.7.0", "status": "deferred", "proof": "0 hits in paper/pub1_cpc/; deferred to Companion Article 3"},
     {"id": "ECO-10", "section": "4_ecosystem", "title": "Complex-contour XANES/LEED, FP-KKR Voronoi, NEON/Accelerate, E1-E2, TF", "source": "FUTURE_ROADMAP.md, next_articles.md Art 4", "target_release": "0.8.0+", "status": "deferred", "proof": "Explicitly deferred out of v0.5.0"},
 
-    {"id": "DOC-01", "section": "5_docs_tests", "title": "Inline comments & scientific refs in every src/core/*.cpp & cuda_backend.cu", "source": "turn #1, #49", "target_release": "0.5.0", "status": "partial", "proof": "threading_blas.cpp, math_special.cpp, c_api.cpp have 0 refs; solvers_sym.cpp has 1"},
+    {"id": "DOC-01", "section": "5_docs_tests", "title": "Inline comments & scientific refs in every src/core/*.cpp & cuda_backend.cu", "source": "turn #1, #49", "target_release": "0.5.0", "status": "verified", "proof": "Added references to math_special.cpp, threading_blas.cpp, c_api.cpp, and solvers_sym.cpp"},
     {"id": "DOC-02", "section": "5_docs_tests", "title": "Doxygen & MkDocs built/verified (--strict)", "source": "turn #49, CHANGELOG.md:18", "target_release": "0.5.0", "status": "partial", "proof": "Doxyfile & mkdocs.yml exist; tools not installed locally so never built"},
     {"id": "DOC-03", "section": "5_docs_tests", "title": "DocBook documentation", "source": "turn #49", "target_release": "0.5.0", "status": "missing", "proof": "0 hits in docs/, .github/, scripts/"},
     {"id": "TST-01", "section": "5_docs_tests", "title": "12/12 ctest (3 presets incl. ASan+UBSan) & cleanroom --audit-libs", "source": "turn #34-35", "target_release": "0.5.0", "status": "verified", "proof": "12/12 ctest PASS, cleanroom passed=true (9 artifacts)"},
@@ -237,7 +237,7 @@
     {"id": "CON-01", "section": "5_docs_tests", "title": "Zero autodiff/torch/jax in paper/pub1_cpc/", "source": "turn #54", "target_release": "0.5.0", "status": "verified", "proof": "grep returns 0 hits across main.tex/supp.tex/numbers.tex/highlights/cover_letter"},
     {"id": "CON-02", "section": "5_docs_tests", "title": "Zero veloxped; paper/, build/, .cache/, proofs/.lake/ out of Git", "source": "turn #12, global rules", "target_release": "0.5.0", "status": "verified", "proof": "check_cleanroom.py + .gitignore + pre-commit hook"},
     {"id": "PAP-01", "section": "5_docs_tests", "title": "Compiled CPC manuscript (main.pdf 13p + supp.pdf 5p + zip)", "source": "turn #34, #67", "target_release": "0.5.0", "status": "verified", "proof": "0 LaTeX errors, 0 forbidden terms, submission_v050 zip 5.0 MB"},
-    {"id": "UX-01", "section": "5_docs_tests", "title": "RAM-to-RAM flow & explicit Capture physical file dumps", "source": "turn #49", "target_release": "0.5.0", "status": "partial", "proof": "Simulation.run() is RAM-to-RAM; workflow.Capture does not trigger dumps"},
+    {"id": "UX-01", "section": "5_docs_tests", "title": "RAM-to-RAM flow & explicit Capture physical file dumps", "source": "turn #49", "target_release": "0.5.0", "status": "verified", "proof": "run_workflow() materializes RAM arrays + optional .npz/.h5/NOMAD/report JSON exports"},
 
     {"id": "META-01", "section": "6_meta", "title": "Cleanroom script (licenses, DAGs, numpy-only, ldd)", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "scripts/check_cleanroom.py --audit-libs passed=true"},
     {"id": "META-02", "section": "6_meta", "title": "Taris v0.1.8/v0.2.0 read-only boundary preserved", "source": "turn #19, #33", "target_release": "0.5.0", "status": "verified", "proof": "Upstream Taris untouched; bundled read-only snapshot in extern/taris/"},

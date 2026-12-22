@@ -37,6 +37,12 @@ from . import (
     parse_phagen,
     read_cube,
     read_vasp_locpot,
+    run_workflow,
+    Sample,
+    Probe,
+    Engine,
+    Capture,
+    KorringaReport,
     selftest,
     si_001,
     version as korringa_version,
@@ -459,6 +465,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tui.add_argument("--preset", default=None, help="Initial cluster preset (e.g. 'Cu(111)', 'Ag(111)', 'MgO(001)')")
     p_tui.add_argument("--cluster", default=None, help="Path to custom cluster/structure file")
     p_tui.add_argument("--result", default=None, help="Optional saved result file (.json, .npz, .csv) to preload")
+
+    # workflow subcommand (5-card KorringaReport ledger)
+    p_wf = sub.add_parser("workflow", help="Run Sample/Probe/Engine/Capture workflow and emit 5-card KorringaReport")
+    p_wf.add_argument("config", help="Path to JSON configuration file")
+    p_wf.add_argument("--report-json", default=None, help="Write 5-card KorringaReport JSON to path")
+    p_wf.add_argument("--out-dir", default=None, help="Directory for captured arrays (.npz)")
+    p_wf.add_argument("--method", default="Auto", help="Solver method (default: Auto)")
+    p_wf.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
+    p_wf.add_argument("--capture-all", action="store_true", help="Capture amplitudes, descriptors, and available scattering metadata")
     return parser
 
 
@@ -855,6 +870,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.command == "tui":
         return _cmd_tui(args)
+
+    if args.command == "workflow":
+        cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        cluster = build_cluster_from_config(cfg)
+        scan_cfg = dict(cfg.get("scan", {}))
+        energies, th, ph = _expand_batch_scan(scan_cfg)
+        sample = Sample(structure=cluster, emitter_indices=[int(cluster.emitter_index)], temperature_k=float(cluster.temperature_K))
+        probe = Probe(spectroscopy=str(scan_cfg.get("type", "PED")).upper(), energies_ev=energies.tolist(), core_level=str(cluster.core_level), theta_deg=th, phi_deg=ph)
+        engine = Engine(method=args.method, device=args.device, potential_backend=str(cfg.get("potential_backend", "builtin")))
+        capture = Capture(
+            amplitudes=bool(args.capture_all),
+            descriptors=bool(args.capture_all),
+            tmatrix=bool(args.capture_all),
+            output_dir=args.out_dir,
+            report_json=args.report_json,
+        )
+        _, ledger = run_workflow(sample, probe, engine, capture)
+        assert isinstance(ledger, KorringaReport)
+        print(ledger.format_cards())
+        return 0
 
     return 1
 

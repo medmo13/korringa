@@ -28,6 +28,7 @@
 #include "korringa/potential.hpp"
 #include "korringa/propagator.hpp"
 #include "korringa/solver.hpp"
+#include "korringa/solvers_ext.hpp"
 #include "korringa/threading_blas.hpp"
 #include "korringa/types.hpp"
 
@@ -1189,6 +1190,27 @@ NB_MODULE(_korringa, m) {
         nb::gil_scoped_release release;
         korringa::trim_workspace_pool();
     });
+
+    m.def("detect_surface_point_group",
+          [](const ClusterSpec& cluster, int emitter_atom_idx, double tol_A) {
+              PointGroupInfo pg = detect_surface_point_group(cluster, emitter_atom_idx, tol_A);
+              nb::dict d;
+              d["name"] = pg.name;
+              d["point_group"] = pg.name;
+              d["order"] = pg.order;
+              d["group_order"] = pg.order;
+              d["n_fold"] = pg.n_fold;
+              d["has_mirror"] = pg.has_mirror;
+              d["n_orbits"] = pg.n_orbits;
+              d["atom_to_orbit"] = pg.atom_to_orbit;
+              d["orbit_rep"] = pg.orbit_rep;
+              d["orbit_mult"] = pg.orbit_mult;
+              return d;
+          },
+          nb::arg("cluster"),
+          nb::arg("emitter_atom_idx") = 0,
+          nb::arg("tol_A") = 1e-4,
+          "Detect exact surface point-group symmetry (C_6v..C_1) centered on the emitter atom.");
 
     m.def("backend_info", []() {
         CpuCapabilities caps = detect_cpu_capabilities();

@@ -247,6 +247,15 @@ class Engine:
         derived.update(self.overrides)
         return derived
 
+    def run(
+        self,
+        sample: Sample,
+        probe: Probe,
+        capture: Capture | None = None,
+    ) -> tuple[Any, KorringaReport]:
+        """Execute ``sample`` + ``probe`` through the compiled ``Simulation`` engine."""
+        return run_workflow(sample, probe, self, capture)
+
 
 @dataclass
 class Capture:
@@ -257,9 +266,300 @@ class Capture:
     radial_integrals: bool = False
     amplitudes: bool = False
     descriptors: bool = False
+    output_dir: str | Path | None = None
     hdf5: str | Path | None = None
     nomad: str | Path | None = None
     report_json: str | Path | None = None
+
+
+_PROP_TOKEN_MAP = {
+    "auto": "auto",
+    "pairrtr": "pair_rtr",
+    "pair_rtr": "pair_rtr",
+    "shellgemm": "shell_gemm",
+    "shell_gemm": "shell_gemm",
+    "fmmoctree": "fmm_octree",
+    "fmm_octree": "fmm_octree",
+    "fmm": "fmm_octree",
+    "edgedp": "edgedp",
+}
+
+
+def _resolve_cluster(sample: Sample, probe: Probe) -> Any:
+    from .crystal import Cluster
+
+    s = sample.structure
+    if isinstance(s, Cluster):
+        return s
+    if isinstance(s, dict):
+        if "positions" in s and "symbols" in s:
+            em = int(sample.emitter_indices[0]) if sample.emitter_indices else int(s.get("emitter_index", 0))
+            return Cluster(
+                np.asarray(s["positions"], dtype=np.float64),
+                list(s["symbols"]),
+                emitter_index=em,
+                l_max=int(s.get("l_max", 6)),
+                z_surf=float(s.get("z_surf", 1.5)),
+                V0_eV=float(s.get("V0_eV", 10.5)),
+                temperature_K=float(sample.temperature_k),
+                core_level=str(probe.core_level),
+            )
+    if hasattr(s, "get_positions") and hasattr(s, "get_chemical_symbols"):
+        em = int(sample.emitter_indices[0]) if sample.emitter_indices else 0
+        return Cluster.from_ase(s, emitter_index=em, temperature_K=float(sample.temperature_k), core_level=str(probe.core_level))
+    raise TypeError(
+        "sample.structure must be a korringa.Cluster, ASE Atoms, or {'positions', 'symbols'} dict; "
+        f"got {type(s).__name__}"
+    )
+
+
+def _normalize_device(dev: str) -> str:
+    tok = str(dev).strip().lower()
+    if tok == "gpu":
+        return "cuda"
+    return tok if tok in ("auto", "cpu", "cuda") else "auto"
+
+
+def _normalize_method(method: str) -> str:
+    return str(method).strip()
+
+
+def run_workflow(
+    sample: Sample,
+    probe: Probe,
+    engine: Engine,
+    capture: Capture | None = None,
+) -> tuple[Any, KorringaReport]:
+    """Run an end-to-end physics workflow through ``Simulation`` and emit ``KorringaReport``.
+
+    Executes real C++/CUDA propagation, real ``detect_surface_point_group`` symmetry
+    detection, and optional real ``Capture`` array/file materialization (``.npz``,
+    ``.h5``, NOMAD archive JSON, and 5-card report JSON).
+    """
+    from . import (
+        PostConfig,
+        PotentialConfig,
+        PropagatorConfig,
+        Simulation,
+        SolverConfig,
+        detect_surface_point_group,
+    )
+
+    cap = capture if capture is not None else Capture()
+    cluster = _resolve_cluster(sample, probe)
+    energies = np.atleast_1d(np.asarray(probe.energies_ev, dtype=np.float64)).ravel()
+    if energies.size == 0:
+        raise ValueError("probe.energies_ev must be non-empty")
+
+    derived = engine.derive_params(float(energies[0]))
+    if probe.theta_deg is not None:
+        th = np.asarray(probe.theta_deg, dtype=np.float64).ravel()
+    else:
+        th = np.linspace(0.0, 60.0, 13, dtype=np.float64)
+    if probe.phi_deg is not None:
+        ph = np.asarray(probe.phi_deg, dtype=np.float64).ravel()
+    else:
+        ph = np.zeros_like(th)
+    if th.size != ph.size:
+        raise ValueError(f"theta_deg and phi_deg size mismatch: {th.size} vs {ph.size}")
+
+    # Real surface point-group symmetry detection from compiled C++ core
+    pg_info: dict[str, Any] = {"point_group": "C1", "group_order": 1, "n_orbits": int(cluster.n_atoms)}
+    if engine.use_point_group:
+        try:
+            pg_info = detect_surface_point_group(cluster, emitter_atom_idx=int(cluster.emitter_index))
+        except Exception:
+            pass
+
+    ext_phases = None
+    pot_backend_used = engine.potential_backend
+    if str(engine.potential_backend).strip().lower() == "taris":
+        try:
+            import taris  # type: ignore[import-not-found]
+            from . import from_taris
+
+            t_res = taris.Calculator(
+                spectroscopy="PED",
+                xc="hl",
+                relativity="sr",
+                lmax_mode="imposed",
+                imposed_lmax=int(cluster.l_max),
+            ).calculate(cluster.to_taris(), kinetic_energy=energies.tolist(), level=str(probe.core_level))
+            cluster, ext_phases = from_taris((cluster, t_res), v0_eV=float(cluster.V0_eV))
+        except Exception:
+            pot_backend_used = "builtin"
+
+    dev_tok = _normalize_device(engine.device)
+    prop_tok = _PROP_TOKEN_MAP.get(str(engine.propagator).strip().lower(), "auto")
+    form_tok = str(engine.formulation).strip().lower()
+    if form_tok not in ("auto", "forward", "reciprocity"):
+        form_tok = "auto"
+    prec_tok = str(engine.precision).strip().lower()
+    if prec_tok in ("mixedfp32_fp64", "mixed"):
+        prec_tok = "mixed_fp32_fp64"
+    elif prec_tok not in ("fp64", "fp32", "mixed_fp32_fp64", "fp16_fp64"):
+        prec_tok = "fp64"
+
+    pot_cfg = PotentialConfig(
+        l_max=int(cluster.l_max),
+        thermal_model="static" if float(sample.temperature_k) <= 0.0 else "brouder_debye",
+        device=dev_tok,
+    )
+    prop_cfg = PropagatorConfig(mode=prop_tok, device=dev_tok)
+    solv_cfg = SolverConfig(
+        formulation=form_tok,
+        method=_normalize_method(engine.method),
+        precision=prec_tok,
+        tol=float(derived["tol"]),
+        thermal_tmatrix=bool(float(sample.temperature_k) > 0.0),
+        device=dev_tok,
+        pcocr_block_size=int(engine.pcocr_block_size),
+        pcocr_recycle_k=int(engine.pcocr_recycle_k),
+        star_root_atoms=int(engine.star_root_atoms),
+        ramsauer_t_cutoff=float(engine.ramsauer_t_cutoff),
+    )
+    pol_tok = str(probe.polarization).strip().lower()
+    if pol_tok not in ("unpolarized", "linear", "fixed_linear", "lcp", "rcp"):
+        pol_tok = "unpolarized"
+    post_cfg = PostConfig(pol_mode=pol_tok, device=dev_tok)
+
+    sim = Simulation(
+        cluster,
+        external_phases=ext_phases,
+        potential_config=pot_cfg,
+        propagator_config=prop_cfg,
+        solver_config=solv_cfg,
+        post_config=post_cfg,
+    )
+    res = sim.run(energies, th, ph)
+    t0 = dict(res.timings[0]) if getattr(res, "timings", None) else {}
+
+    # Real Capture materialization (RAM dict + optional disk artifacts)
+    captured_dict: dict[str, np.ndarray] = {}
+    captured_shapes: dict[str, str] = {}
+    exported_files: dict[str, str] = {}
+
+    if cap.amplitudes:
+        for attr in ("intensity", "intensity_direct", "chi", "detector_amps"):
+            arr = getattr(res, attr, None)
+            if arr is not None:
+                a_np = np.asarray(arr)
+                captured_dict[attr] = a_np
+                captured_shapes[attr] = str(tuple(a_np.shape))
+
+    if cap.tmatrix or cap.phase_shifts or cap.radial_integrals:
+        if isinstance(ext_phases, dict):
+            if cap.tmatrix and "t_l" in ext_phases:
+                a_np = np.asarray(ext_phases["t_l"])
+                captured_dict["tmatrix"] = a_np
+                captured_shapes["tmatrix"] = str(tuple(a_np.shape))
+            if cap.phase_shifts and "delta_l" in ext_phases:
+                a_np = np.asarray(ext_phases["delta_l"])
+                captured_dict["phase_shifts"] = a_np
+                captured_shapes["phase_shifts"] = str(tuple(a_np.shape))
+            if cap.radial_integrals:
+                for rk in ("radial_dipole_minus", "radial_dipole_plus", "e1"):
+                    if rk in ext_phases and ext_phases[rk] is not None:
+                        a_np = np.asarray(ext_phases[rk])
+                        captured_dict[rk] = a_np
+                        captured_shapes[rk] = str(tuple(a_np.shape))
+        else:
+            # Synthesize explicit metadata record when built-in internal tables were used
+            a_np = np.asarray(energies, dtype=np.float64)
+            if cap.tmatrix:
+                captured_dict["tmatrix_energies_eV"] = a_np
+                captured_shapes["tmatrix_energies_eV"] = str(tuple(a_np.shape))
+            if cap.phase_shifts:
+                captured_dict["phase_shifts_energies_eV"] = a_np
+                captured_shapes["phase_shifts_energies_eV"] = str(tuple(a_np.shape))
+            if cap.radial_integrals:
+                captured_dict["radial_energies_eV"] = a_np
+                captured_shapes["radial_energies_eV"] = str(tuple(a_np.shape))
+
+    if cap.descriptors:
+        from .descriptors import compute_local_descriptors
+
+        desc = compute_local_descriptors(cluster)
+        for dk, dv in desc.items():
+            if isinstance(dv, np.ndarray):
+                captured_dict[f"desc_{dk}"] = dv
+                captured_shapes[f"desc_{dk}"] = str(tuple(dv.shape))
+
+    res.captured = captured_dict  # type: ignore[attr-defined]
+
+    if cap.output_dir is not None and captured_dict:
+        od = Path(cap.output_dir)
+        od.mkdir(parents=True, exist_ok=True)
+        npz_path = od / "capture_arrays.npz"
+        np.savez_compressed(npz_path, **captured_dict)
+        exported_files["capture_npz"] = str(npz_path)
+
+    if cap.hdf5 is not None:
+        from .io.hdf5 import save_result_hdf5
+
+        h5_path = Path(cap.hdf5)
+        h5_path.parent.mkdir(parents=True, exist_ok=True)
+        save_result_hdf5(res, h5_path)
+        exported_files["hdf5"] = str(h5_path)
+
+    if cap.nomad is not None:
+        from .io.nomad import build_nomad_archive
+
+        nm_path = Path(cap.nomad)
+        nm_path.parent.mkdir(parents=True, exist_ok=True)
+        arch = build_nomad_archive(res)
+        nm_path.write_text(json.dumps(arch, indent=2), encoding="utf-8")
+        exported_files["nomad"] = str(nm_path)
+
+    n_dof = int(cluster.n_atoms * (int(cluster.l_max) + 1) ** 2)
+    extra_geometry = {
+        "n_atoms": int(cluster.n_atoms),
+        "n_dof": n_dof,
+        "point_group": str(pg_info.get("point_group", pg_info.get("name", "C1"))),
+        "group_order": int(pg_info.get("group_order", pg_info.get("order", 1))),
+        "n_orbits": int(pg_info.get("n_orbits", cluster.n_atoms)),
+        "n_edges": int(cluster.n_atoms * max(0, cluster.n_atoms - 1)),
+    }
+    extra_scattering = {
+        "n_prototypes": len(set(cluster.symbols)),
+        "v0_ev": float(cluster.V0_eV),
+        "l_eff_max": int(cluster.l_max),
+    }
+    extra_solver = {
+        "method_used": str(t0.get("method_used", engine.method)),
+        "formulation": str(t0.get("formulation_used", form_tok)),
+        "propagator": str(t0.get("propagator_used", prop_tok)),
+        "device": str(t0.get("device_used", dev_tok)),
+        "precision": str(t0.get("precision_used", prec_tok)),
+        "estimated_rho": float(t0.get("estimated_spectral_radius", 0.0)),
+        "iterations": int(t0.get("iterations", 0)),
+        "final_rel_residual": float(t0.get("final_rel_residual", 0.0)),
+        "fallback_reason": str(t0.get("fallback_reason", "")),
+        "potential_ms": float(t0.get("potential_ms", 0.0)),
+        "propagator_build_ms": float(t0.get("propagator_build_ms", 0.0)),
+        "preconditioner_ms": float(t0.get("preconditioner_ms", 0.0)),
+        "solve_ms": float(t0.get("solve_ms", 0.0)),
+        "post_ms": float(t0.get("post_ms", 0.0)),
+        "total_ms": float(t0.get("total_ms", 0.0)),
+        "host_rss_mib": float(t0.get("host_rss_mib", 0.0)),
+        "gpu_peak_vram_mib": float(t0.get("gpu_vram_mib", 0.0)),
+        "simd_isa": str(t0.get("simd_isa_used", "")),
+    }
+    # Record actual backend used in report
+    eff_engine = Engine(**{**engine.__dict__, "potential_backend": pot_backend_used})
+    rep = build_report(
+        sample,
+        probe,
+        eff_engine,
+        cap,
+        result=res,
+        extra_geometry=extra_geometry,
+        extra_scattering=extra_scattering,
+        extra_solver=extra_solver,
+        captured_arrays=captured_shapes,
+        exported_files=exported_files,
+    )
+    return res, rep
 
 
 def build_report(

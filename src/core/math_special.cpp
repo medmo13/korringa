@@ -3,6 +3,13 @@
  * @brief Parallel CPU implementations of batched special functions and comprehensive
  *        numerical self-tests (Gauss-Legendre Gaunt quadrature, l<=40 3j permutations,
  *        Wigner-d orthogonality & Y_{lm} projection, Wronskian, and dipole completeness).
+ *
+ * References:
+ *   - M. Abramowitz and I. A. Stegun, Handbook of Mathematical Functions (1964)
+ *   - D. A. Varshalovich, A. N. Moskalev, and V. K. Khersonskii, Quantum Theory of
+ *     Angular Momentum (World Scientific, 1988)
+ *   - T. Risbo, J. Geodesy 70, 383 (1996) [stable Wigner-d recursion]
+ *   - J. B. Pendry, Low Energy Electron Diffraction (Academic Press, 1974)
  */
 
 #include "korringa/math_special.hpp"

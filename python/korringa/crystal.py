@@ -51,6 +51,9 @@ def _json_safe_crystal(obj: Any) -> Any:
 
 # Complete Z=1..92 element metadata:
 # Z -> (symbol, mass_amu, debye_temp_K, density_g_cm3, n_valence)
+# Note: Light gas elements (N, O, F, Br, Po, At, Ra) use nominal 100 K molecular-solid
+# fallback Debye temperatures. For chemisorbed light adsorbates (e.g., CO/Ni, h-BN/Ni),
+# pass explicit element- or substrate-coupled `debye_temp_K` values for accurate DW damping.
 _ELEMENT_TABLE: Dict[int, Tuple[str, float, float, float, float]] = {
     1: ("H", 1.008, 120.0, 0.089, 1.0),
     2: ("He", 4.0026, 50.0, 0.145, 2.0),

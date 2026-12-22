@@ -3125,4 +3125,35 @@ __all__ = [
     "fit",
     "io_legacy",
     "metrics",
+    # v0.5.0 Physics-native workflow, 5-card ledger & surface symmetry
+    "Sample",
+    "Probe",
+    "Engine",
+    "Capture",
+    "KorringaReport",
+    "build_report",
+    "run_workflow",
+    "detect_surface_point_group",
 ]
+
+
+def detect_surface_point_group(
+    cluster: "Cluster",
+    emitter_atom_idx: Optional[int] = None,
+    tol_A: float = 1e-4,
+) -> Dict[str, Any]:
+    """Detect exact surface point-group symmetry (``C6v``..``C1``) centered on the emitter."""
+    c_mod = _require_extension()
+    em = int(cluster.emitter_index if emitter_atom_idx is None else emitter_atom_idx)
+    return dict(c_mod.detect_surface_point_group(cluster.to_c_dict(), em, float(tol_A)))
+
+
+from .report import KorringaReport  # noqa: E402
+from .workflow import (  # noqa: E402
+    Capture,
+    Engine,
+    Probe,
+    Sample,
+    build_report,
+    run_workflow,
+)

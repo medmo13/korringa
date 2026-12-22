@@ -2,11 +2,11 @@
 
 `korringa` integrates optionally at runtime with [`Taris`](https://github.com/medmo13/Taris) for Dirac–Fock–Slater relativistic single-site $t$-matrices, Hedin–Lundqvist optical self-energies, and $E1$ core-to-continuum radial matrix elements.
 
-## License Isolation (`MIT` vs `GPL-3.0-or-later`)
+## Licensing & Clean Runtime Boundary (`GPL-3.0-or-later`)
 
-- `korringa` is licensed under the **MIT License**; `Taris` is licensed under **GPL-3.0-or-later**.
-- `import korringa` **never** imports `taris` and contains zero GPL-licensed code.
-- Interoperability occurs exclusively at runtime through duck-typed object inspection, `Cluster.to_taris_dict()`, `taris.korringa_bundle/v1` `.npz` archives, or exported `Taris` directories.
+- Since `v0.5.0`, both `korringa` and bundled `Taris v0.2.0` (`extern/taris/`, `KORRINGA_BUNDLE_TARIS=ON`) are licensed under **GPL-3.0-or-later**.
+- `import korringa` **never** eagerly imports `taris` (staying strictly NumPy-only at import time).
+- Interoperability occurs cleanly through duck-typed object inspection, `Cluster.to_taris_dict()`, `taris.korringa_bundle/v1` `.npz` archives, or exported `Taris` directories.
 
 ## Loading `Taris` Inputs (`korringa.from_taris()`)
 

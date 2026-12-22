@@ -124,37 +124,59 @@ def test_wiscombe_chebyshev_and_optical_audit() -> None:
 
 
 def test_workflow_and_5_card_report(tmp_path: Path) -> None:
-    sample = Sample(structure={"dummy": True}, emitter_indices=[0], temperature_k=300.0)
-    probe = Probe(spectroscopy="PED", energies_ev=[150.0, 300.0], core_level="2p")
-    engine = Engine(accuracy=1e-3, method="Block_PCOCR_StarTree", potential_backend="taris")
-    out_json = tmp_path / "ledger.json"
-    capture = Capture(tmatrix=True, descriptors=True, report_json=out_json)
+    import korringa as kp
 
-    derived = engine.derive_params(150.0, r_mt_bohr=2.4)
-    assert derived["method"] == "Block_PCOCR_StarTree"
-    assert derived["tol"] <= 1e-4
+    # Real fcc Cu(001) C4v cluster executed end-to-end through Simulation + _korringa
+    a = 3.615
+    h = a / 2.0
+    pts = np.array([
+        [0.0, 0.0, 0.0],
+        [h, h, 0.0], [-h, h, 0.0], [h, -h, 0.0], [-h, -h, 0.0],
+        [h, 0.0, -h], [-h, 0.0, -h], [0.0, h, -h], [0.0, -h, -h],
+    ], dtype=np.float64)
+    cl = kp.Cluster(pts, ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
 
-    rep = build_report(
-        sample,
-        probe,
-        engine,
-        capture,
-        extra_geometry={"n_atoms": 9, "n_dof": 144, "point_group": "C4v", "group_order": 8, "n_orbits": 3},
-        extra_scattering={"n_prototypes": 2, "v0_ev": 10.5, "optical_theorem_max_violation": 0.0},
-        extra_solver={"method_used": "Block_PCOCR_StarTree", "reciprocity_asymmetry": 1.2e-15, "final_rel_residual": 3.4e-11},
-        captured_arrays={"tmatrix": "(2,2,5)"},
+    pg = kp.detect_surface_point_group(cl)
+    assert pg["point_group"] == "C4v"
+    assert pg["group_order"] == 8
+
+    sample = kp.Sample(structure=cl, emitter_indices=[0], temperature_k=0.0)
+    probe = kp.Probe(
+        spectroscopy="PED",
+        energies_ev=[150.0],
+        core_level="2p",
+        theta_deg=np.array([0.0, 20.0, 40.0]),
+        phi_deg=np.zeros(3),
     )
+    engine = kp.Engine(accuracy=1e-3, method="Block_PCOCR_StarTree", device="CPU", potential_backend="builtin")
+    out_json = tmp_path / "ledger.json"
+    out_dir = tmp_path / "cap"
+    capture = kp.Capture(amplitudes=True, descriptors=True, output_dir=out_dir, report_json=out_json)
+
+    res, rep = kp.run_workflow(sample, probe, engine, capture)
+    assert res.intensity.shape == (3,)
+    assert np.all(np.isfinite(res.intensity))
+    assert (out_dir / "capture_arrays.npz").exists()
+
     txt = rep.format_cards()
-    for tag in ("[1/5] GEOMETRY & SYMMETRY", "[2/5] ATOMIC SCATTERING", "[3/5] PROPAGATION & SOLVER", "[4/5] ERROR CERTIFICATE", "[5/5] TELEMETRY & EXPORTS"):
+    for tag in (
+        "[1/5] GEOMETRY & SYMMETRY",
+        "[2/5] ATOMIC SCATTERING",
+        "[3/5] PROPAGATION & SOLVER",
+        "[4/5] ERROR CERTIFICATE",
+        "[5/5] TELEMETRY & EXPORTS",
+    ):
         assert tag in txt
     assert "C4v" in txt and "Block_PCOCR_StarTree" in txt
     assert out_json.exists()
     data = json.loads(out_json.read_text(encoding="utf-8"))
     assert data["korringa_version"] == "0.5.0"
     assert data["geometry"]["point_group"] == "C4v"
+    assert data["geometry"]["n_atoms"] == 9
+    assert "capture_npz" in data["telemetry"]["exported_files"]
 
     with pytest.raises(ValueError):
-        Engine(method="NonExistentSolver").derive_params(100.0)
+        kp.Engine(method="NonExistentSolver").derive_params(100.0)
 
 
 def test_slurm_lpt_sharding() -> None:
