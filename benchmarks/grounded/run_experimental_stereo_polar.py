@@ -422,16 +422,12 @@ def run_ws2() -> Dict[str, Any]:
     th_c = 0.5 * (tb[:-1] + tb[1:])
     ph_c = 0.5 * (pb[:-1] + pb[1:])
     chi_o = np.asarray(z["chi_orange"], dtype=np.float64)
-    chi_g = np.asarray(z["chi_grey"], dtype=np.float64)
-    chi_comb = np.where(np.isfinite(chi_o), chi_o, chi_g)
 
     th_f = np.arange(1.0, 72.0, 1.0)
     ph_f = np.arange(0.0, 360.0, 1.0)
     rgi_o = RegularGridInterpolator((th_c, np.append(ph_c, ph_c[0] + 360.0)), np.hstack([chi_o, chi_o[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
-    rgi_c = RegularGridInterpolator((th_c, np.append(ph_c, ph_c[0] + 360.0)), np.hstack([chi_comb, chi_comb[:, :1]]), method="nearest", bounds_error=False, fill_value=np.nan)
     TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
     exp_o1 = rgi_o(np.stack([TG, PG], axis=-1))
-    exp_c1 = rgi_c(np.stack([TG, PG], axis=-1))
 
     cl = _build_tmd("W", 3.153, 1.571, "4f", radius_A=8.0, l_max=12)
     cl.V0_eV = 8.0
@@ -447,15 +443,14 @@ def run_ws2() -> Dict[str, Any]:
     sim_chi = _sym_mirror_1deg(_ring_chi(ig_sm), 30.0)
 
     sim_al, sh_opt, r_o, mir_opt = _best_align_1deg(sim_chi, exp_o1, step=1)
-    r_comb = _pearson_r(sim_al, exp_c1)
     return {
         "key": "ws2",
         "title": "2H-WS₂/Au(111) W 4f\n(137 eV, R=8.0 Å, l=12)",
         "cmap": "RdBu_r",
         "th_grid": th_f, "ph_grid": ph_f,
-        "exp_disc": exp_c1, "sim_disc": sim_al,
-        "n_atoms": int(cl.n_atoms), "n_points": int(np.sum(np.isfinite(chi_comb))),
-        "metrics": {"r_orange": _rfloat(r_o), "r_combined": _rfloat(r_comb), "R_chi_orange": _rfloat(_rchi(sim_al, exp_o1)), "R_chi_combined": _rfloat(_rchi(sim_al, exp_c1)), "phi0_deg": sh_opt, "mirror": mir_opt},
+        "exp_disc": exp_o1, "sim_disc": sim_al,
+        "n_atoms": int(cl.n_atoms), "n_points": int(np.sum(np.isfinite(chi_o))),
+        "metrics": {"r_orange": _rfloat(r_o), "R_chi_orange": _rfloat(_rchi(sim_al, exp_o1)), "phi0_deg": sh_opt, "mirror": mir_opt},
         "wall_ms": _rfloat(ms, 1),
     }
 
@@ -685,7 +680,7 @@ def _plot_polar_and_cuts(ag: Dict[str, Any], pore: Dict[str, Any], wire: Dict[st
         mc = mos2["az_cuts"][th_c]
         ax.plot(mc["phi"][::6], mc["exp"][::6] + off, "o", color="#111827", ms=2.0, alpha=0.65)
         ax.plot(np.arange(360), mc["sim"] + off, "-", color=col, lw=1.5, label=f"θ={th_c}°")
-    ax.set_title(f"(f) 2H-MoS₂ Mo 3d Azimuthal Cuts (l=12)\n[38,999 px r={mos2['metrics']['r_38999px']:.3f}, Rχ={mos2['metrics']['R_chi_38999px']:.3f}]", fontsize=9.2, fontweight="bold")
+    ax.set_title(f"(f) 2H-MoS₂ Mo 3d Azimuthal Cuts (l=14)\n[38,999 px r={mos2['metrics']['r_38999px']:.3f}, Rχ={mos2['metrics']['R_chi_38999px']:.3f}]", fontsize=9.2, fontweight="bold")
     ax.set_xlabel("Sample azimuth φ (°)"); ax.set_ylabel("χ(φ) (offset)")
 
     for ax in axf:
@@ -702,19 +697,19 @@ def _plot_polar_and_cuts(ag: Dict[str, Any], pore: Dict[str, Any], wire: Dict[st
 def main() -> int:
     t0 = time.perf_counter()
     print("=== Running Publication-Grade 2D Stereographic & Polar Suite (CUDA) ===", flush=True)
-    print("  [1/5] Ag(001) 6-plane R=7.0 A, l_max=16 (2x2 C4 -> 1x1)...", flush=True)
+    print("  [1/5] Ag(001) 6-plane R=10.5 A, l_max=16 (2x2 C4 -> 1x1)...", flush=True)
     ag = run_ag001()
     print(f"    -> ({ag['wall_ms']} ms) {ag['metrics']}", flush=True)
 
-    print("  [2/5] 2H-MoS2/Au(111) R=6.8 A, l_max=12 (T_D(S)=500 K)...", flush=True)
+    print("  [2/5] 2H-MoS2/Au(111) R=10.0 A, l_max=14 (T_D(S)=500 K)...", flush=True)
     mos2 = run_mos2()
     print(f"    -> ({mos2['wall_ms']} ms) {mos2['metrics']}", flush=True)
 
-    print("  [3/5] 2H-WS2/Au(111) R=6.8 A, l_max=12 (T_D(S)=500 K)...", flush=True)
+    print("  [3/5] 2H-WS2/Au(111) R=8.0 A, l_max=12 (T_D(S)=500 K, chi_orange only)...", flush=True)
     ws2 = run_ws2()
     print(f"    -> ({ws2['wall_ms']} ms) {ws2['metrics']}", flush=True)
 
-    print("  [4-5/5] h-BN/Rh(111) Pore & Wire 160-atom exact rve builder (l_max=9)...", flush=True)
+    print("  [4-5/5] h-BN/Rh(111) Pore & Wire 160-atom exact rve builder (l_max=10)...", flush=True)
     pore, wire = run_delima2020()
     print(f"    -> Pore ({pore['wall_ms']} ms) {pore['metrics']}", flush=True)
     print(f"    -> Wire ({wire['wall_ms']} ms) {wire['metrics']}", flush=True)

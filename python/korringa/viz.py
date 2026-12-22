@@ -31,7 +31,7 @@ _ELEMENT_COLORS: dict[str, tuple[int, int, int]] = {
     "Li": (168, 127, 214),
     "Be": (101, 196, 102),
     "B": (232, 153, 115),
-    "C": (86, 94, 105),
+    "C": (118, 126, 138),
     "N": (75, 116, 196),
     "O": (220, 68, 64),
     "F": (102, 194, 150),
@@ -42,7 +42,9 @@ _ELEMENT_COLORS: dict[str, tuple[int, int, int]] = {
     "P": (217, 123, 59),
     "S": (226, 194, 62),
     "Cl": (77, 168, 98),
+    "K": (143, 64, 212),
     "Ca": (100, 175, 100),
+    "Sc": (210, 218, 224),
     "Ti": (148, 162, 178),
     "V": (140, 148, 164),
     "Cr": (122, 142, 178),
@@ -56,17 +58,33 @@ _ELEMENT_COLORS: dict[str, tuple[int, int, int]] = {
     "Ge": (110, 146, 124),
     "As": (132, 102, 186),
     "Se": (222, 133, 63),
+    "Br": (166, 41, 41),
+    "Sr": (64, 196, 64),
+    "Y": (148, 224, 224),
+    "Zr": (148, 208, 214),
+    "Nb": (115, 194, 201),
+    "Mo": (84, 181, 181),
+    "Ru": (36, 143, 143),
+    "Rh": (10, 125, 140),
     "Pd": (82, 138, 156),
     "Ag": (196, 206, 218),
     "In": (154, 122, 118),
     "Sn": (126, 144, 144),
     "Sb": (152, 116, 176),
+    "Te": (212, 122, 24),
+    "I": (148, 64, 148),
+    "Cs": (112, 48, 160),
+    "Ba": (48, 184, 48),
+    "Hf": (77, 194, 226),
     "Ta": (96, 148, 192),
     "W": (78, 138, 186),
+    "Re": (58, 125, 171),
+    "Os": (52, 108, 150),
     "Ir": (74, 122, 156),
     "Pt": (162, 170, 182),
     "Au": (224, 174, 62),
-    "Pb": (112, 116, 126),
+    "Pb": (138, 142, 154),
+    "Bi": (158, 79, 181),
 }
 
 _FALLBACK_PALETTE: tuple[tuple[int, int, int], ...] = (
@@ -191,6 +209,23 @@ def _extract_cluster_arrays(
         r_tmp = np.asarray(rmt_raw, dtype=np.float64).ravel()
         if r_tmp.size == n and np.all(np.isfinite(r_tmp)) and np.all(r_tmp > 0.0):
             rmt = r_tmp
+    if not np.all(np.isfinite(pos)):
+        fin = np.all(np.isfinite(pos), axis=1)
+        pos = pos[fin]
+        symbols = [symbols[i] for i, ok in enumerate(fin) if ok]
+        z_arr = z_arr[fin]
+        if rmt is not None:
+            rmt = rmt[fin]
+        if pos.shape[0] == 0:
+            return (
+                np.zeros((0, 3), dtype=np.float64),
+                [],
+                np.zeros((0,), dtype=np.int32),
+                0,
+                None,
+            )
+        em_idx = 0
+    em_idx = max(0, min(pos.shape[0] - 1, em_idx))
     return pos, symbols, z_arr, em_idx, rmt
 
 
@@ -226,21 +261,55 @@ def _camera_basis(elev_deg: float, azim_deg: float) -> np.ndarray:
     return np.column_stack([u_right, w_up, v_cam])
 
 
-def _compute_bonds(pos: np.ndarray, z_arr: np.ndarray, max_atoms: int = 450) -> list[tuple[int, int]]:
-    """Compute nearest-neighbor bond pairs among real atoms (Z > 0)."""
+_COV_RADII_VIZ: dict[str, float] = {
+    "H": 0.31, "He": 0.28, "Li": 1.28, "Be": 0.96, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
+    "Na": 1.66, "Mg": 1.41, "Al": 1.21, "Si": 1.11, "P": 1.07, "S": 1.05, "Cl": 1.02, "K": 2.03, "Ca": 1.76,
+    "Sc": 1.70, "Ti": 1.60, "V": 1.53, "Cr": 1.39, "Mn": 1.39, "Fe": 1.32, "Co": 1.26, "Ni": 1.24, "Cu": 1.32,
+    "Zn": 1.22, "Ga": 1.22, "Ge": 1.20, "As": 1.19, "Se": 1.20, "Br": 1.20, "Sr": 1.95, "Y": 1.90, "Zr": 1.75,
+    "Nb": 1.64, "Mo": 1.54, "Ru": 1.46, "Rh": 1.42, "Pd": 1.39, "Ag": 1.45, "In": 1.42, "Sn": 1.39, "Sb": 1.39,
+    "Te": 1.38, "I": 1.39, "Cs": 2.44, "Ba": 2.15, "Hf": 1.75, "Ta": 1.70, "W": 1.62, "Re": 1.51, "Os": 1.44,
+    "Ir": 1.41, "Pt": 1.36, "Au": 1.36, "Pb": 1.46, "Bi": 1.48,
+}
+
+
+def _compute_bonds(
+    pos: np.ndarray,
+    z_arr: np.ndarray,
+    symbols: list[str] | None = None,
+    max_atoms: int = 1200,
+) -> list[tuple[int, int]]:
+    """Compute chemically aware bonds via per-pair covalent radii + spatial cell hash."""
     real = np.where(z_arr > 0)[0]
     if real.size < 2 or real.size > max_atoms:
         return []
     pr = pos[real]
-    diff = pr[:, None, :] - pr[None, :, :]
-    dmat = np.linalg.norm(diff, axis=-1)
-    np.fill_diagonal(dmat, np.inf)
-    nn_min = float(np.min(dmat))
-    if not math.isfinite(nn_min) or nn_min <= 1e-6:
-        return []
-    rcut = min(3.45, 1.24 * nn_min)
-    ia, ib = np.where(np.triu(dmat <= rcut, k=1))
-    return [(int(real[a]), int(real[b])) for a, b in zip(ia.tolist(), ib.tolist())]
+    if symbols is not None and len(symbols) == pos.shape[0]:
+        cr = np.array([_COV_RADII_VIZ.get(symbols[int(idx)].strip(), 1.30) for idx in real], dtype=np.float64)
+    else:
+        cr = np.where(z_arr[real] <= 10, 0.76, 1.38)
+    cell_size = 3.45
+    cells: dict[tuple[int, int, int], list[int]] = {}
+    keys = np.floor(pr / cell_size).astype(np.int64)
+    for loc_i in range(real.size):
+        k = (int(keys[loc_i, 0]), int(keys[loc_i, 1]), int(keys[loc_i, 2]))
+        cells.setdefault(k, []).append(loc_i)
+    bonds: list[tuple[int, int]] = []
+    for (cx, cy, cz), bucket in cells.items():
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    nb = cells.get((cx + dx, cy + dy, cz + dz))
+                    if not nb:
+                        continue
+                    for a in bucket:
+                        for b in nb:
+                            if b <= a:
+                                continue
+                            d = float(np.linalg.norm(pr[a] - pr[b]))
+                            rcut = min(3.40, 1.18 * (float(cr[a]) + float(cr[b])))
+                            if 0.4 < d <= rcut:
+                                bonds.append((int(real[a]), int(real[b])))
+    return bonds
 
 
 def render_cluster_rgb(
@@ -370,7 +439,7 @@ def render_cluster_rgb(
 
     # 2. Analytical ray-cylinder intersection for dual-colored nearest-neighbor bonds
     if show_bonds and n >= 2:
-        bonds = _compute_bonds(pos, z_arr)
+        bonds = _compute_bonds(pos, z_arr, symbols=symbols)
         r_bond = 0.115
         rb2 = r_bond * r_bond
         for a, b in bonds:
@@ -495,7 +564,7 @@ def render_cluster_rgb(
             dx, dy = np.broadcast_arrays(xs[ix0:ix1][None, :] - ex, ys[iy0:iy1][:, None] - ey)
             dist = np.sqrt(dx * dx + dy * dy)
             r_mid = 0.5 * (r_inner + r_outer)
-            half_band = max(0.5 * (r_outer - r_inner), 1.6 / max(px_per_ang, 1.0))
+            half_band = min(0.32 * r_mid, max(0.5 * (r_outer - r_inner), 1.6 / max(px_per_ang, 1.0)))
             ring_alpha = np.clip(1.0 - np.abs(dist - r_mid) / half_band, 0.0, 1.0) ** 1.4
             glow_alpha = 0.30 * np.exp(-((dist - r_mid) / max(0.32 * r_em, 1e-6)) ** 2)
             alpha = np.clip(np.maximum(ring_alpha * 0.92, glow_alpha), 0.0, 0.95)
@@ -571,7 +640,19 @@ def render_stereographic_rgb(
 
     sampled = np.full((n_px, n_px), np.nan, dtype=np.float64)
 
+    # Handle 1D theta + 1D phi + 2D values cleanly
+    if vals.ndim == 2 and th.ndim == 1 and ph.ndim == 1:
+        if vals.shape == (th.size, ph.size):
+            th, ph = np.meshgrid(th, ph, indexing="ij")
+        elif vals.shape == (ph.size, th.size):
+            th, ph = np.meshgrid(th, ph, indexing="xy")
+
     if vals.ndim == 2 and th.shape == vals.shape and ph.shape == vals.shape:
+        # Auto-detect transposed indexing="xy" meshgrid
+        if vals.shape[0] >= 2 and vals.shape[1] >= 2 and np.ptp(th[:, 0]) < 1e-9 and np.ptp(th[0, :]) > 1e-6:
+            th = th.T
+            ph = ph.T
+            vals = vals.T
         # Regular polar grid -> fast vectorized bilinear interpolation with periodic phi
         th_1d = th[:, 0]
         ph_1d = np.mod(ph[0, :], 360.0)
@@ -587,19 +668,29 @@ def render_stereographic_rgb(
             th_q = theta_px[inside_disk]
             ph_q = phi_px[inside_disk]
 
-            # Theta fractional index
+            # Theta fractional index + unmeasured pole mask
             ti = np.interp(th_q, th_s, np.arange(n_th, dtype=np.float64))
             i0 = np.clip(np.floor(ti).astype(np.int32), 0, n_th - 2)
             i1 = i0 + 1
             wt = np.clip(ti - i0, 0.0, 1.0)
+            in_th = (th_q >= th_s[0] - 0.5) & (th_q <= th_s[-1] + 0.5)
 
-            # Periodic phi fractional index
-            ph_ext = np.concatenate([ph_s, [ph_s[0] + 360.0]])
-            ph_q_wrap = np.where(ph_q < ph_s[0], ph_q + 360.0, ph_q)
-            pi_f = np.interp(ph_q_wrap, ph_ext, np.arange(n_ph + 1, dtype=np.float64))
-            j0 = np.floor(pi_f).astype(np.int32) % n_ph
-            j1 = (j0 + 1) % n_ph
-            wp = np.clip(pi_f - np.floor(pi_f), 0.0, 1.0)
+            # Periodic phi fractional index (only wrap if coverage spans >= 330 deg)
+            ph_span = float(ph_s[-1] - ph_s[0])
+            if ph_span >= 330.0:
+                ph_ext = np.concatenate([ph_s, [ph_s[0] + 360.0]])
+                ph_q_wrap = np.where(ph_q < ph_s[0], ph_q + 360.0, ph_q)
+                pi_f = np.interp(ph_q_wrap, ph_ext, np.arange(n_ph + 1, dtype=np.float64))
+                j0 = np.floor(pi_f).astype(np.int32) % n_ph
+                j1 = (j0 + 1) % n_ph
+                wp = np.clip(pi_f - np.floor(pi_f), 0.0, 1.0)
+                in_ph = np.ones_like(in_th)
+            else:
+                pi_f = np.interp(ph_q, ph_s, np.arange(n_ph, dtype=np.float64))
+                j0 = np.clip(np.floor(pi_f).astype(np.int32), 0, n_ph - 2)
+                j1 = j0 + 1
+                wp = np.clip(pi_f - j0, 0.0, 1.0)
+                in_ph = (ph_q >= ph_s[0] - 1.0) & (ph_q <= ph_s[-1] + 1.0)
 
             v00 = v_s[i0, j0]
             v01 = v_s[i0, j1]
@@ -618,26 +709,26 @@ def render_stereographic_rgb(
                 + w10 * np.where(np.isfinite(v10), v10, 0.0)
                 + w11 * np.where(np.isfinite(v11), v11, 0.0)
             )
-            out_q = np.where(wsum > 1e-12, acc / np.maximum(wsum, 1e-12), np.nan)
+            out_q = np.where((wsum > 1e-12) & in_th & in_ph, acc / np.maximum(wsum, 1e-12), np.nan)
             sampled[inside_disk] = out_q
         elif n_th == 1 and n_ph >= 1:
             ph_q = phi_px[inside_disk]
             j = np.argmin(np.abs(np.mod(ph_q[:, None] - ph_s[None, :] + 180.0, 360.0) - 180.0), axis=1)
             sampled[inside_disk] = v_s[0, j]
     else:
-        # Scattered 1D points -> nearest-neighbor projection in stereographic plane
+        # Scattered 1D points -> nearest-neighbor projection preserving NaN holes
         th_f = th.ravel()
         ph_f = ph.ravel()
         v_f = vals.ravel()
         m = min(th_f.size, ph_f.size, v_f.size)
         th_f, ph_f, v_f = th_f[:m], ph_f[:m], v_f[:m]
-        ok = np.isfinite(th_f) & np.isfinite(ph_f) & np.isfinite(v_f)
-        if np.any(ok):
-            rr = np.tan(0.5 * np.radians(th_f[ok])) / r_max
-            pr = np.radians(ph_f[ok])
+        ok_coord = np.isfinite(th_f) & np.isfinite(ph_f)
+        if np.any(ok_coord):
+            rr = np.tan(0.5 * np.radians(th_f[ok_coord])) / r_max
+            pr = np.radians(ph_f[ok_coord])
             sx = rr * np.cos(pr)
             sy = rr * np.sin(pr)
-            sv = v_f[ok]
+            sv = v_f[ok_coord]
 
             qy = gy[inside_disk]
             qx = gx[inside_disk]

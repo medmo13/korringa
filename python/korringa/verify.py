@@ -46,6 +46,7 @@ from .crystal import Cluster
 # ---------------------------------------------------------------------------
 
 _COVALENT_RADII_A: Dict[str, float] = {
+    "X": 0.0,
     "H": 0.31, "He": 0.28, "Li": 1.28, "Be": 0.96, "B": 0.84, "C": 0.76,
     "N": 0.71, "O": 0.66, "F": 0.57, "Ne": 0.58, "Na": 1.66, "Mg": 1.41,
     "Al": 1.21, "Si": 1.11, "P": 1.07, "S": 1.05, "Cl": 1.02, "Ar": 1.06,
@@ -55,13 +56,16 @@ _COVALENT_RADII_A: Dict[str, float] = {
     "Rb": 2.20, "Sr": 1.95, "Y": 1.90, "Zr": 1.75, "Nb": 1.64, "Mo": 1.54,
     "Ru": 1.46, "Rh": 1.42, "Pd": 1.39, "Ag": 1.45, "Cd": 1.44, "In": 1.42,
     "Sn": 1.39, "Sb": 1.39, "Te": 1.38, "I": 1.39, "Xe": 1.40, "Cs": 2.44,
-    "Ba": 2.15, "Ta": 1.70, "W": 1.62, "Re": 1.51, "Os": 1.44, "Ir": 1.41,
-    "Pt": 1.36, "Au": 1.36, "Hg": 1.32, "Pb": 1.46, "Bi": 1.48,
+    "Ba": 2.15, "La": 2.07, "Ce": 2.04, "Pr": 2.03, "Nd": 2.01, "Pm": 1.99,
+    "Sm": 1.98, "Eu": 1.98, "Gd": 1.96, "Tb": 1.94, "Dy": 1.92, "Ho": 1.92,
+    "Er": 1.89, "Tm": 1.90, "Yb": 1.87, "Lu": 1.87, "Hf": 1.75, "Ta": 1.70,
+    "W": 1.62, "Re": 1.51, "Os": 1.44, "Ir": 1.41, "Pt": 1.36, "Au": 1.36,
+    "Hg": 1.32, "Pb": 1.46, "Bi": 1.48, "Th": 2.06, "U": 1.96,
 }
 
 
 def _covalent_radius_A(symbol: str) -> float:
-    return float(_COVALENT_RADII_A.get(symbol, 0.85))
+    return float(_COVALENT_RADII_A.get(symbol, 1.30))
 
 
 # ---------------------------------------------------------------------------
@@ -259,11 +263,12 @@ class ClusterCertificate:
             if self.emitter_nn_min_A is not None and self.emitter_nn_max_A is not None
             else "none"
         )
+        ratio_str = f"{self.min_pair_ratio:.2f}" if self.n_atoms > 1 and math.isfinite(self.min_pair_ratio) else "n/a"
         return (
             f"VerifiedCluster(N={self.n_atoms}, em={self.emitter_symbol}[{self.emitter_index}], "
             f"CN={self.emitter_cn}, d_nn={nn_str}, depth={self.depth_A:.3f} A, "
             f"C{self.rotational_order}, atten={self.attenuation_owner.value}, "
-            f"min_ratio={self.min_pair_ratio:.2f})"
+            f"min_ratio={ratio_str})"
         )
 
 
@@ -298,13 +303,16 @@ class VerifiedCluster:
             with automatic fallback to pure-NumPy ``korringa.viz.render_cluster_rgb`` if
             ``matplotlib`` is unavailable; ``"numpy"`` forces the pure-NumPy ray-caster.
         """
+        if backend not in ("studio", "numpy"):
+            raise ValueError(f"Unknown preview backend {backend!r}; expected 'studio' or 'numpy'.")
+        out_p = Path(out_png)
         if backend == "studio":
             try:
                 from . import viz_studio
 
                 return viz_studio.render_cluster_figure(
                     self,
-                    out_png,
+                    out_p,
                     title=title,
                     certificate=self.certificate,
                     elev_deg=elev_deg,
@@ -312,7 +320,8 @@ class VerifiedCluster:
                     dpi=dpi,
                 )
             except ImportError:
-                pass
+                if out_p.suffix.lower() in (".pdf", ".svg"):
+                    raise
         from . import viz
 
         rgb = viz.render_cluster_rgb(
@@ -322,7 +331,7 @@ class VerifiedCluster:
             elev_deg=elev_deg,
             azim_deg=azim_deg,
         )
-        return viz.save_png(rgb, Path(out_png))
+        return viz.save_png(rgb, out_p)
 
 
 def _detect_rotational_order(pos_rel: np.ndarray, syms: Sequence[str], tol_A: float = 0.08) -> int:
@@ -383,31 +392,43 @@ def verify_cluster(
 
     if n_at < 1 or pos.shape != (n_at, 3):
         raise ValueError(f"Cluster positions must have shape (N, 3) with N >= 1, got {pos.shape}")
-    if not np.all(np.isfinite(pos)):
-        issues.append("Non-finite coordinates (NaN/Inf) found in cluster positions.")
     em_idx = int(cluster.emitter_index)
     if not (0 <= em_idx < n_at):
         raise ValueError(f"emitter_index={em_idx} out of range [0, {n_at})")
     if len(syms) != n_at:
         raise ValueError(f"len(symbols)={len(syms)} does not match n_atoms={n_at}")
-    passed.append("finite_and_bounds")
+    all_finite = bool(np.all(np.isfinite(pos)))
+    if not all_finite:
+        issues.append("Non-finite coordinates (NaN/Inf) found in cluster positions.")
+    else:
+        passed.append("finite_and_bounds")
 
-    # Pairwise overlap check
+    # Exclude Voronoi empty spheres (Z=0 / 'X') from physical overlap & CN checks
+    z_raw = getattr(cluster, "z_atomic", None)
+    if z_raw is not None and len(z_raw) == n_at:
+        real_mask = np.asarray(z_raw, dtype=np.int32) > 0
+    else:
+        real_mask = np.array([s.strip().upper() not in ("X", "ES", "EMPTY") for s in syms], dtype=bool)
+    real_idx = np.where(real_mask)[0]
+
+    # Pairwise overlap check on real atoms only
     min_dist = float("inf")
     min_ratio = float("inf")
     worst_pair: Optional[Tuple[int, int]] = None
-    if n_at > 1:
-        diff = pos[:, None, :] - pos[None, :, :]
+    if all_finite and real_idx.size > 1:
+        pr = pos[real_idx]
+        diff = pr[:, None, :] - pr[None, :, :]
         dist_mat = np.linalg.norm(diff, axis=-1)
-        radii = np.array([_covalent_radius_A(s) for s in syms], dtype=np.float64)
+        radii = np.array([_covalent_radius_A(syms[int(k)]) for k in real_idx], dtype=np.float64)
         rc_sum = radii[:, None] + radii[None, :]
-        mask = ~np.eye(n_at, dtype=bool)
+        mask = ~np.eye(real_idx.size, dtype=bool)
         ratio_mat = np.where(mask, dist_mat / np.maximum(rc_sum, 1e-6), float("inf"))
-        i_w, j_w = np.unravel_index(int(np.argmin(ratio_mat)), ratio_mat.shape)
-        min_ratio = float(ratio_mat[i_w, j_w])
-        min_dist = float(dist_mat[i_w, j_w])
-        worst_pair = (int(i_w), int(j_w))
-        if min_ratio < float(min_bond_factor):
+        ia, ja = np.unravel_index(int(np.argmin(ratio_mat)), ratio_mat.shape)
+        i_w, j_w = int(real_idx[ia]), int(real_idx[ja])
+        min_ratio = float(ratio_mat[ia, ja])
+        min_dist = float(dist_mat[ia, ja])
+        worst_pair = (i_w, j_w)
+        if not math.isfinite(min_ratio) or min_ratio < float(min_bond_factor):
             issues.append(
                 f"Atomic overlap detected: pair ({i_w}:{syms[i_w]}, {j_w}:{syms[j_w]}) "
                 f"d={min_dist:.3f} A ({min_ratio:.2f}x covalent sum < {min_bond_factor:.2f}x)."
@@ -415,10 +436,10 @@ def verify_cluster(
         else:
             passed.append("no_atomic_overlap")
 
-    # Emitter nearest-neighbor coordination and bond lengths
+    # Emitter nearest-neighbor coordination and bond lengths (real atoms only)
     pos_rel = pos - pos[em_idx : em_idx + 1, :]
     d_em = np.linalg.norm(pos_rel, axis=1)
-    nn_mask = (d_em > 1e-6) & (d_em <= float(nn_cutoff_A))
+    nn_mask = real_mask & (d_em > 1e-6) & (d_em <= float(nn_cutoff_A)) & np.isfinite(d_em)
     nn_dists = np.sort(d_em[nn_mask])
     em_cn = int(nn_dists.size)
     nn_min = float(nn_dists[0]) if em_cn > 0 else None
@@ -439,8 +460,9 @@ def verify_cluster(
         else:
             passed.append("emitter_nn_range")
 
-    # Surface depth / attenuation ownership check
-    depth_A = float(cluster.z_surf) - float(pos[em_idx, 2])
+    # Surface depth / attenuation ownership check (handle z_surf=None cleanly)
+    z_surf_raw = getattr(cluster, "z_surf", None)
+    depth_A = (float(z_surf_raw) - float(pos[em_idx, 2])) if (z_surf_raw is not None and all_finite) else 0.0
     if depth_A < -1e-6 and not allow_above_surface:
         issues.append(
             f"Emitter lies above z_surf (depth_A={depth_A:.4f} A < 0). "
@@ -463,8 +485,8 @@ def verify_cluster(
         emitter_cn=em_cn,
         emitter_nn_min_A=nn_min,
         emitter_nn_max_A=nn_max,
-        min_pair_dist_A=0.0 if not math.isfinite(min_dist) else min_dist,
-        min_pair_ratio=0.0 if not math.isfinite(min_ratio) else min_ratio,
+        min_pair_dist_A=float("nan") if (n_at <= 1 and not math.isfinite(min_dist)) else min_dist,
+        min_pair_ratio=float("nan") if (n_at <= 1 and not math.isfinite(min_ratio)) else min_ratio,
         depth_A=depth_A,
         attenuation_owner=attenuation_owner,
         rotational_order=rot_order,
@@ -579,7 +601,7 @@ def extract_measured_sector(
         if s.size != phi.size:
             raise ValueError(f"sim_arrs[{k}] length {s.size} != phi_deg length {phi.size}.")
 
-    pw = np.where(phi > 180.0, phi - 360.0, phi)
+    pw = ((phi + 180.0) % 360.0) - 180.0
     ord_i = np.argsort(pw)
     pw_s = pw[ord_i]
     e_s = exp[ord_i]
@@ -633,18 +655,22 @@ def audit_panel_metrics(
 ) -> PanelAudit:
     """Classify a single validation panel against hard referee thresholds."""
     reasons: List[str] = []
-    if pearson_r is not None and math.isfinite(float(pearson_r)):
-        if float(pearson_r) < 0.0:
+    if pearson_r is not None:
+        if not math.isfinite(float(pearson_r)):
+            reasons.append("non-finite correlation (r=NaN/Inf)")
+        elif float(pearson_r) < 0.0:
             reasons.append(f"anti-correlated (r={float(pearson_r):.3f} < 0)")
         elif float(pearson_r) < float(r_min):
             reasons.append(f"low correlation (r={float(pearson_r):.3f} < {r_min:.2f})")
-    if pendry_rp is not None and math.isfinite(float(pendry_rp)):
-        if float(pendry_rp) > float(rp_max):
+    if pendry_rp is not None:
+        if not math.isfinite(float(pendry_rp)):
+            reasons.append("non-finite R_P (NaN/Inf)")
+        elif float(pendry_rp) > float(rp_max):
             reasons.append(f"high R_P ({float(pendry_rp):.3f} > {rp_max:.2f})")
 
     if not reasons:
         status = "PASS"
-    elif (pearson_r is not None and math.isfinite(float(pearson_r)) and float(pearson_r) < float(r_min)):
+    elif pearson_r is not None and (not math.isfinite(float(pearson_r)) or float(pearson_r) < float(r_min)):
         status = "UNRESOLVED"
     else:
         status = "WARN"

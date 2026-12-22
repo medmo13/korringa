@@ -399,7 +399,7 @@ class StructureSpec:
         builder_spec: Any,
         ops: Sequence[Any] = (),
         *,
-        core_level: str = "2p",
+        core_level: str | None = None,
         l_max: int = 6,
         v0_ev: float = 10.5,
         temperature_K: float = 300.0,
@@ -411,6 +411,7 @@ class StructureSpec:
                 mod_list.append({"kind": str(op["kind"]), "params": dict(op.get("params", {}))})
             else:
                 mod_list.append({"kind": str(op.kind), "params": dict(op.params)})
+        cl_eff = core_level if core_level else str(getattr(builder_spec, "core_hole", "2p"))
         return cls(
             mode="taris_builder",
             name=str(getattr(builder_spec, "formula_or_path", "custom")),
@@ -426,7 +427,7 @@ class StructureSpec:
             radius_A=float(getattr(builder_spec, "radius_ang", 5.5)),
             depth_A=getattr(builder_spec, "depth_ang", None),
             absorber=str(getattr(builder_spec, "absorber", "surface")),
-            core_level=core_level or str(getattr(builder_spec, "core_hole", "2p")),
+            core_level=cl_eff,
             l_max=int(l_max),
             v0_ev=float(v0_ev),
             temperature_K=float(temperature_K),
@@ -525,7 +526,7 @@ class StructureSpec:
             _, t_cl = build_structure(bs, ops)
             pos = np.asarray(t_cl.positions_angstrom, dtype=np.float64)
             syms = [str(s) for s in t_cl.symbols]
-            em_idx = int(getattr(t_cl, "emitter_index", 0))
+            em_idx = int(getattr(t_cl, "absorber_index", getattr(t_cl, "emitter_index", 0)))
             z_surf = float(np.max(pos[:, 2]) + 0.5) if pos.size else 1.5
             return _cr.Cluster(
                 pos,
@@ -542,6 +543,10 @@ class StructureSpec:
             from .tui.builder import load_cluster_file
 
             cl = load_cluster_file(self.path)
+            cl.core_level = self.core_level
+            cl.l_max = int(self.l_max)
+            cl.V0_eV = float(self.v0_ev)
+            cl.temperature_K = float(self.temperature_K)
         else:
             key = self.name.strip().lower().replace("(", "_").replace(")", "").strip("_")
             if key == "cu_111":
@@ -568,6 +573,28 @@ class StructureSpec:
                 )
             elif key == "cu_001":
                 cl = _cr.cu_001(
+                    radius=self.radius_A,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            elif key == "w_110":
+                cl = _cr.w_110(
+                    radius=self.radius_A,
+                    core_level=self.core_level,
+                    emitter_depth_layers=self.emitter_depth_layers,
+                    shape=self.shape,
+                    depth=self.depth_A,
+                    l_max=self.l_max,
+                    V0_eV=self.v0_ev,
+                    temperature_K=self.temperature_K,
+                )
+            elif key == "si_001":
+                cl = _cr.si_001(
                     radius=self.radius_A,
                     core_level=self.core_level,
                     emitter_depth_layers=self.emitter_depth_layers,
@@ -812,7 +839,7 @@ class ProbeSpec:
     def to_workflow_probe(self, *, domains_deg: Sequence[float] = ()) -> Probe:
         sc = self.scan_type.strip().lower()
         if sc == "energy":
-            step = max(0.5, float(self.e_step_eV))
+            step = max(1e-3, float(self.e_step_eV))
             e_hi = max(float(self.e_min_eV) + step, float(self.e_max_eV))
             n_e = max(2, int(round((e_hi - float(self.e_min_eV)) / step)) + 1)
             energies = np.linspace(float(self.e_min_eV), e_hi, n_e).tolist()
@@ -822,7 +849,7 @@ class ProbeSpec:
             scan_out = "energy"
             g_shape: tuple[int, ...] = (len(energies),)
         elif sc == "azimuthal":
-            step = max(0.5, float(self.phi_step_deg))
+            step = max(1e-3, float(self.phi_step_deg))
             n_p = max(2, int(round((float(self.phi_max_deg) - float(self.phi_min_deg)) / step)) + 1)
             energies = [float(self.energy_eV)]
             ph_arr = np.linspace(float(self.phi_min_deg), float(self.phi_max_deg), n_p)
@@ -835,7 +862,7 @@ class ProbeSpec:
             energies = [float(self.energy_eV)]
             n_th = max(3, int(self.n_theta))
             n_ph = max(4, int(self.n_phi))
-            th_1d = np.linspace(0.0, max(5.0, min(85.0, float(self.theta_max_deg))), n_th)
+            th_1d = np.linspace(0.0, max(5.0, min(89.5, float(self.theta_max_deg))), n_th)
             ph_1d = np.linspace(0.0, float(self.phi_max_deg), n_ph)
             tt, pp = np.meshgrid(th_1d, ph_1d, indexing="ij")
             th = tt.ravel().tolist()
@@ -844,7 +871,7 @@ class ProbeSpec:
             scan_out = "stereographic"
             g_shape = (n_th, n_ph)
         else:
-            step = max(0.5, float(self.theta_step_deg))
+            step = max(1e-3, float(self.theta_step_deg))
             n_t = max(2, int(round((float(self.theta_max_deg) - float(self.theta_min_deg)) / step)) + 1)
             energies = [float(self.energy_eV)]
             th_arr = np.linspace(float(self.theta_min_deg), float(self.theta_max_deg), n_t)
@@ -920,6 +947,13 @@ def _engine_to_dict(eng: Engine) -> dict[str, Any]:
         "imfp_model": eng.imfp_model,
         "use_point_group": bool(eng.use_point_group),
         "chebyshev_interp": bool(eng.chebyshev_interp),
+        "shell_gemm_max_mb": float(eng.shell_gemm_max_mb),
+        "pcocr_block_size": int(eng.pcocr_block_size),
+        "pcocr_recycle_k": int(eng.pcocr_recycle_k),
+        "star_root_atoms": int(eng.star_root_atoms),
+        "ramsauer_t_cutoff": float(eng.ramsauer_t_cutoff),
+        "strict_backend": bool(eng.strict_backend),
+        "overrides": dict(eng.overrides),
     }
 
 
@@ -954,16 +988,32 @@ class Job:
         return self.sample.verify()
 
     def citations_bibtex(self) -> str:
-        """Emit combined ``Korringa`` + ``Taris`` BibTeX entries for this job."""
-        cs = CitationSet(["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "hedin1971", "tanuma1994"])
-        if self.potential.thermal_tmatrix:
+        """Emit accurate combined ``Korringa`` + ``Taris`` BibTeX entries for this job."""
+        cs = CitationSet(["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "wiscombe1980"])
+        xc_low = str(self.potential.xc).lower()
+        if "hedin" in xc_low or xc_low.startswith("hl"):
+            cs.add("hedin1971")
+        elif "dirac" in xc_low or "hara" in xc_low:
+            cs.add("dirachara1967")
+        imfp_low = str(self.potential.imfp_model).lower()
+        if "seah" in imfp_low:
+            cs.add("seahdench1979")
+        elif "hedin" in imfp_low:
+            cs.add("hedin1971")
+        else:
+            cs.add("tanuma1994")
+        if self.potential.thermal_tmatrix and float(self.sample.temperature_K) > 0.0:
             cs.add("brouder1988")
         m_low = str(self.engine.method).lower()
         p_low = str(self.engine.propagator).lower()
         if "fgmres" in m_low or "gmres" in m_low:
             cs.add("saad1993")
-        if "pcocr" in m_low or "cocr" in m_low or "cocg" in m_low:
+        if "pcocr" in m_low or "cocr" in m_low:
             cs.add("sogabe2007")
+        if "cocg" in m_low:
+            cs.add("vandervorst1990")
+        if "bicgstab" in m_low:
+            cs.add("vandervorst1992")
         if "cbs" in m_low:
             cs.add("osnabrugge2016")
         if "fmm" in p_low or "fmm" in m_low:
@@ -971,20 +1021,16 @@ class Job:
         if "edgedp" in p_low or "edgedp" in m_low:
             cs.add("rehr1990")
         chunks = [cs.to_bibtex().strip()]
-        # Taris-specific potential / relativity / MT-radius references
+        # Taris-specific potential / relativity / MT-radius references (no phantom refs!)
         if str(self.potential.backend).lower() == "taris":
             mt = str(self.potential.mt_rule).lower()
-            if "norman" in mt:
+            if mt in ("norman", "norman_charge", "afolp"):
                 chunks.append(_TARIS_BIBTEX["taris_norman"])
-            elif "mattheiss" in mt:
-                chunks.append(_TARIS_BIBTEX["taris_mattheiss"])
-            if "scalar" in str(self.potential.relativity).lower() or "dirac" in str(self.potential.relativity).lower():
+            rel = str(self.potential.relativity).lower()
+            if rel in ("sr", "scalar", "scalar_relativistic"):
                 chunks.append(_TARIS_BIBTEX["taris_koelling"])
-            xc = str(self.potential.xc).lower()
-            if "xalpha" in xc or "slater" in xc:
+            if "xalpha" in xc_low or "slater" in xc_low:
                 chunks.append(_TARIS_BIBTEX["taris_slater"])
-            elif "vwn" in xc:
-                chunks.append(_TARIS_BIBTEX["taris_vwn"])
         return "\n\n".join(c for c in chunks if c) + "\n"
 
     @classmethod
@@ -1012,9 +1058,15 @@ class Job:
         p_copy.core_level = str(spec.core_level)
         p_copy.beamline = spec.beamline
 
+        # Derive Debye T_D from spec.debye_overrides (NEVER conflate with sample temperature_K!)
+        debye_ov = getattr(spec, "debye_overrides", ()) or ()
+        if debye_ov:
+            td_eff = float(np.mean([float(v) for _, v in debye_ov]))
+        else:
+            td_eff = 343.0
         pot = potential or PotentialSpec.taris(
             v0_ev=float(spec.V0_eV),
-            debye_k=float(spec.temperature_K),
+            debye_k=td_eff,
         )
         return cls(
             name=str(spec.name),
@@ -1060,9 +1112,14 @@ class Job:
             core_hole_fraction=ch_frac,
             v0_ev=float(self.potential.v0_ev),
             empty_spheres=bool(self.potential.empty_spheres),
-            strict_backend=is_taris,
+            strict_backend=bool(self.engine.strict_backend or is_taris),
             use_point_group=bool(self.engine.use_point_group),
             chebyshev_interp=bool(self.engine.chebyshev_interp),
+            shell_gemm_max_mb=float(self.engine.shell_gemm_max_mb),
+            pcocr_block_size=int(self.engine.pcocr_block_size),
+            pcocr_recycle_k=int(self.engine.pcocr_recycle_k),
+            star_root_atoms=int(self.engine.star_root_atoms),
+            ramsauer_t_cutoff=float(self.engine.ramsauer_t_cutoff),
             overrides=dict(self.engine.overrides),
         )
         res, report = run_workflow(sample_wf, probe_wf, eng, self.capture)
@@ -1112,6 +1169,13 @@ class Job:
                 imfp_model=str(eng_d.get("imfp_model", "TPP2M")),
                 use_point_group=bool(eng_d.get("use_point_group", True)),
                 chebyshev_interp=bool(eng_d.get("chebyshev_interp", False)),
+                shell_gemm_max_mb=float(eng_d.get("shell_gemm_max_mb", 256.0)),
+                pcocr_block_size=int(eng_d.get("pcocr_block_size", 2)),
+                pcocr_recycle_k=int(eng_d.get("pcocr_recycle_k", 0)),
+                star_root_atoms=int(eng_d.get("star_root_atoms", 13)),
+                ramsauer_t_cutoff=float(eng_d.get("ramsauer_t_cutoff", 1e-12)),
+                strict_backend=bool(eng_d.get("strict_backend", False)),
+                overrides=dict(eng_d.get("overrides", {})),
             ),
             capture=Capture(
                 tmatrix=bool(cap_d.get("tmatrix", False)),
@@ -1191,25 +1255,33 @@ class Job:
         # Sample block
         if s.mode == "taris_builder":
             sample_expr = [
-                "sample = kg.StructureSpec.slab(",
-                f"    {s.formula!r},",
+                "sample = kg.StructureSpec(",
+                "    mode='taris_builder',",
+                f"    name={s.name!r},",
+                f"    source_mode={s.source_mode!r},",
+                f"    formula={s.formula!r},",
+                f"    crystalstructure={s.crystalstructure!r},",
+                f"    a_ang={s.a_ang!r},",
+                f"    c_ang={s.c_ang!r},",
                 f"    facet={tuple(int(x) for x in s.facet)!r},",
                 f"    layers={int(s.layers)},",
+                f"    vacuum_ang={float(s.vacuum_ang):.3f},",
+                f"    shape={s.shape!r},",
                 f"    radius_A={float(s.radius_A):.3f},",
                 f"    depth_A={s.depth_A!r},",
-                f"    shape={s.shape!r},",
-                f"    crystalstructure={s.crystalstructure!r},",
+                f"    absorber={s.absorber!r},",
                 f"    core_level={s.core_level!r},",
                 f"    l_max={int(s.l_max)},",
                 f"    v0_ev={float(s.v0_ev):.3f},",
                 f"    temperature_K={float(s.temperature_K):.2f},",
+                f"    allow_above_surface={bool(s.allow_above_surface)!r},",
                 ")",
             ]
             for op in s.mod_ops:
                 sample_expr.append(f"sample.add_op({op['kind']!r}, **{op.get('params', {})!r})")
         elif s.mode == "file":
             sample_expr = [
-                f"sample = kg.StructureSpec.from_file({s.path!r}, core_level={s.core_level!r}, l_max={int(s.l_max)})"
+                f"sample = kg.StructureSpec.from_file({s.path!r}, core_level={s.core_level!r}, l_max={int(s.l_max)}, v0_ev={float(s.v0_ev):.3f}, temperature_K={float(s.temperature_K):.2f})"
             ]
             for op in s.mod_ops:
                 sample_expr.append(f"sample.add_op({op['kind']!r}, **{op.get('params', {})!r})")
@@ -1325,6 +1397,14 @@ class Job:
             f"        formulation={e.formulation!r},",
             f"        device={e.device!r},",
             f"        precision={e.precision!r},",
+            f"        use_point_group={bool(e.use_point_group)!r},",
+            f"        chebyshev_interp={bool(e.chebyshev_interp)!r},",
+            f"        shell_gemm_max_mb={float(e.shell_gemm_max_mb):.1f},",
+            f"        pcocr_block_size={int(e.pcocr_block_size)},",
+            f"        pcocr_recycle_k={int(e.pcocr_recycle_k)},",
+            f"        star_root_atoms={int(e.star_root_atoms)},",
+            f"        ramsauer_t_cutoff={float(e.ramsauer_t_cutoff):.2e},",
+            f"        overrides={dict(e.overrides)!r},",
             "    ),",
             "    capture=kg.Capture(",
             f"        tmatrix={bool(c.tmatrix)!r},",
@@ -1335,10 +1415,10 @@ class Job:
             f"        hdf5={str(c.hdf5) if c.hdf5 is not None else None!r},",
             f"        nomad={str(c.nomad) if c.nomad is not None else None!r},",
             f"        report_json={str(c.report_json) if c.report_json is not None else None!r},",
-            '        output_dir=OUT_DIR,',
+            f"        output_dir={str(c.output_dir) if c.output_dir is not None else None!r} or OUT_DIR,",
             "    ),",
-            f"    preview_path={self.preview_path!r} if {self.preview_path is not None!r} else str(OUT_DIR / 'cluster_studio.png'),",
-            f"    bibtex_path={self.bibtex_path!r} if {self.bibtex_path is not None!r} else str(OUT_DIR / 'refs.bib'),",
+            f"    preview_path={self.preview_path!r},",
+            f"    bibtex_path={self.bibtex_path!r},",
             ")",
             "",
             'if __name__ == "__main__":',

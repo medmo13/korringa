@@ -119,10 +119,25 @@ def _draw_shaded_sphere_2d(
     *,
     depth_fade: float = 0.0,
     is_emitter: bool = False,
+    is_empty_sphere: bool = False,
     zorder: float = 2.0,
     edge_alpha: float = 0.78,
 ) -> None:
-    """Draw a clean modern VESTA-like shaded sphere using layered vector circles."""
+    """Draw a clean modern VESTA-like shaded sphere (or dashed ring for Z=0 empty sphere)."""
+    if is_empty_sphere:
+        ax.add_patch(
+            Circle(
+                (x, y),
+                radius,
+                facecolor="#ECFEFF",
+                edgecolor="#06B6D4",
+                linestyle=(0, (3, 2)),
+                linewidth=0.85,
+                alpha=0.45,
+                zorder=max(0.5, zorder - 0.5),
+            )
+        )
+        return
     base = _blend(color_rgb, _DEPTH_FADE_BG, depth_fade)
     rim_rgb = _blend(base, np.array([0.08, 0.12, 0.19]), 0.48)
     edge_col = _EMITTER_HALO if is_emitter else rim_rgb
@@ -354,7 +369,7 @@ def render_cluster_figure(
     z_surf_rel = (z_surf_val - float(origin[2])) if z_surf_val is not None else None
     radii = _atom_radii_A(z_arr, rmt)
     colors = [viz._site_color01(symbols[i], int(z_arr[i])) for i in range(n)]
-    bonds = _compute_chemical_bonds(pos, symbols, z_arr) if show_bonds else []
+    bonds = viz._compute_bonds(pos, z_arr, symbols=symbols, max_atoms=1200) if show_bonds else []
     nn_dist, nn_cn = _compute_nn_shell(pos, z_arr, em_idx)
 
     # Shared bounds with generous padding so nothing touches spines
@@ -369,16 +384,17 @@ def render_cluster_figure(
     z_min_v = float(np.min(p_rel[:, 2] - radii))
     z_max_v = float(np.max(p_rel[:, 2] + radii))
     if z_surf_rel is not None and show_z_surf:
+        z_min_v = min(z_min_v, z_surf_rel - 0.55)
         z_max_v = max(z_max_v, z_surf_rel + 0.55)
     z_pad = max(0.85, 0.14 * max(z_max_v - z_min_v, 2.5))
     ax_side_z_lo = z_min_v - z_pad
     ax_side_z_hi = z_max_v + z_pad
-    # Detect distinct atomic z-layers (tol = 0.28 Å) for interlayer Δz callout
-    z_sorted = np.sort(p_rel[:, 2])
+    # Detect distinct atomic z-layers on REAL atoms only (centroid-linked, tol=0.30 Å)
+    real_z = np.sort(p_rel[z_arr > 0, 2]) if np.any(z_arr > 0) else np.sort(p_rel[:, 2])
     z_layers: list[float] = []
-    grp: list[float] = [float(z_sorted[0])]
-    for zv in z_sorted[1:]:
-        if abs(float(zv) - grp[-1]) <= 0.28:
+    grp: list[float] = [float(real_z[0])]
+    for zv in real_z[1:]:
+        if abs(float(zv) - float(np.mean(grp))) <= 0.30:
             grp.append(float(zv))
         else:
             z_layers.append(float(np.mean(grp)))
@@ -389,17 +405,17 @@ def render_cluster_figure(
     # --- Panel A: Top View [001] (x-y) ---
     _style_ortho_ax(ax_top, "A   Top View [001]", "x (Å)", "y (Å)")
     if show_bonds:
+        z_span = float(np.ptp(p_rel[:, 2]))
         for i, j in bonds:
             zm = 0.5 * float(p_rel[i, 2] + p_rel[j, 2])
-            z_span = max(float(np.ptp(p_rel[:, 2])), 1e-6)
-            zf = 0.52 * (1.0 - (zm - float(p_rel[:, 2].min())) / z_span)
+            zf = 0.44 * (1.0 - (zm - float(p_rel[:, 2].min())) / max(z_span, 1e-6)) if z_span > 0.25 else 0.0
             ax_top.plot(
                 [p_rel[i, 0], p_rel[j, 0]],
                 [p_rel[i, 1], p_rel[j, 1]],
                 color=_blend(np.array([0.45, 0.52, 0.62]), _DEPTH_FADE_BG, zf),
                 linewidth=1.05,
                 alpha=0.72,
-                zorder=1.0 + 0.001 * zm,
+                zorder=2.0 + (zm - float(p_rel[:, 2].min())) / max(z_span, 1e-6) * 5.0 - 0.15,
             )
     z_lo, z_hi = float(p_rel[:, 2].min()), float(p_rel[:, 2].max())
     z_rng = max(z_hi - z_lo, 1e-6)
@@ -414,6 +430,7 @@ def render_cluster_figure(
             colors[i],
             depth_fade=fade,
             is_emitter=(int(i) == em_idx),
+            is_empty_sphere=(int(z_arr[i]) == 0),
             zorder=2.0 + (float(p_rel[i, 2]) - z_lo) / z_rng * 5.0,
         )
     if annotate_nn and (nn_dist is not None or (cert is not None and getattr(cert, "emitter_nn_min_A", None) is not None)):
@@ -531,20 +548,44 @@ def render_cluster_figure(
             colors[i],
             depth_fade=fade,
             is_emitter=(int(i) == em_idx),
+            is_empty_sphere=(int(z_arr[i]) == 0),
             zorder=2.0 + (y_hi - float(p_rel[i, 1])) / y_rng * 5.0,
         )
     ax_side.axhline(0.0, color=_EMITTER_RING, linestyle=":", linewidth=0.95, alpha=0.75, zorder=1.1)
-    # Use exact equal aspect with tight vertical box centered (zero Matplotlib warnings, zero wasted sky!)
+    # Restore buried emitter depth d callout on right side (opposite Δz)
+    if show_z_surf and z_surf_rel is not None and z_surf_rel > 0.40:
+        x_d = xc + x_side_half * 0.88
+        ax_side.annotate(
+            "",
+            xy=(x_d, z_surf_rel),
+            xytext=(x_d, 0.0),
+            arrowprops=dict(arrowstyle="<->", color=_SURFACE_BLUE, lw=1.15),
+            zorder=13,
+        )
+        ax_side.text(
+            x_d - 0.22,
+            0.5 * z_surf_rel,
+            rf"$d={z_surf_rel:.2f}\ \mathrm{{\AA}}$",
+            ha="right",
+            va="center",
+            fontsize=7.2,
+            fontweight="bold",
+            color=_SURFACE_BLUE,
+            bbox=dict(boxstyle="round,pad=0.10", facecolor="#EFF6FF", edgecolor="#BFDBFE", lw=0.6, alpha=0.92),
+            zorder=14,
+        )
+    # Keep Panel B readable even for ultra-wide planar 2D sheets (cap aspect distortion <= 2.5x)
     z_box_span = max(ax_side_z_hi - ax_side_z_lo, 2.5)
     x_box_span = 2.0 * x_side_half
     z_box_mid = 0.5 * (ax_side_z_hi + ax_side_z_lo)
-    # Keep Panel B tight & readable: aspect <= 1.65 relative to equal so layers fill panel nicely
-    ax_side.set_aspect("equal", adjustable="box")
+    raw_ratio = x_box_span / max(z_box_span, 1e-6)
+    if raw_ratio > 4.0:
+        ax_side.set_aspect("auto")
+    else:
+        ax_side.set_aspect("equal", adjustable="box")
     ax_side.set_xlim(xc - x_side_half, xc + x_side_half)
     ax_side.set_ylim(z_box_mid - 0.5 * z_box_span, z_box_mid + 0.5 * z_box_span)
-    # Shift axes box cleanly with natural aspect ratio matching (x_box_span, z_box_span)
     ax_side.set_anchor("C")
-    _ = x_box_span
 
     # --- Panel C: 3D Isometric Studio View ---
     _style_ortho_ax(ax_iso, f"C   3D Studio (el={elev_deg:.0f}°, az={azim_deg:.0f}°)", "u (Å)", "v (Å)")
@@ -580,7 +621,7 @@ def render_cluster_figure(
                 continue
             mid = 0.5 * (s1 + s2)
             dm = 0.5 * float(p_cam[i, 2] + p_cam[j, 2])
-            fade = 0.52 * (1.0 - (dm - d_lo) / d_rng)
+            fade = 0.52 * (1.0 - (dm - d_lo) / d_rng) if d_rng > 0.25 else 0.0
             c_i = _blend(colors[i], np.array([0.38, 0.44, 0.52]), 0.35)
             c_j = _blend(colors[j], np.array([0.38, 0.44, 0.52]), 0.35)
             c_i = _blend(c_i, _DEPTH_FADE_BG, fade)
@@ -590,7 +631,7 @@ def render_cluster_figure(
             ax_iso.plot([mid[0], s2[0]], [mid[1], s2[1]], color=tuple(c_j), lw=1.75, solid_capstyle="butt", zorder=z_ord)
 
     for i in np.argsort(p_cam[:, 2]):
-        fade = 0.48 * (1.0 - (float(p_cam[i, 2]) - d_lo) / d_rng)
+        fade = 0.48 * (1.0 - (float(p_cam[i, 2]) - d_lo) / d_rng) if d_rng > 0.25 else 0.0
         _draw_shaded_sphere_2d(
             ax_iso,
             mpatches.Circle,
@@ -600,6 +641,7 @@ def render_cluster_figure(
             colors[i],
             depth_fade=fade,
             is_emitter=(int(i) == em_idx),
+            is_empty_sphere=(int(z_arr[i]) == 0),
             zorder=2.0 + (float(p_cam[i, 2]) - d_lo) / d_rng * 5.0,
         )
 

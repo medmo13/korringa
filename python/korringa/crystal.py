@@ -56,6 +56,7 @@ def _json_safe_crystal(obj: Any) -> Any:
 # over-damp room-temperature slabs by 6x-16x in <u^2>. For physisorbed layers (e.g.,
 # h-BN/Rh(111) wire, ~248 K) or molecular solids, pass explicit `debye_temp_K` values.
 _ELEMENT_TABLE: Dict[int, Tuple[str, float, float, float, float]] = {
+    0: ("X", 0.0, 100.0, 0.0, 0.0),  # Voronoi empty sphere
     1: ("H", 1.008, 120.0, 0.089, 1.0),
     2: ("He", 4.0026, 50.0, 0.145, 2.0),
     3: ("Li", 6.94, 344.0, 0.534, 1.0),
@@ -181,7 +182,7 @@ def element_info(symbol_or_z: Union[str, int]) -> Tuple[int, str, float, float, 
     if isinstance(symbol_or_z, (int, np.integer)):
         z = int(symbol_or_z)
         if z not in _ELEMENT_TABLE:
-            raise ValueError(f"Unsupported atomic number Z={z}; valid range 1..92")
+            raise ValueError(f"Unsupported atomic number Z={z}; valid range 0..92")
         sym, mass, debye, dens, val = _ELEMENT_TABLE[z]
         return z, sym, mass, debye, dens, val
     raw = str(symbol_or_z).strip()

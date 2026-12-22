@@ -73,7 +73,8 @@ def _sample_result(*, with_nan: bool = False) -> SimulationResult:
         intensity[0, 1] = np.nan
         i0[1, 2] = np.inf
     per_em = np.stack([intensity * 0.6, intensity * 0.4], axis=0)
-    det_amps = (intensity + 0.25j * i0).astype(np.complex128)
+    det_amps = intensity.astype(np.complex128)
+    det_amps.imag = 0.25 * i0
     timings = [
         {
             "total_ms": 12.5,

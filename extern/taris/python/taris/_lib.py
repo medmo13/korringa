@@ -19,6 +19,7 @@ def _locate_shared_library() -> pathlib.Path:
         repo_root / "build" / "libtaris.so",
         repo_root / "libtaris.so",
         here.parent / "libtaris.so",
+        here.parent.parent / "korringa" / "libtaris.so",
     ]
     for cand in candidates:
         if cand.is_file():

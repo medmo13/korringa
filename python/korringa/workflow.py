@@ -71,23 +71,22 @@ def wiscombe_l_eff(k_bohr_inv: float, r_mt_bohr: float, cap: int = 32) -> int:
 
 
 def audit_optical_theorem(t_vals: np.ndarray, tol: float = 1e-10) -> float:
-    """Check unitarity/optical-theorem inequality Im(t_l) <= -|t_l|^2 + tol.
+    """Check unitarity/optical-theorem inequality for ``t_l = (S_l - 1)/(2i)``.
 
-    Wait: depending on the sign convention ``t = e^{i delta} sin(delta)`` has
-    ``Im(t) = sin^2(delta) = +|t|^2`` for real potentials (and ``<= |t|^2`` for
-    absorptive optical potentials). Returns max excess violation ``max(0, |t|^2 - Im(t))``
-    or ``max(0, Im(t) - |t|^2)`` in the matching sign convention automatically.
+    For an absorptive optical potential (``Im(delta_l) >= 0``, ``|S_l| <= 1``),
+    ``Im(t_l) - |t_l|^2 = (1 - |S_l|^2) / 4 >= 0``, i.e. ``Im(t_l) >= |t_l|^2``.
+    Returns max violation ``max(0, |t_l|^2 - Im(t_l) - tol)`` (auto-detecting the
+    conjugate sign convention when ``mean(Im(t)) < 0``).
     """
     arr = np.asarray(t_vals, dtype=np.complex128)
     if arr.size == 0:
         return 0.0
     t2 = np.abs(arr) ** 2
     im = np.imag(arr)
-    # Auto-detect sign convention (e^{i delta} sin(delta) has mean Im >= 0)
     if float(np.mean(im)) >= 0.0:
-        viol = float(np.max(np.maximum(0.0, im - t2 - tol)))
+        viol = float(np.max(np.maximum(0.0, t2 - im - tol)))
     else:
-        viol = float(np.max(np.maximum(0.0, -im - t2 - tol)))
+        viol = float(np.max(np.maximum(0.0, t2 + im - tol)))
     return viol
 
 
@@ -417,7 +416,12 @@ def run_workflow(
     imfp_raw = str(engine.imfp_model).strip().lower()
     imfp_tok = imfp_raw if imfp_raw in ("tpp2m", "hedin_lundqvist", "seah_dench") else "tpp2m"
     scr_raw = str(engine.emitter_screening).strip().lower()
-    scr_tok = scr_raw if scr_raw in ("neutral", "zplus1", "slater_transition") else "neutral"
+    if scr_raw in ("zplus1", "full", "core_hole"):
+        scr_tok = "zplus1"
+    elif scr_raw in ("slater_transition", "half", "slater"):
+        scr_tok = "slater_transition"
+    else:
+        scr_tok = "neutral"
 
     ext_phases = None
     pot_backend_used = engine.potential_backend
@@ -425,26 +429,38 @@ def run_workflow(
         try:
             import taris  # type: ignore[import-not-found]
             from . import from_taris
+            from .crystal import Cluster as _Cluster
 
             v0_use = float(engine.v0_ev) if engine.v0_ev is not None else float(cluster.V0_eV)
 
             t_cluster = cluster.to_taris()
+            cluster_for_taris = cluster
             if engine.empty_spheres and hasattr(taris.surface, "add_empty_spheres"):
-                try:
-                    t_atoms = taris.surface.add_empty_spheres(taris.surface.cluster_to_ase(t_cluster))
-                    t_cluster = taris.surface.cluster_from_ase(t_atoms)
-                except Exception:
-                    pass
+                t_atoms = taris.surface.add_empty_spheres(taris.surface.cluster_to_ase(t_cluster))
+                t_cluster = taris.surface.cluster_from_ase(t_atoms)
+                if t_cluster.n_atoms != cluster.n_atoms:
+                    em_idx = int(getattr(t_cluster, "absorber_index", cluster.emitter_index))
+                    cluster_for_taris = _Cluster(
+                        np.asarray(t_cluster.positions_angstrom, dtype=np.float64),
+                        [str(s) for s in t_cluster.symbols],
+                        emitter_index=em_idx,
+                        l_max=int(cluster.l_max),
+                        z_surf=float(cluster.z_surf),
+                        V0_eV=v0_use,
+                        temperature_K=float(cluster.temperature_K),
+                        core_level=str(cluster.core_level),
+                    )
             t_res = taris.Calculator(
                 spectroscopy="PED",
                 xc=xc_taris_tok,
                 relativity=rel_tok,
                 mt_mode=mt_tok,
+                imfp=imfp_tok,
                 lmax_mode="imposed",
-                imposed_lmax=int(cluster.l_max),
+                imposed_lmax=int(cluster_for_taris.l_max),
                 core_hole_fraction=float(engine.core_hole_fraction),
             ).calculate(t_cluster, kinetic_energy=energies.tolist(), level=str(probe.core_level))
-            cluster, ext_phases = from_taris((cluster, t_res), v0_eV=v0_use)
+            cluster, ext_phases = from_taris((cluster_for_taris, t_res), v0_eV=v0_use)
             # Re-apply Debye T_D after from_taris conversion so it is never overwritten
             if sample.debye_temp_k is not None and float(sample.debye_temp_k) > 0.0:
                 td_val = float(sample.debye_temp_k)
@@ -505,6 +521,8 @@ def run_workflow(
         if pol_tok not in ("unpolarized", "linear", "fixed_linear", "lcp", "rcp"):
             pol_tok = "unpolarized"
         post_cfg = PostConfig(pol_mode=pol_tok, device=dev_tok)
+    if cap.amplitudes:
+        post_cfg.store_detector_amps = True
 
     sim = Simulation(
         cluster,
@@ -517,12 +535,20 @@ def run_workflow(
     scan_tok = str(probe.scan_type or "custom").strip().lower()
     g_shape = tuple(int(x) for x in probe.grid_shape) if probe.grid_shape is not None else None
     doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
-    if len(doms) > 1:
+    all_timings: list[dict[str, Any]] = []
+    if len(doms) > 1 or (len(doms) == 1 and abs(doms[0]) > 1e-9):
         res_acc = None
         i_sum = None
         i0_sum = None
+        base_pol_phi = float(post_cfg.pol_phi_deg)
+        is_fixed_lin = str(post_cfg.pol_mode).lower() == "fixed_linear" and bool(post_cfg.fixed_crystal)
         for d_deg in doms:
-            r_d = sim.run(energies, th, (ph + d_deg) % 360.0, scan_type=scan_tok, grid_shape=g_shape)
+            run_kw: dict[str, Any] = {"scan_type": scan_tok, "grid_shape": g_shape}
+            if is_fixed_lin:
+                run_kw["pol_phi_deg"] = (base_pol_phi + d_deg) % 360.0
+            r_d = sim.run(energies, th, (ph + d_deg) % 360.0, **run_kw)
+            if getattr(r_d, "timings", None):
+                all_timings.extend(dict(t) for t in r_d.timings)
             if res_acc is None:
                 res_acc = r_d
                 i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
@@ -533,13 +559,15 @@ def run_workflow(
         assert res_acc is not None and i_sum is not None and i0_sum is not None
         res_acc.intensity = i_sum / float(len(doms))
         res_acc.intensity_direct = i0_sum / float(len(doms))
-        denom = np.where(np.abs(res_acc.intensity_direct) > 1e-30, res_acc.intensity_direct, np.nan)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            res_acc.chi = np.where(np.isfinite(denom), (res_acc.intensity - res_acc.intensity_direct) / denom, 0.0)
+        valid_d = np.isfinite(res_acc.intensity_direct) & (np.abs(res_acc.intensity_direct) > 1e-30)
+        res_acc.chi = np.zeros_like(res_acc.intensity, dtype=np.float64)
+        np.divide(res_acc.intensity - res_acc.intensity_direct, res_acc.intensity_direct, out=res_acc.chi, where=valid_d)
         res = res_acc
     else:
         res = sim.run(energies, th, ph, scan_type=scan_tok, grid_shape=g_shape)
-    t0 = dict(res.timings[0]) if getattr(res, "timings", None) else {}
+        if getattr(res, "timings", None):
+            all_timings.extend(dict(t) for t in res.timings)
+    t0 = dict(all_timings[0]) if all_timings else {}
 
     # Real Capture materialization (RAM dict + optional disk artifacts)
     captured_dict: dict[str, np.ndarray] = {}
@@ -554,12 +582,20 @@ def run_workflow(
                 captured_dict[attr] = a_np
                 captured_shapes[attr] = str(tuple(a_np.shape))
 
+    t_vals_for_audit = None
+    if isinstance(ext_phases, dict) and "delta_l" in ext_phases:
+        dl = np.asarray(ext_phases["delta_l"], dtype=np.complex128)
+        t_vals_for_audit = np.exp(1j * dl) * np.sin(dl)
+    elif isinstance(ext_phases, dict) and "t_l" in ext_phases:
+        t_vals_for_audit = np.asarray(ext_phases["t_l"], dtype=np.complex128)
+
     if cap.tmatrix or cap.phase_shifts or cap.radial_integrals:
         if isinstance(ext_phases, dict):
-            if cap.tmatrix and "t_l" in ext_phases:
-                a_np = np.asarray(ext_phases["t_l"])
-                captured_dict["tmatrix"] = a_np
-                captured_shapes["tmatrix"] = str(tuple(a_np.shape))
+            if cap.tmatrix:
+                t_arr = np.asarray(ext_phases["t_l"]) if "t_l" in ext_phases else t_vals_for_audit
+                if t_arr is not None:
+                    captured_dict["tmatrix"] = t_arr
+                    captured_shapes["tmatrix"] = str(tuple(t_arr.shape))
             if cap.phase_shifts and "delta_l" in ext_phases:
                 a_np = np.asarray(ext_phases["delta_l"])
                 captured_dict["phase_shifts"] = a_np
@@ -606,7 +642,7 @@ def run_workflow(
 
         h5_path = Path(cap.hdf5)
         h5_path.parent.mkdir(parents=True, exist_ok=True)
-        save_result_hdf5(res, h5_path)
+        save_result_hdf5(res, h5_path, cluster=cluster)
         exported_files["hdf5"] = str(h5_path)
 
     if cap.nomad is not None:
@@ -614,8 +650,12 @@ def run_workflow(
 
         nm_path = Path(cap.nomad)
         nm_path.parent.mkdir(parents=True, exist_ok=True)
-        arch = build_nomad_archive(res)
-        nm_path.write_text(json.dumps(arch, indent=2), encoding="utf-8")
+        arch = build_nomad_archive(
+            res,
+            cluster=cluster,
+            hdf5_filename=str(cap.hdf5) if cap.hdf5 is not None else None,
+        )
+        nm_path.write_text(json.dumps(arch, indent=2, default=str), encoding="utf-8")
         exported_files["nomad"] = str(nm_path)
 
     n_dof = int(cluster.n_atoms * (int(cluster.l_max) + 1) ** 2)
@@ -627,11 +667,25 @@ def run_workflow(
         "n_orbits": int(pg_info.get("n_orbits", cluster.n_atoms)),
         "n_edges": int(cluster.n_atoms * max(0, cluster.n_atoms - 1)),
     }
+    n_protos = (
+        len({int(x) for x in ext_phases["atom_to_type"]})
+        if isinstance(ext_phases, dict) and "atom_to_type" in ext_phases
+        else len(set(cluster.symbols))
+    )
+    imfp_val = None
+    if isinstance(ext_phases, dict) and ext_phases.get("imfp_A") is not None:
+        im_arr = np.asarray(ext_phases["imfp_A"], dtype=np.float64).ravel()
+        if im_arr.size > 0 and np.all(np.isfinite(im_arr)):
+            imfp_val = float(np.mean(im_arr))
+    opt_viol = audit_optical_theorem(t_vals_for_audit) if t_vals_for_audit is not None else None
     extra_scattering = {
-        "n_prototypes": len(set(cluster.symbols)),
+        "n_prototypes": n_protos,
         "v0_ev": float(cluster.V0_eV),
+        "imfp_angstrom": imfp_val,
         "l_eff_max": int(cluster.l_max),
+        "optical_theorem_max_violation": opt_viol,
     }
+    cert_obj = getattr(res, "certificate", None)
     extra_solver = {
         "method_used": str(t0.get("method_used", engine.method)),
         "formulation": str(t0.get("formulation_used", form_tok)),
@@ -641,15 +695,19 @@ def run_workflow(
         "estimated_rho": float(t0.get("estimated_spectral_radius", 0.0)),
         "iterations": int(t0.get("iterations", 0)),
         "final_rel_residual": float(t0.get("final_rel_residual", 0.0)),
+        "lmax_truncation_bound": float(getattr(cert_obj, "lmax_truncation_bound", 0.0)) if cert_obj is not None else 0.0,
+        "fmm_multipole_bound": float(getattr(cert_obj, "fmm_multipole_bound", 0.0)) if cert_obj is not None else 0.0,
+        "lmax_min_used": int(getattr(cert_obj, "lmax_min_used", 0)) if cert_obj is not None else 0,
+        "lmax_max_used": int(getattr(cert_obj, "lmax_max_used", 0)) if cert_obj is not None else 0,
         "fallback_reason": str(t0.get("fallback_reason", "")),
-        "potential_ms": float(t0.get("potential_ms", 0.0)),
-        "propagator_build_ms": float(t0.get("propagator_build_ms", 0.0)),
-        "preconditioner_ms": float(t0.get("preconditioner_ms", 0.0)),
-        "solve_ms": float(t0.get("solve_ms", 0.0)),
-        "post_ms": float(t0.get("post_ms", 0.0)),
-        "total_ms": float(t0.get("total_ms", 0.0)),
-        "host_rss_mib": float(t0.get("host_rss_mib", 0.0)),
-        "gpu_peak_vram_mib": float(t0.get("gpu_vram_mib", 0.0)),
+        "potential_ms": float(sum(float(t.get("potential_ms", 0.0)) for t in all_timings)),
+        "propagator_build_ms": float(sum(float(t.get("propagator_build_ms", 0.0)) for t in all_timings)),
+        "preconditioner_ms": float(sum(float(t.get("preconditioner_ms", 0.0)) for t in all_timings)),
+        "solve_ms": float(sum(float(t.get("solve_ms", 0.0)) for t in all_timings)),
+        "post_ms": float(sum(float(t.get("post_ms", 0.0)) for t in all_timings)),
+        "total_ms": float(sum(float(t.get("total_ms", 0.0)) for t in all_timings)),
+        "host_rss_mib": float(max((float(t.get("host_rss_mib", 0.0)) for t in all_timings), default=0.0)),
+        "gpu_peak_vram_mib": float(max((float(t.get("gpu_vram_mib", 0.0)) for t in all_timings), default=0.0)),
         "simd_isa": str(t0.get("simd_isa_used", "")),
     }
     # Record actual backend used in report
@@ -764,6 +822,6 @@ def build_report(
     if capture.report_json is not None:
         out_p = Path(capture.report_json)
         out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(rep.to_json(), encoding="utf-8")
         rep.telemetry.exported_files["report_json"] = str(out_p)
+        out_p.write_text(rep.to_json(), encoding="utf-8")
     return rep

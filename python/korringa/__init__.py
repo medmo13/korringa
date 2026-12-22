@@ -244,8 +244,9 @@ class SimulationResult:
         self.intensity = np.asarray(intensity, dtype=np.float64)
         self.intensity_direct = np.asarray(intensity_direct, dtype=np.float64)
         if chi is None:
-            denom = np.where(np.abs(self.intensity_direct) > 1e-30, self.intensity_direct, np.nan)
-            self.chi = np.where(np.isfinite(denom), (self.intensity - self.intensity_direct) / denom, 0.0)
+            valid = np.isfinite(self.intensity_direct) & (np.abs(self.intensity_direct) > 1e-30)
+            self.chi = np.zeros_like(self.intensity, dtype=np.float64)
+            np.divide(self.intensity - self.intensity_direct, self.intensity_direct, out=self.chi, where=valid)
         else:
             self.chi = np.asarray(chi, dtype=np.float64)
         self.per_emitter_intensity = (
@@ -3174,6 +3175,15 @@ __all__ = [
     "StructureSpec",
     "PotentialSpec",
     "ProbeSpec",
+    # Pure-import visualization & FAIR I/O submodules/helpers
+    "viz",
+    "viz_studio",
+    "render_cluster_figure",
+    "io",
+    "save_result_hdf5",
+    "load_result_hdf5",
+    "build_nomad_archive",
+    "bundle_nomad_zip",
 ]
 
 
@@ -3226,4 +3236,12 @@ from .dsl import (  # noqa: E402
     PotentialSpec,
     ProbeSpec,
     StructureSpec,
+)
+from . import io, viz, viz_studio  # noqa: E402
+from .viz_studio import render_cluster_figure  # noqa: E402
+from .io import (  # noqa: E402
+    build_nomad_archive,
+    bundle_nomad_zip,
+    load_result_hdf5,
+    save_result_hdf5,
 )

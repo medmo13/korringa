@@ -14,14 +14,16 @@ dependencies = ["numpy>=2.0"]
 ase = ["ase>=3.22"]
 hdf5 = ["h5py>=3.10"]
 tui = ["textual>=0.85"]
+yaml = ["pyyaml>=6.0"]
 ml = ["torch>=2.1"]
 plot = ["matplotlib>=3.8"]
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.26"]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "ruff>=0.6", "pyyaml>=6.0"]
 all = [
     "ase>=3.22",
     "h5py>=3.10",
     "textual>=0.85",
+    "pyyaml>=6.0",
     "torch>=2.1",
     "matplotlib>=3.8",
 ]

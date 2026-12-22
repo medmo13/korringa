@@ -307,8 +307,9 @@ def save_result_hdf5(
 
     chi_raw = _result_get(result, "chi", None)
     if chi_raw is None:
-        denom = np.where(np.abs(i0) > 1e-30, i0, np.nan)
-        chi = np.where(np.isfinite(denom), (intensity - i0) / denom, 0.0)
+        valid = np.isfinite(i0) & (np.abs(i0) > 1e-30)
+        chi = np.zeros_like(intensity, dtype=np.float64)
+        np.divide(intensity - i0, i0, out=chi, where=valid)
     else:
         chi = np.asarray(chi_raw, dtype=np.float64)
 

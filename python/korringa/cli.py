@@ -401,6 +401,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="korringa",
         description="Korringa KKR multiple-scattering photoelectron diffraction (PED) CLI",
     )
+    parser.add_argument("-V", "--version", action="version", version=f"korringa {korringa_version()}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_run = sub.add_parser("run", help="Run a PED simulation from a JSON config file")
@@ -421,8 +422,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("selftest", help="Run built-in C++/CUDA special-functions self-test")
 
-    p_tpl = sub.add_parser("template", help="Print or write an example config.json")
+    p_tpl = sub.add_parser("template", help="Print or write an example config.json or Job YAML")
     p_tpl.add_argument("-o", "--output", default=None)
+    p_tpl.add_argument("--yaml", "--job", action="store_true", dest="yaml_job", help="Emit a unified korringa.job/v1 YAML template")
 
     # nomad subcommand group
     p_nomad = sub.add_parser("nomad", help="NOMAD Metainfo schema, archive parsing, bundling, and upload")
@@ -805,35 +807,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0 if float(res) < 1e-10 else 1
 
     if args.command == "template":
-        tpl = {
-            "cluster": {
-                "builder": "cu_111",
-                "radius": 6.5,
-                "shape": "paraboloid",
-                "core_level": "3p",
-                "emitter_depth_layers": 1,
-                "l_max": 10,
-                "V0_eV": 10.5,
-                "temperature_K": 300.0,
-            },
-            "scan": {
-                "type": "polar",
-                "energy_eV": 150.0,
-                "theta_min_deg": 0.0,
-                "theta_max_deg": 80.0,
-                "theta_step_deg": 2.0,
-                "phi_deg": 0.0,
-            },
-            "potential": {"xc_model": "hedin_lundqvist_complex", "imfp_model": "tpp2m", "adaptive_lmax": False},
-            "propagator": {"mode": "auto", "enable_k3_dedup": True},
-            "fmm": {"leaf_max_atoms": 48, "multipole_order": 12, "imfp_prune_tau": 1e-5},
-            "solver": {"formulation": "auto", "method": "auto", "device": "auto", "tol": 1e-4},
-            "post": {"pol_mode": "fixed_linear", "barrier_model": "sharp_snell"},
-            "output": "korringa_result.json",
-        }
-        txt = json.dumps(tpl, indent=2) + "\n"
+        if getattr(args, "yaml_job", False):
+            from .dsl import Job
+
+            txt = Job(name="cu111_example").to_yaml()
+        else:
+            tpl = {
+                "cluster": {
+                    "builder": "cu_111",
+                    "radius": 6.5,
+                    "shape": "paraboloid",
+                    "core_level": "3p",
+                    "emitter_depth_layers": 1,
+                    "l_max": 10,
+                    "V0_eV": 10.5,
+                    "temperature_K": 300.0,
+                },
+                "scan": {
+                    "type": "polar",
+                    "energy_eV": 150.0,
+                    "theta_min_deg": 0.0,
+                    "theta_max_deg": 80.0,
+                    "theta_step_deg": 2.0,
+                    "phi_deg": 0.0,
+                },
+                "potential": {"xc_model": "hedin_lundqvist_complex", "imfp_model": "tpp2m", "adaptive_lmax": False},
+                "propagator": {"mode": "auto", "enable_k3_dedup": True},
+                "fmm": {"leaf_max_atoms": 48, "multipole_order": 12, "imfp_prune_tau": 1e-5},
+                "solver": {"formulation": "auto", "method": "auto", "device": "auto", "tol": 1e-4},
+                "post": {"pol_mode": "fixed_linear", "barrier_model": "sharp_snell"},
+                "output": "korringa_result.json",
+            }
+            txt = json.dumps(tpl, indent=2) + "\n"
         if args.output:
-            Path(args.output).write_text(txt)
+            Path(args.output).write_text(txt, encoding="utf-8")
         else:
             sys.stdout.write(txt)
         return 0
@@ -858,17 +865,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             or ("sample" in cfg and "probe" in cfg)
         )
         if is_job:
+            from .workflow import ALL_SOLVERS
+
             job = Job.from_dict(cfg)
             if args.device:
-                job.engine.device = args.device
+                d_map = {"auto": "Auto", "cpu": "CPU", "gpu": "GPU", "cuda": "GPU"}
+                job.engine.device = d_map.get(args.device.lower(), args.device)
             if args.formulation:
-                job.engine.formulation = args.formulation
+                f_map = {"auto": "Auto", "forward": "Forward", "reciprocity": "Reciprocity"}
+                job.engine.formulation = f_map.get(args.formulation.lower(), args.formulation)
             if args.method:
-                job.engine.method = args.method
+                canon_map = {s.lower(): s for s in ALL_SOLVERS}
+                norm_m = args.method.strip().lower().replace("-", "_")
+                canon_map_flat = {s.lower().replace("_", ""): s for s in ALL_SOLVERS}
+                job.engine.method = canon_map.get(norm_m, canon_map_flat.get(norm_m.replace("_", ""), args.method))
             if args.propagator:
-                job.engine.propagator = args.propagator
-            if args.output:
-                job.capture.output_dir = str(Path(args.output).parent)
+                p_map = {"auto": "Auto", "pair_rtr": "PairRTR", "shell_gemm": "ShellGEMM", "fmm": "FmmOctree", "edgedp": "EdgeDP"}
+                job.engine.propagator = p_map.get(args.propagator.lower(), args.propagator)
             res, report = job.run()
             if args.output and hasattr(res, "save"):
                 res.save(Path(args.output))
@@ -907,17 +920,50 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _cmd_tui(args)
 
     if args.command == "workflow":
-        cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        from .dsl import JOB_SCHEMA_VERSION, Job
+
+        wf_path = Path(args.config)
+        raw_wf = wf_path.read_text(encoding="utf-8")
+        if wf_path.suffix.lower() in (".yaml", ".yml"):
+            import yaml
+
+            cfg = yaml.safe_load(raw_wf)
+        else:
+            cfg = json.loads(raw_wf)
+        if isinstance(cfg, dict) and (cfg.get("schema") == JOB_SCHEMA_VERSION or ("sample" in cfg and "probe" in cfg)):
+            job = Job.from_dict(cfg)
+            if args.out_dir:
+                job.capture.output_dir = args.out_dir
+            if args.report_json:
+                job.capture.report_json = args.report_json
+            if args.capture_all:
+                job.capture.amplitudes = True
+                job.capture.descriptors = True
+                job.capture.tmatrix = True
+                job.capture.phase_shifts = True
+                job.capture.radial_integrals = True
+            _, ledger = job.run()
+            print(ledger.format_cards())
+            return 0
         cluster = build_cluster_from_config(cfg)
         scan_cfg = dict(cfg.get("scan", {}))
         energies, th, ph = _expand_batch_scan(scan_cfg)
         sample = Sample(structure=cluster, emitter_indices=[int(cluster.emitter_index)], temperature_k=float(cluster.temperature_K))
-        probe = Probe(spectroscopy=str(scan_cfg.get("type", "PED")).upper(), energies_ev=energies.tolist(), core_level=str(cluster.core_level), theta_deg=th, phi_deg=ph)
+        probe = Probe(
+            spectroscopy="PED",
+            energies_ev=energies.tolist(),
+            core_level=str(cluster.core_level),
+            theta_deg=th,
+            phi_deg=ph,
+            scan_type=str(scan_cfg.get("type", "polar")).lower(),
+        )
         engine = Engine(method=args.method, device=args.device, potential_backend=str(cfg.get("potential_backend", "builtin")))
         capture = Capture(
             amplitudes=bool(args.capture_all),
             descriptors=bool(args.capture_all),
             tmatrix=bool(args.capture_all),
+            phase_shifts=bool(args.capture_all),
+            radial_integrals=bool(args.capture_all),
             output_dir=args.out_dir,
             report_json=args.report_json,
         )

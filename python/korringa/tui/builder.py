@@ -152,6 +152,7 @@ class TUIState:
     pol_theta_deg: float = 90.0
     pol_phi_deg: float = 0.0
     beta_deg: float = 70.0
+    helicity: int = 1
 
     # Export
     export_dir: str = "./korringa_tui_out"
@@ -212,9 +213,10 @@ def _build_beamline(state: TUIState) -> Any:
     if kind == "unpolarized":
         return UnpolarizedBeam(light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg), fixed_crystal=False)
     if kind == "goniometer_linear":
-        return GoniometerLinearPol.from_edac_beta(float(state.beta_deg))
+        return GoniometerLinearPol(light_theta_deg=-float(state.beta_deg), light_phi_deg=float(state.pol_phi_deg))
     if kind == "circular":
-        return CircularBeam(helicity=1, light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg))
+        hel = -1 if int(state.helicity) < 0 else 1
+        return CircularBeam(helicity=hel, light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg))
     return FixedLinearPol(pol_theta_deg=float(state.pol_theta_deg), pol_phi_deg=float(state.pol_phi_deg), fixed_crystal=True)
 
 
@@ -369,7 +371,7 @@ def state_to_job(state: TUIState) -> Any:
     prec_map = {"mixed": "MixedFP32_FP64", "fp64": "FP64", "fp32": "FP32"}
 
     engine = Engine(
-        accuracy=max(1e-10, float(state.tol) * 10.0),
+        accuracy=max(1e-10, float(state.tol)),
         method=method_map.get(state.solver_method, "Auto"),
         propagator=prop_map.get(state.propagator, "Auto"),
         formulation=form_map.get(state.formulation, "Auto"),
@@ -423,15 +425,22 @@ def compute_taris_phase_preview(
             np.asarray(cl.positions, dtype=np.float64),
             absorber_index=int(cl.emitter_index),
         )
-        xc_tok = "xalpha" if "xalpha" in str(state.xc_model).lower() else "hl"
+        xc_low = str(state.xc_model).lower()
+        if "xalpha" in xc_low or "slater" in xc_low:
+            xc_tok = "xalpha"
+        elif "real" in xc_low:
+            xc_tok = "hl_real"
+        else:
+            xc_tok = "hl"
         mt_tok = state.mt_rule if state.mt_rule in MT_RULES else "norman"
         rel_tok = "sr" if str(state.relativity).lower().startswith("s") else "nr"
         mt = taris.build_muffintin(t_cl, xc=xc_tok, mt_mode=mt_tok)
         res = taris.compute_tmatrix(mt, energies, relativity=rel_tok, lmax_mode="imposed", imposed_lmax=3)
         deltas = np.asarray(res.delta_all, dtype=np.complex128)
         proto_id = 0
-        if hasattr(mt, "atom_to_type"):
-            a2t = np.asarray(mt.atom_to_type).ravel()
+        a2p = getattr(mt, "atom_to_proto", getattr(mt, "atom_to_type", None))
+        if a2p is not None:
+            a2t = np.asarray(a2p).ravel()
             if a2t.size > 0:
                 proto_id = int(a2t[int(cl.emitter_index) % a2t.size])
         if deltas.ndim == 3:
@@ -442,14 +451,15 @@ def compute_taris_phase_preview(
         if deltas.ndim == 1:
             deltas = deltas[:, None]
         deltas = np.unwrap(np.real(deltas[:, : min(4, deltas.shape[1])]), period=np.pi, axis=0)
-        n_proto = int(getattr(mt, "n_prototypes", 1))
+        protos = getattr(mt, "prototypes", ()) or ()
+        n_proto = len(protos) if protos else int(getattr(mt, "n_prototypes", 1))
         rmt_txt = ""
-        if hasattr(mt, "r_mt_bohr"):
-            r_a = np.asarray(mt.r_mt_bohr, dtype=np.float64) * 0.52917721
-            rmt_txt = f" | R_MT=[{float(np.min(r_a)):.2f}, {float(np.max(r_a)):.2f}] Å ({n_proto} proto)"
+        if protos and hasattr(protos[0], "r_mt_bohr"):
+            r_a = [float(pr.r_mt_bohr) * 0.52917721 for pr in protos]
+            rmt_txt = f" | R_MT=[{min(r_a):.2f}, {max(r_a):.2f}] Å ({n_proto} proto)"
         mt_summary = f"Taris MT ({xc_tok}/{mt_tok}/{rel_tok}){rmt_txt}"
         source = f"Taris v{taris.version()} · {xc_tok}/{mt_tok}/{rel_tok}"
-    except Exception:
+    except Exception as exc:
         # Lightweight analytic Born-screened preview fallback so TUI stays responsive
         k = np.sqrt(np.maximum(energies, 1.0) / 13.605693)
         z_eff = max(1.0, float(em_z)) ** 0.45
@@ -457,7 +467,7 @@ def compute_taris_phase_preview(
             np.arctan2(z_eff / (1.0 + 0.35 * (l + 1) * k), 1.0 + 0.15 * l * k)
             for l in range(4)
         ])
-        mt_summary = f"analytic preview (Z={em_z})"
+        mt_summary = f"analytic fallback ({type(exc).__name__})"
         source = f"analytic preview (Z={em_z})"
     return {
         "energies_eV": energies,
@@ -577,37 +587,14 @@ def estimate_vram_and_memory(
     }
 
 
-def _build_configs(state: TUIState) -> tuple[PotentialConfig, PropagatorConfig, SolverConfig]:
-    pot_cfg = PotentialConfig(
-        xc_model=state.xc_model,
-        imfp_model=state.imfp_model,
-        emitter_screening=state.emitter_screening,
-        l_max=max(1, min(20, int(state.l_max))),
-    )
-    prop_cfg = PropagatorConfig(
-        mode=state.propagator,
-        precision=state.precision,
-        device=state.device,
-    )
-    sol_cfg = SolverConfig(
-        formulation=state.formulation,
-        method=state.solver_method,
-        device=state.device,
-        precision=state.precision,
-        thermal_tmatrix=bool(state.thermal_tmatrix),
-        tol=max(1e-12, float(state.tol)),
-    )
-    return pot_cfg, prop_cfg, sol_cfg
-
-
 def run_simulation(
     state: TUIState,
     cluster: Optional[Cluster] = None,
 ) -> Tuple[Cluster, korringa.SimulationResult, float]:
-    """Execute the configured scan via the single unified ``kg.Job`` execution path."""
+    """Execute the configured scan once via the single unified ``kg.Job`` execution path."""
     job = state_to_job(state)
     t0 = time.perf_counter()
-    if cluster is not None and not state.mod_ops and state.preset != "Taris Slab (hkl)":
+    if cluster is not None and not state.mod_ops and state.preset not in ("Taris Slab (hkl)", "File → Cleave (hkl)"):
         from korringa.verify import verify_cluster, AttenuationOwner
         from korringa.workflow import Sample, Engine, run_workflow
 
@@ -632,6 +619,8 @@ def run_simulation(
             potential_backend=job.potential.backend,
             xc_model=job.potential.xc,
             imfp_model=job.potential.imfp_model,
+            emitter_screening=job.potential.core_hole,
+            thermal_tmatrix=bool(job.potential.thermal_tmatrix),
             relativity=job.potential.relativity,
             mt_rule=job.potential.mt_rule,
             core_hole_fraction=ch_frac,
@@ -642,8 +631,41 @@ def run_simulation(
         res, _ = run_workflow(sample_wf, probe_wf, eng, job.capture)
         cl = vc.cluster
     else:
-        cl = job.sample.build()
-        res, _ = job.run()
+        vc = job.build_verified_cluster()
+        cl = vc.cluster
+        # Execute once using the pre-built verified cluster (no double build!)
+        from korringa.workflow import Sample, Engine, run_workflow
+
+        sample_wf = Sample(
+            structure=cl,
+            emitter_indices=[int(cl.emitter_index)],
+            temperature_k=float(job.sample.temperature_K),
+            debye_temp_k=float(job.potential.debye_k) if job.potential.debye_k else None,
+        )
+        probe_wf = job.probe.to_workflow_probe(domains_deg=job.sample.domains_deg)
+        ch_low = str(job.potential.core_hole).strip().lower()
+        ch_frac = 1.0 if ch_low in ("zplus1", "full", "core_hole") else (0.5 if "slater" in ch_low else 0.0)
+        is_taris = str(job.potential.backend).strip().lower() == "taris"
+        eng = Engine(
+            accuracy=float(job.engine.accuracy),
+            method=job.engine.method,
+            propagator=job.engine.propagator,
+            formulation=job.engine.formulation,
+            device=job.engine.device,
+            precision=job.engine.precision,
+            potential_backend=job.potential.backend,
+            xc_model=job.potential.xc,
+            imfp_model=job.potential.imfp_model,
+            emitter_screening=job.potential.core_hole,
+            thermal_tmatrix=bool(job.potential.thermal_tmatrix),
+            relativity=job.potential.relativity,
+            mt_rule=job.potential.mt_rule,
+            core_hole_fraction=ch_frac,
+            v0_ev=float(job.potential.v0_ev),
+            empty_spheres=bool(job.potential.empty_spheres),
+            strict_backend=is_taris,
+        )
+        res, _ = run_workflow(sample_wf, probe_wf, eng, job.capture)
     wall_s = time.perf_counter() - t0
     return cl, res, float(wall_s)
 

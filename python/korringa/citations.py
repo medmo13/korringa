@@ -26,6 +26,12 @@ _CITATIONS: tuple[tuple[str, str], ...] = (
     ("hedin1971", "@article{HedinLundqvist1971,\n  author={Hedin, L. and Lundqvist, B. I.},\n  title={Explicit local exchange-correlation potentials},\n  journal={J. Phys. C},\n  volume={4},\n  pages={2064--2083},\n  year={1971}\n}"),
     ("tanuma1994", "@article{Tanuma1994,\n  author={Tanuma, S. and Powell, C. J. and Penn, D. R.},\n  title={Calculations of electron inelastic mean free paths. V},\n  journal={Surf. Interface Anal.},\n  volume={21},\n  pages={165--176},\n  year={1994}\n}"),
     ("risbo1996", "@article{Risbo1996,\n  author={Risbo, T.},\n  title={Fourier transform summation of Legendre series and D-functions},\n  journal={J. Geodesy},\n  volume={70},\n  pages={383--396},\n  year={1996}\n}"),
+    ("vandervorst1990", "@article{VanDerVorst1990,\n  author={van der Vorst, H. A. and Melissen, J. B. M.},\n  title={A Petrov-Galerkin type method for solving $Ax=b$, where $A$ is symmetric complex},\n  journal={IEEE Trans. Magn.},\n  volume={26},\n  pages={706--708},\n  year={1990}\n}"),
+    ("vandervorst1992", "@article{VanDerVorst1992,\n  author={van der Vorst, H. A.},\n  title={Bi-CGSTAB: A fast and smoothly converging variant of Bi-CG for the solution of nonsymmetric linear systems},\n  journal={SIAM J. Sci. Stat. Comput.},\n  volume={13},\n  pages={631--644},\n  year={1992}\n}"),
+    ("seahdench1979", "@article{SeahDench1979,\n  author={Seah, M. P. and Dench, W. A.},\n  title={Quantitative electron spectroscopy of surfaces: A standard data base for electron inelastic mean free paths in solids},\n  journal={Surf. Interface Anal.},\n  volume={1},\n  pages={2--11},\n  year={1979}\n}"),
+    ("dirachara1967", "@article{Hara1967,\n  author={Hara, S.},\n  title={The scattering of slow electrons by hydrogen molecules},\n  journal={J. Phys. Soc. Jpn.},\n  volume={22},\n  pages={710--718},\n  year={1967}\n}"),
+    ("wiscombe1980", "@article{Wiscombe1980,\n  author={Wiscombe, W. J.},\n  title={Improved Mie scattering algorithms},\n  journal={Appl. Opt.},\n  volume={19},\n  pages={1505--1509},\n  year={1980}\n}"),
+    ("berrut2004", "@article{BerrutTrefethen2004,\n  author={Berrut, J.-P. and Trefethen, L. N.},\n  title={Barycentric Lagrange interpolation},\n  journal={SIAM Rev.},\n  volume={46},\n  pages={501--517},\n  year={2004}\n}"),
 )
 
 _TAG_TO_BIT: dict[str, int] = {tag: idx for idx, (tag, _) in enumerate(_CITATIONS)}
@@ -55,9 +61,28 @@ class CitationSet:
         return "\n\n".join(entries) + ("\n" if entries else "")
 
 
-def get_bibtex(methods: Sequence[str] | None = None, *, include_fmm: bool = False, include_thermal: bool = True) -> str:
+def get_bibtex(
+    methods: Sequence[str] | None = None,
+    *,
+    include_fmm: bool = False,
+    include_thermal: bool = True,
+    xc_model: str = "hedin_lundqvist_complex",
+    imfp_model: str = "tpp2m",
+) -> str:
     """Return canonical BibTeX entries for the active solver/propagator/physics stack."""
-    c = CitationSet(["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "hedin1971", "tanuma1994"])
+    c = CitationSet(["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "wiscombe1980"])
+    xc_low = str(xc_model).lower()
+    if "hedin" in xc_low or xc_low.startswith("hl"):
+        c.add("hedin1971")
+    elif "dirac" in xc_low or "hara" in xc_low:
+        c.add("dirachara1967")
+    imfp_low = str(imfp_model).lower()
+    if "seah" in imfp_low:
+        c.add("seahdench1979")
+    elif "hedin" in imfp_low:
+        c.add("hedin1971")
+    else:
+        c.add("tanuma1994")
     if include_thermal:
         c.add("brouder1988")
     if include_fmm:
@@ -66,13 +91,17 @@ def get_bibtex(methods: Sequence[str] | None = None, *, include_fmm: bool = Fals
         low = str(m).lower()
         if "fgmres" in low or "gmres" in low:
             c.add("saad1993")
-        if "pcocr" in low or "cocr" in low or "cocg" in low:
+        if "pcocr" in low or "cocr" in low:
             c.add("sogabe2007")
+        if "cocg" in low:
+            c.add("vandervorst1990")
+        if "bicgstab" in low:
+            c.add("vandervorst1992")
         if "cbs" in low:
             c.add("osnabrugge2016")
         if "fmm" in low:
             c.add("greengard2002")
-        if "edgedp" in low or "ra" in low:
+        if "edgedp" in low or "rehr" in low:
             c.add("rehr1990")
         if "pendry" in low:
             c.add("pendry1980")

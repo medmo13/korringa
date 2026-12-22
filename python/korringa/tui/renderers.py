@@ -402,9 +402,17 @@ def plot_result_braille(
 
     if scan_type == "stereographic" and y.ndim >= 2:
         # Show radial profile averaged over phi plus slice at phi=0
-        th_1d = theta[:, 0] if theta.ndim == 2 else theta.ravel()[: y.shape[0]]
-        y_mean = np.nanmean(y, axis=1)
-        y_slice = y[:, 0]
+        if theta.ndim == 2 and theta.shape == y.shape[-2:]:
+            th_1d = theta[:, 0]
+        elif theta.size == y.shape[-2] * y.shape[-1]:
+            th_1d = theta.reshape(y.shape[-2:])[:, 0]
+        elif theta.size == y.shape[-2]:
+            th_1d = theta.ravel()
+        else:
+            th_1d = np.linspace(0.0, float(np.nanmax(theta)) if theta.size else 70.0, y.shape[-2])
+        y_2d = y.reshape(y.shape[-2:]) if y.ndim > 2 else y
+        y_mean = np.nanmean(y_2d, axis=1)
+        y_slice = y_2d[:, 0]
         return braille_plot(
             [
                 ("φ-avg", th_1d, y_mean, "#38bdf8"),

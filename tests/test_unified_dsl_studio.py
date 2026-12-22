@@ -260,3 +260,117 @@ def test_unified_tui_stereogram_modops_and_fair_exports(tmp_path: Path) -> None:
             await pilot.press("q")
 
     asyncio.run(_run())
+
+
+def test_audit_regressions_all_4_groups(tmp_path: Path) -> None:
+    """Regression suite covering every verified finding from the 4-agent audit."""
+    # 1. Top-level exports work & stay import-pure
+    assert hasattr(kg, "viz_studio") and hasattr(kg, "render_cluster_figure")
+    assert hasattr(kg, "save_result_hdf5") and hasattr(kg, "build_nomad_archive")
+
+    # 2. CLI --version, template --yaml, and lowercase --method override
+    assert subprocess.run(["korringa", "--version"], check=True, capture_output=True, text=True).returncode == 0
+    tpl_y = tmp_path / "tpl.yaml"
+    subprocess.run(["korringa", "template", "--yaml", "-o", str(tpl_y)], check=True)
+    assert kg.Job.load(tpl_y).sample.name == "Cu(111)"
+    out_cli = tmp_path / "cli_lower.json"
+    j_fast = kg.Job(
+        name="cli_fast",
+        sample=kg.StructureSpec.preset("Cu(111)", radius_A=4.0, depth_A=3.0, l_max=4),
+        potential=kg.PotentialSpec.builtin(),
+        probe=kg.ProbeSpec.polar(theta=(0.0, 30.0, 15.0)),
+    )
+    jf_y = j_fast.save_yaml(tmp_path / "jf.yaml")
+    proc = subprocess.run(
+        ["korringa", "run", str(jf_y), "--method", "single_scattering", "--device", "cpu", "-o", str(out_cli), "-q"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert out_cli.exists()
+
+    # 3. optical theorem inequality sign: absorptive passes, amplifying fails
+    from korringa.workflow import audit_optical_theorem
+
+    dl_abs = np.array([0.4 + 0.15j, -0.2 + 0.05j])
+    t_abs = np.exp(1j * dl_abs) * np.sin(dl_abs)
+    assert audit_optical_theorem(t_abs) == 0.0
+    dl_amp = np.array([0.4 - 0.15j])
+    t_amp = np.exp(1j * dl_amp) * np.sin(dl_amp)
+    assert audit_optical_theorem(t_amp) > 1e-3
+
+    # 4. Job.from_experiment_spec uses debye_overrides (NOT temperature_K!)
+    es = verify.ExperimentSpec(
+        name="debye_test",
+        doi="10.0000/d",
+        source_file="d",
+        reference_code="EDAC",
+        core_level="1s",
+        V0_eV=10.0,
+        temperature_K=77.0,
+        beamline=kg.UnpolarizedBeam(light_theta_deg=-55.0),
+        debye_overrides=(("C", 450.0), ("O", 550.0)),
+    )
+    j_es = kg.Job.from_experiment_spec(
+        es,
+        kg.StructureSpec.preset("Cu(111)", radius_A=4.0, depth_A=3.0, l_max=4),
+        kg.ProbeSpec.polar(theta=(0.0, 30.0, 15.0)),
+    )
+    assert abs(j_es.potential.debye_k - 500.0) < 1e-6
+
+    # 5. Capture(tmatrix=True, amplitudes=True) captures real tmatrix & detector_amps
+    j_cap = kg.Job(
+        name="cap_real",
+        sample=kg.StructureSpec.preset("Cu(111)", radius_A=4.0, depth_A=3.0, l_max=4),
+        potential=kg.PotentialSpec.taris(),
+        probe=kg.ProbeSpec.polar(theta=(0.0, 30.0, 15.0)),
+        engine=kg.Engine(method="SingleScattering", device="CPU", precision="FP64"),
+        capture=kg.Capture(tmatrix=True, phase_shifts=True, amplitudes=True),
+    )
+    r_cap, rep_cap = j_cap.run()
+    assert "tmatrix" in r_cap.captured and "detector_amps" in r_cap.captured
+    assert rep_cap.scattering.n_prototypes >= 1
+    assert rep_cap.scattering.optical_theorem_max_violation is not None
+    assert 0.0 <= rep_cap.scattering.optical_theorem_max_violation < 0.1
+
+    # 6. verify_cluster handles z_surf=None, Z=0 empty spheres, 1-atom min_ratio=n/a, NaN panel audit
+    cl_1 = kg.Cluster(np.array([[0.0, 0.0, 0.0]]), ["Cu"], emitter_index=0, l_max=4, z_surf=1.0)
+    vc_1 = verify.verify_cluster(cl_1, allow_above_surface=True)
+    assert "min_ratio=n/a" in vc_1.summary()
+    cl_es = kg.Cluster(
+        np.array([[0.0, 0.0, 0.0], [2.5, 0.0, 0.0], [1.25, 0.0, 0.0]]),
+        ["Cu", "Cu", "X"],
+        emitter_index=0,
+        l_max=4,
+        z_surf=1.5,
+    )
+    vc_es = verify.verify_cluster(cl_es, allow_above_surface=True)
+    assert vc_es.certificate.emitter_cn == 1  # excludes Z=0 empty sphere!
+    vc_es.render_preview(tmp_path / "es_studio.png", backend="studio", dpi=100)
+    assert (tmp_path / "es_studio.png").exists()
+    assert verify.audit_panel_metrics("nan_panel", float("nan")).status == "UNRESOLVED"
+
+    # 7. render_stereographic_rgb supports 1D+1D+2D, transposed meshgrid, and NaN cluster safety
+    th1 = np.linspace(10.0, 70.0, 8)
+    ph1 = np.linspace(0.0, 120.0, 10)
+    vals2 = np.cos(np.radians(th1))[:, None] * (1.0 + 0.3 * np.cos(3.0 * np.radians(ph1))[None, :])
+    rgb_1d2d = kg.viz.render_stereographic_rgb(th1, ph1, vals2, size=80)
+    assert rgb_1d2d.shape == (80, 80, 3)
+    th_xy, ph_xy = np.meshgrid(th1, np.linspace(0.0, 355.0, 12), indexing="xy")
+    vals_xy = np.cos(np.radians(th_xy)) * (1.0 + 0.3 * np.cos(3.0 * np.radians(ph_xy)))
+    rgb_xy = kg.viz.render_stereographic_rgb(th_xy, ph_xy, vals_xy, size=80)
+    assert rgb_xy.shape == (80, 80, 3) and rgb_xy.std() > 5.0
+    rgb_nan = kg.viz.render_cluster_rgb({"positions": [[0.0, 0.0, 0.0], [np.nan, 0.0, 0.0]], "symbols": ["Cu", "Cu"]}, width=64, height=48)
+    assert rgb_nan.shape == (48, 64, 3)
+
+    # 8. Braille stereographic radial profile does not collapse theta to 0
+    from korringa.tui import renderers
+
+    th_g, ph_g = np.meshgrid(np.linspace(0.0, 60.0, 6), np.linspace(0.0, 300.0, 10), indexing="ij")
+    res_mock = {"scan_type": "stereographic", "theta_deg": th_g.ravel(), "phi_deg": ph_g.ravel(), "intensity": np.ones((6, 10))}
+    bp = renderers.plot_result_braille(res_mock, cols=40, rows=8)
+    assert "60" in bp.plain
+
+    # 9. compute_taris_phase_preview reads real R_MT from mt.prototypes
+    pv = builder.compute_taris_phase_preview(builder.TUIState(preset="Cu(111)", radius_A=4.2, depth_A=3.2, l_max=4))
+    assert "R_MT=[" in pv["mt_summary"]
