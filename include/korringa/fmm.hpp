@@ -47,6 +47,7 @@ struct FmmConfig {
     int multipole_order      = 12;   // FMM expansion order p
     double mac_theta         = 0.55; // Multipole acceptance criterion ratio (box_diag / dist)
     double imfp_prune_tau    = 1e-5; // Skip M2L box pairs with exp(-k_i * d_min) < tau
+    double fmm_eps           = 0.0;  // Optional single-knob relative precision (>0 auto-sets p, mac_theta; FMM3D style)
     PrecisionMode precision  = PrecisionMode::MixedFP32_FP64;
     DeviceMode device        = DeviceMode::Auto;
 };

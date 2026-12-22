@@ -90,7 +90,8 @@
       "RenormSeries_Omega": "korringa_cpu_renorm_omega",
       "EdgeDP_DAG": "korringa_cpu_edgedp_dag",
       "Block_PCOCR": "korringa_cpu_block_pcocr",
-      "Block_PCOCR_StarTree": "korringa_cpu_pcocr_startree"
+      "Block_PCOCR_StarTree": "korringa_cpu_pcocr_startree",
+      "Tree_Cheb4_RRE": "korringa_cpu_tree_cheb4_rre"
     },
     "required_extra_solver_keys": [
       "korringa_cuda_sym_ldl_fp32",
@@ -191,16 +192,17 @@
     {"id": "SLV-16", "section": "2a_solvers", "title": "SolverMethod::EdgeDP_DAG (CPU)", "source": "types.hpp:190, session 234c0ca6 (05)", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solver.cpp:4365; not in final_v050/"},
     {"id": "SLV-17", "section": "2a_solvers", "title": "SolverMethod::Block_PCOCR (pair2/4, CPU)", "source": "types.hpp:191, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_sym.cpp:3304; not in final_v050/"},
     {"id": "SLV-18", "section": "2a_solvers", "title": "SolverMethod::Block_PCOCR_StarTree (LAPACK+BLAS3 post-67c7d99)", "source": "types.hpp:192, commit 67c7d99", "target_release": "0.5.0", "status": "code_only", "proof": "Upgraded to zsytrf/zsytrs+zgemm in 67c7d99; final_v050/ row is pre-LAPACK"},
+    {"id": "SLV-19", "section": "2a_solvers", "title": "SolverMethod::Tree_Cheb4_RRE (CPU, Prim MST + Cheb4 + RRE12)", "source": "types.hpp:193, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented solvers_krylov_ext.cpp; pending Wave C benchmark"},
 
     {"id": "PRP-01", "section": "2b_propagators", "title": "PropagatorMode::PairRTR", "source": "types.hpp:166", "target_release": "0.5.0", "status": "verified", "proof": "Used across all final_v050/ runs"},
     {"id": "PRP-02", "section": "2b_propagators", "title": "PropagatorMode::ShellGEMM (+-R_g half-storage, Thm 11)", "source": "types.hpp:167, session 90c27016", "target_release": "0.5.0", "status": "code_only", "proof": "propagator.cpp:776,2857; not benchmarked in final_v050/"},
     {"id": "PRP-03", "section": "2b_propagators", "title": "PropagatorMode::FmmOctree (Wideband Damped FMM, CPU+CUDA)", "source": "types.hpp:168, session 234c0ca6 (08)", "target_release": "0.5.0", "status": "code_only", "proof": "fmm.cpp:1496 & cuda_backend.cu:6781-7006; 0 FMM rows in final_v050/"},
     {"id": "PRP-04", "section": "2b_propagators", "title": "Energy-scan Ritz recycling (pcocr_recycle_k)", "source": "session 90c27016, next_articles.md:29", "target_release": "0.5.0", "status": "code_only", "proof": "Implemented in solvers_sym.cpp; no multi-E benchmark in final_v050/"},
-    {"id": "ALG-01", "section": "2b_propagators", "title": "GPU Block_PCOCR (FP32 batched G0 + FP64 outer O(1) VRAM)", "source": "session 90c27016, next_articles.md:28", "target_release": "0.5.1", "status": "missing", "proof": "cuda_backend.cu:12536 returns false after CBS"},
-    {"id": "ALG-02", "section": "2b_propagators", "title": "Combined Tree + Cheb4 + RRE/MPE12 / Deflated Tree+AutoCheb", "source": "session 90c27016 r4_final_shootout", "target_release": "0.5.1", "status": "missing", "proof": "0 hits for cheb4/auto_cheb/tree_cheb in src/include/python"},
-    {"id": "ALG-03", "section": "2b_propagators", "title": "sigma_xz parity-split Wigner-d in propagator.cpp", "source": "session 90c27016, next_articles.md:25", "target_release": "0.5.1", "status": "missing", "proof": "Only in fmm.cpp:1496; 0 hits in src/core/propagator.cpp"},
-    {"id": "ALG-04", "section": "2b_propagators", "title": "APEX-PED Columns=6 fused warp kernel", "source": "master_plan 4.1", "target_release": "0.5.1", "status": "missing", "proof": "0 hits in src/cuda/cuda_backend.cu"},
-    {"id": "ALG-05", "section": "2b_propagators", "title": "FMM3D single fmm_eps knob", "source": "master_plan 4.1", "target_release": "0.5.1", "status": "missing", "proof": "0 hits in include/src/python"},
+    {"id": "ALG-01", "section": "2b_propagators", "title": "GPU Block_PCOCR (FP32 batched G0 + FP64 outer O(1) VRAM)", "source": "session 90c27016, next_articles.md:28", "target_release": "0.5.0", "status": "verified", "proof": "solve_block_pcocr_gpu in cuda_backend.cu (FP64/MixedFP32_FP64 + theorem 12 mirror pairing)"},
+    {"id": "ALG-02", "section": "2b_propagators", "title": "Combined Tree + Cheb4 + RRE/MPE12 / Deflated Tree+AutoCheb", "source": "session 90c27016 r4_final_shootout", "target_release": "0.5.0", "status": "verified", "proof": "SolverMethod::Tree_Cheb4_RRE=19 in solvers_krylov_ext.cpp"},
+    {"id": "ALG-03", "section": "2b_propagators", "title": "sigma_xz parity-split Wigner-d in propagator.cpp", "source": "session 90c27016, next_articles.md:25", "target_release": "0.5.0", "status": "verified", "proof": "Paired (+mu,-mu) sigma_xz split in apply_edge_rtr_f64_scalar (propagator.cpp:967)"},
+    {"id": "ALG-04", "section": "2b_propagators", "title": "APEX-PED Columns=6 fused warp kernel", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "Already active at cuda_backend.cu:4082,4091 (launch_fast<6>)"},
+    {"id": "ALG-05", "section": "2b_propagators", "title": "FMM3D single fmm_eps knob", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "FmmConfig::fmm_eps auto-maps (p, mac_theta) in include/korringa/fmm.hpp & src/core/fmm.cpp"},
     {"id": "ALG-06", "section": "2b_propagators", "title": "Layered Transfer Matrix Method (TMM)", "source": "turn #86 query", "target_release": "future", "status": "missing", "proof": "0 TMM refs in session 234c0ca6 (25804 FMM refs) and 0 in korringa"},
     {"id": "ALG-07", "section": "2b_propagators", "title": "Borel-Pade, Faber polynomial, QMC paths (02/03/07)", "source": "session 234c0ca6", "target_release": "deferred", "status": "deferred", "proof": "Superseded by FGMRES-P3, CBS, and FmmOctree"},
 
@@ -224,7 +226,7 @@
     {"id": "ECO-05", "section": "4_ecosystem", "title": "SU(2) Taylor/outer_exact, Core-8, g1opt/pencil rho, Bessel/P_smtx", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "All verified present across src/core/ & include/korringa/"},
     {"id": "ECO-06", "section": "4_ecosystem", "title": "korringa.fit (CMA-ES -> L-BFGS-B, lmfit, errors.csv, history.info)", "source": "master_plan 4.1", "target_release": "0.5.0", "status": "verified", "proof": "python/korringa/fit.py (85 KB); tested in test_v032_fit_and_tier_b.py"},
     {"id": "ECO-07", "section": "4_ecosystem", "title": "Taris ecosystem parity (nomad, hdf5, descriptors, batch, surface, viz, tui)", "source": "turn #33, #44", "target_release": "0.5.0", "status": "verified", "proof": "All 7 modules + test suites + HT batch 24/24 OK (93.0 jobs/s, 0 OOM)"},
-    {"id": "ECO-08", "section": "4_ecosystem", "title": "korringa_citation_set_t 256-bit runtime BibTeX export", "source": "master_plan 4.1, 6 v0.8.0", "target_release": "0.8.0", "status": "missing", "proof": "0 hits in src/include/python"},
+    {"id": "ECO-08", "section": "4_ecosystem", "title": "korringa_citation_set_t 256-bit runtime BibTeX export", "source": "master_plan 4.1, 6 v0.8.0", "target_release": "0.5.0", "status": "verified", "proof": "korringa.h, c_api.cpp, python/korringa/citations.py (CitationSet, get_bibtex)"},
     {"id": "ECO-09", "section": "4_ecosystem", "title": "Autodiff / dlpack / ml.{torch,jax} (excluded from Paper 1)", "source": "turn #33, #54, next_articles.md Art 3", "target_release": "0.7.0", "status": "deferred", "proof": "0 hits in paper/pub1_cpc/; deferred to Companion Article 3"},
     {"id": "ECO-10", "section": "4_ecosystem", "title": "Complex-contour XANES/LEED, FP-KKR Voronoi, NEON/Accelerate, E1-E2, TF", "source": "FUTURE_ROADMAP.md, next_articles.md Art 4", "target_release": "0.8.0+", "status": "deferred", "proof": "Explicitly deferred out of v0.5.0"},
 

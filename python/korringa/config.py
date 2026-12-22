@@ -109,6 +109,7 @@ class FmmConfig:
 
     leaf_max_atoms: int = 48
     multipole_order: int = 12
+    fmm_eps: float = 0.0
     mac_theta: float = 0.55
     imfp_prune_tau: float = 1e-5
     precision: str = "mixed"

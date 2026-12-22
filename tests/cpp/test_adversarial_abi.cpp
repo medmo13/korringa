@@ -907,7 +907,7 @@ bool test_invalid_enums() {
     const korringa_solver_options_t base_opts = make_cpu_opts();
     korringa_scan_result_t res = make_empty_result();
 
-    for (int32_t bad_m : {-1, -100, 19, 20, 99, INT32_MIN, INT32_MAX}) {
+    for (int32_t bad_m : {-1, -100, 20, 21, 99, INT32_MIN, INT32_MAX}) {
         korringa_solver_options_t o = base_opts;
         o.method_id = bad_m;
         check_status(korringa_context_run_polar_scan(ctx, 100.0, 2U, theta, phi, &o, &res),

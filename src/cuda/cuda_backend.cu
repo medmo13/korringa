@@ -12393,6 +12393,419 @@ bool solve_reflection_sectors_gpu_impl(const ClusterSpec& cluster,
     return true;
 }
 
+// ============================================================================
+// GPU P_tilde-Native Complex-Symmetric Block PCOCR (pair2/pair4, O(1) VRAM)
+//   - Outer recurrence & exact symmetry check in FP64 (zero restarts)
+//   - Heavy G^0 * u matvec evaluated on GPU via prop_apply_device (FP64 or FP32)
+//   - Ref: Sogabe & Zhang, J. Comput. Appl. Math. 199, 297 (2007)
+// ============================================================================
+namespace {
+bool solve_small_c64_lu_pcocr(int b, int m, const c64* A_in, const c64* B_in, c64* X_out) {
+    std::vector<c64> A(A_in, A_in + static_cast<size_t>(b) * b);
+    std::vector<c64> B(B_in, B_in + static_cast<size_t>(b) * m);
+    for (int k = 0; k < b; ++k) {
+        int piv = k;
+        double mx = std::abs(A[static_cast<size_t>(k) * b + k]);
+        for (int i = k + 1; i < b; ++i) {
+            double v = std::abs(A[static_cast<size_t>(i) * b + k]);
+            if (v > mx) { mx = v; piv = i; }
+        }
+        if (mx < 1e-30 || !std::isfinite(mx)) return false;
+        if (piv != k) {
+            for (int j = k; j < b; ++j) std::swap(A[static_cast<size_t>(k) * b + j], A[static_cast<size_t>(piv) * b + j]);
+            for (int c = 0; c < m; ++c) std::swap(B[static_cast<size_t>(k) * m + c], B[static_cast<size_t>(piv) * m + c]);
+        }
+        c64 inv_d = c64(1.0, 0.0) / A[static_cast<size_t>(k) * b + k];
+        for (int i = k + 1; i < b; ++i) {
+            c64 f = A[static_cast<size_t>(i) * b + k] * inv_d;
+            A[static_cast<size_t>(i) * b + k] = c64(0.0, 0.0);
+            for (int j = k + 1; j < b; ++j) A[static_cast<size_t>(i) * b + j] -= f * A[static_cast<size_t>(k) * b + j];
+            for (int c = 0; c < m; ++c) B[static_cast<size_t>(i) * m + c] -= f * B[static_cast<size_t>(k) * m + c];
+        }
+    }
+    std::fill_n(X_out, static_cast<size_t>(b) * m, c64(0.0, 0.0));
+    for (int i = b - 1; i >= 0; --i) {
+        c64 inv_d = c64(1.0, 0.0) / A[static_cast<size_t>(i) * b + i];
+        for (int c = 0; c < m; ++c) {
+            c64 s = B[static_cast<size_t>(i) * m + c];
+            for (int j = i + 1; j < b; ++j) s -= A[static_cast<size_t>(i) * b + j] * X_out[static_cast<size_t>(j) * m + c];
+            X_out[static_cast<size_t>(i) * m + c] = s * inv_d;
+        }
+    }
+    return true;
+}
+
+bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
+                           const std::vector<int>& atom_lmax_in,
+                           const GpuPropTarget& target,
+                           const TMatrixTable& tmat,
+                           int energy_idx,
+                           const std::vector<DevC64>& t_diag_dev,
+                           const c64* B_row_full,
+                           int q_total,
+                           const SolverConfig& cfg,
+                           double est_rho,
+                           SolverOutput& out) {
+    // Only valid for reciprocal orbital T-matrices (non-magnetic, m-independent)
+    (void)energy_idx;
+    const auto sym_mode = static_cast<TMatrixSymmetry>(tmat.tmatrix_symmetry);
+    if (sym_mode == TMatrixSymmetry::None ||
+        sym_mode == TMatrixSymmetry::ReciprocalKramers) {
+        out.timings.fallback_reason = "gpu_pcocr_nonreciprocal_tmat";
+        return false;
+    }
+    auto t0 = std::chrono::steady_clock::now();
+    const int n_atoms = cluster.n_atoms();
+    const int N = target.near_plan.n_dim;
+    const size_t sz = static_cast<size_t>(N) * q_total;
+
+    std::vector<int> atom_off(n_atoms + 1, 0);
+    std::vector<int> perm(N), active(N, 0);
+    std::vector<double> sgn(N, 1.0);
+    std::vector<c64> t_diag(N), t_inv(N, c64(0.0, 0.0));
+    const double rt_cut = std::max(0.0, cfg.ramsauer_t_cutoff);
+    bool all_inactive = true;
+    int off = 0;
+    for (int a = 0; a < n_atoms; ++a) {
+        atom_off[a] = off;
+        int lmax_a = atom_lmax_in[a];
+        for (int l = 0; l <= lmax_a; ++l) {
+            for (int m = -l; m <= l; ++m) {
+                int r = off + l * (l + 1) + m;
+                int pr = off + l * (l + 1) - m;
+                perm[r] = pr;
+                sgn[r] = (std::abs(m) & 1) ? -1.0 : 1.0;
+                t_diag[r] = c64(t_diag_dev[r].re, t_diag_dev[r].im);
+                if (std::abs(t_diag[r]) >= rt_cut) {
+                    active[r] = 1;
+                    t_inv[r] = c64(1.0, 0.0) / t_diag[r];
+                    all_inactive = false;
+                }
+            }
+        }
+        off += (lmax_a + 1) * (lmax_a + 1);
+    }
+    atom_off[n_atoms] = off;
+    if (all_inactive) {
+        out.n_atoms = n_atoms;
+        out.n_dim = N;
+        out.q_rhs = q_total;
+        out.formulation_used = target.is_reciprocity ? Formulation::Reciprocity : Formulation::Forward;
+        out.C_direct.assign(B_row_full, B_row_full + sz);
+        out.C_total.assign(B_row_full, B_row_full + sz);
+        out.timings.method_used = "Block_PCOCR";
+        out.timings.device_used = "CUDA";
+        out.timings.precision_used = "FP64";
+        out.timings.estimated_spectral_radius = est_rho;
+        return true;
+    }
+
+    if (target.fmm_plan != nullptr && !target.fmm_plan->m2l_pairs.empty()) {
+        (void)ensure_fmm_gpu(*target.fmm_plan, *target.cluster);
+    }
+
+    const bool use_inner_f64 = (cfg.precision == PrecisionMode::FP64);
+    const double eff_tol = (!use_inner_f64 && cfg.precision == PrecisionMode::FP32)
+                               ? std::max(cfg.tol, 1e-6)
+                               : std::max(1e-13, cfg.tol);
+    const int blk_sz = std::clamp(cfg.pcocr_block_size, 1, 4);
+    const int max_it = std::max(20, cfg.max_iters);
+
+    cudaStream_t stream = nullptr;
+    {
+        auto& pool = CudaWorkspacePool::instance();
+        std::lock_guard<std::mutex> lk(pool.mtx);
+        stream = pool.get_stream();
+    }
+
+    const size_t max_blk_sz = static_cast<size_t>(N) * blk_sz;
+    ScopedArena arena(use_inner_f64
+                          ? (2 * ScopedArena::align256(max_blk_sz * sizeof(DevC64)))
+                          : (2 * ScopedArena::align256(max_blk_sz * sizeof(DevC32))));
+    DevC64* d_in64 = use_inner_f64 ? arena.slice<DevC64>(max_blk_sz) : nullptr;
+    DevC64* d_out64 = use_inner_f64 ? arena.slice<DevC64>(max_blk_sz) : nullptr;
+    DevC32* d_in32 = !use_inner_f64 ? arena.slice<DevC32>(max_blk_sz) : nullptr;
+    DevC32* d_out32 = !use_inner_f64 ? arena.slice<DevC32>(max_blk_sz) : nullptr;
+
+    std::vector<DevC64> h_in64, h_out64;
+    std::vector<DevC32> h_in32, h_out32;
+    std::vector<c64> g_tmp;
+
+    auto apply_anat_gpu = [&](const c64* u_in, c64* y_out, int b) {
+        size_t s = static_cast<size_t>(N) * b;
+        g_tmp.resize(s);
+        if (use_inner_f64) {
+            h_in64.resize(s);
+            h_out64.resize(s);
+            for (size_t i = 0; i < s; ++i) h_in64[i] = DevC64(u_in[i].real(), u_in[i].imag());
+            KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_in64, h_in64.data(), s * sizeof(DevC64), cudaMemcpyHostToDevice, stream));
+            prop_apply_device<double, DevC64>(target, d_in64, d_out64, b, false, stream);
+            KORRINGA_CUDA_CHECK(cudaMemcpyAsync(h_out64.data(), d_out64, s * sizeof(DevC64), cudaMemcpyDeviceToHost, stream));
+            KORRINGA_CUDA_CHECK(cudaStreamSynchronize(stream));
+            for (size_t i = 0; i < s; ++i) g_tmp[i] = c64(h_out64[i].re, h_out64[i].im);
+        } else {
+            h_in32.resize(s);
+            h_out32.resize(s);
+            for (size_t i = 0; i < s; ++i) h_in32[i] = DevC32(static_cast<float>(u_in[i].real()), static_cast<float>(u_in[i].imag()));
+            KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_in32, h_in32.data(), s * sizeof(DevC32), cudaMemcpyHostToDevice, stream));
+            prop_apply_device<float, DevC32>(target, d_in32, d_out32, b, false, stream);
+            KORRINGA_CUDA_CHECK(cudaMemcpyAsync(h_out32.data(), d_out32, s * sizeof(DevC32), cudaMemcpyDeviceToHost, stream));
+            KORRINGA_CUDA_CHECK(cudaStreamSynchronize(stream));
+            for (size_t i = 0; i < s; ++i) g_tmp[i] = c64(static_cast<double>(h_out32[i].re), static_cast<double>(h_out32[i].im));
+        }
+        for (int r = 0; r < N; ++r) {
+            int pr = perm[r];
+            double sr = sgn[r];
+            c64* dst = y_out + static_cast<size_t>(r) * b;
+            const c64* us = u_in + static_cast<size_t>(pr) * b;
+            if (!active[pr]) {
+                for (int c = 0; c < b; ++c) dst[c] = sr * us[c];
+            } else {
+                c64 ti = t_inv[pr];
+                const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
+                for (int c = 0; c < b; ++c) dst[c] = sr * (ti * us[c] - gs[c]);
+            }
+        }
+    };
+
+    auto apply_precond = [&](const c64* r_in, c64* z_out, int b) {
+        for (int r = 0; r < N; ++r) {
+            int pr = perm[r];
+            c64 fac = active[r] ? (t_diag[r] * sgn[r]) : c64(sgn[r], 0.0);
+            const c64* src = r_in + static_cast<size_t>(pr) * b;
+            c64* dst = z_out + static_cast<size_t>(r) * b;
+            for (int c = 0; c < b; ++c) dst[c] = fac * src[c];
+        }
+    };
+
+    std::vector<c64> B_nat(sz, c64(0.0, 0.0));
+    if (!target.is_reciprocity) {
+        for (int r = 0; r < N; ++r) {
+            int pr = perm[r];
+            c64 fac = active[pr] ? (sgn[r] * t_inv[pr]) : c64(0.0, 0.0);
+            const c64* src = B_row_full + static_cast<size_t>(pr) * q_total;
+            c64* dst = B_nat.data() + static_cast<size_t>(r) * q_total;
+            for (int c = 0; c < q_total; ++c) dst[c] = fac * src[c];
+        }
+    } else {
+        for (int r = 0; r < N; ++r) {
+            size_t r_off = static_cast<size_t>(r) * q_total;
+            if (active[r]) std::copy_n(B_row_full + r_off, q_total, B_nat.data() + r_off);
+        }
+    }
+
+    std::vector<int> active_cols;
+    for (int c = 0; c < q_total; ++c) {
+        double n2 = 0.0;
+        for (int r = 0; r < N; ++r) n2 += std::norm(B_nat[static_cast<size_t>(r) * q_total + c]);
+        if (std::sqrt(n2) > 1e-30) active_cols.push_back(c);
+    }
+
+    std::vector<c64> Z_out(sz, c64(0.0, 0.0));
+    int max_iters_used = 0;
+    bool all_ok = true;
+
+    auto run_block = [&](const std::vector<c64>& rhs_blk, int b, std::vector<c64>& sol_blk) {
+        size_t s_blk = static_cast<size_t>(N) * b;
+        sol_blk.assign(s_blk, c64(0.0, 0.0));
+        std::vector<c64> R(s_blk), X(s_blk, c64(0.0, 0.0));
+        std::vector<double> csc(b, 1.0), rhs_n(b, 0.0);
+        for (int c = 0; c < b; ++c) {
+            double mx = 0.0;
+            for (int r = 0; r < N; ++r) mx = std::max(mx, std::abs(rhs_blk[static_cast<size_t>(r) * b + c]));
+            csc[c] = (mx > 0.0) ? mx : 1.0;
+            double s2 = 0.0;
+            for (int r = 0; r < N; ++r) {
+                c64 v = rhs_blk[static_cast<size_t>(r) * b + c] / csc[c];
+                R[static_cast<size_t>(r) * b + c] = v;
+                s2 += std::norm(v);
+            }
+            rhs_n[c] = std::sqrt(s2);
+        }
+
+        std::vector<c64> Z(s_blk), W(s_blk), U(s_blk), P(s_blk), Q(s_blk), Y(s_blk);
+        std::vector<c64> Phi(b * b), Psi(b * b), Phi_new(b * b), Alpha(b * b), Beta(b * b);
+        auto sym_dot = [&](const c64* A_v, const c64* B_v, c64* out_bb) {
+            for (int i = 0; i < b; ++i) {
+                for (int j = 0; j < b; ++j) {
+                    c64 s(0.0, 0.0);
+                    for (int r = 0; r < N; ++r) s += A_v[static_cast<size_t>(r) * b + i] * B_v[static_cast<size_t>(r) * b + j];
+                    out_bb[i * b + j] = s;
+                }
+            }
+        };
+
+        apply_precond(R.data(), Z.data(), b);
+        apply_anat_gpu(Z.data(), W.data(), b);
+        apply_precond(W.data(), U.data(), b);
+        P = Z; Q = W; Y = U;
+        sym_dot(Z.data(), W.data(), Phi.data());
+
+        int it_blk = 0;
+        for (int it = 0; it < max_it; ++it) {
+            double max_rel = 0.0;
+            for (int c = 0; c < b; ++c) {
+                double s2 = 0.0;
+                for (int r = 0; r < N; ++r) s2 += std::norm(R[static_cast<size_t>(r) * b + c]);
+                max_rel = std::max(max_rel, std::sqrt(s2) / std::max(1e-30, rhs_n[c]));
+            }
+            if (max_rel <= eff_tol) break;
+            if (!std::isfinite(max_rel)) { all_ok = false; break; }
+            sym_dot(Q.data(), Y.data(), Psi.data());
+            if (!solve_small_c64_lu_pcocr(b, b, Psi.data(), Phi.data(), Alpha.data())) { all_ok = false; break; }
+            for (int r = 0; r < N; ++r) {
+                size_t ro = static_cast<size_t>(r) * b;
+                for (int j = 0; j < b; ++j) {
+                    c64 dx(0.0, 0.0), dr(0.0, 0.0), dz(0.0, 0.0);
+                    for (int k = 0; k < b; ++k) {
+                        c64 akj = Alpha[k * b + j];
+                        dx += P[ro + k] * akj;
+                        dr += Q[ro + k] * akj;
+                        dz += Y[ro + k] * akj;
+                    }
+                    X[ro + j] += dx;
+                    R[ro + j] -= dr;
+                    Z[ro + j] -= dz;
+                }
+            }
+            ++it_blk;
+            apply_anat_gpu(Z.data(), W.data(), b);
+            apply_precond(W.data(), U.data(), b);
+            sym_dot(Z.data(), W.data(), Phi_new.data());
+            max_rel = 0.0;
+            for (int c = 0; c < b; ++c) {
+                double s2 = 0.0;
+                for (int r = 0; r < N; ++r) s2 += std::norm(R[static_cast<size_t>(r) * b + c]);
+                max_rel = std::max(max_rel, std::sqrt(s2) / std::max(1e-30, rhs_n[c]));
+            }
+            if (max_rel <= eff_tol) break;
+            if (!solve_small_c64_lu_pcocr(b, b, Phi.data(), Phi_new.data(), Beta.data())) { all_ok = false; break; }
+            for (int r = 0; r < N; ++r) {
+                size_t ro = static_cast<size_t>(r) * b;
+                c64 np[4], nq[4], ny[4];
+                for (int j = 0; j < b; ++j) {
+                    c64 sp = Z[ro + j], sq = W[ro + j], sy = U[ro + j];
+                    for (int k = 0; k < b; ++k) {
+                        c64 bkj = Beta[k * b + j];
+                        sp += P[ro + k] * bkj;
+                        sq += Q[ro + k] * bkj;
+                        sy += Y[ro + k] * bkj;
+                    }
+                    np[j] = sp; nq[j] = sq; ny[j] = sy;
+                }
+                for (int j = 0; j < b; ++j) { P[ro + j] = np[j]; Q[ro + j] = nq[j]; Y[ro + j] = ny[j]; }
+            }
+            Phi.swap(Phi_new);
+        }
+        max_iters_used = std::max(max_iters_used, it_blk);
+        for (int c = 0; c < b; ++c) {
+            for (int r = 0; r < N; ++r) sol_blk[static_cast<size_t>(r) * b + c] = X[static_cast<size_t>(r) * b + c] * csc[c];
+        }
+    };
+
+    // Smart (+m, -m) mirror pairing (Lean 4 Theorem 12)
+    std::vector<uint8_t> col_done(q_total, 0);
+    for (size_t idx_c = 0; idx_c < active_cols.size() && all_ok; ++idx_c) {
+        int c0 = active_cols[idx_c];
+        if (col_done[c0]) continue;
+        c64 b_pb(0.0, 0.0);
+        double n2 = 0.0;
+        for (int r = 0; r < N; ++r) {
+            c64 v = B_nat[static_cast<size_t>(r) * q_total + c0];
+            b_pb += v * sgn[r] * B_nat[static_cast<size_t>(perm[r]) * q_total + c0];
+            n2 += std::norm(v);
+        }
+        if (n2 > 0.0 && std::abs(b_pb) <= 1e-6 * n2) {
+            int partner = -1;
+            for (size_t j = idx_c + 1; j < active_cols.size(); ++j) {
+                int c1 = active_cols[j];
+                if (col_done[c1]) continue;
+                c64 dot01(0.0, 0.0);
+                double n1_2 = 0.0;
+                for (int r = 0; r < N; ++r) {
+                    dot01 += B_nat[static_cast<size_t>(r) * q_total + c0] * sgn[r] * B_nat[static_cast<size_t>(perm[r]) * q_total + c1];
+                    n1_2 += std::norm(B_nat[static_cast<size_t>(r) * q_total + c1]);
+                }
+                if (n1_2 > 0.0 && std::abs(dot01) > 1e-3 * std::sqrt(n2 * n1_2)) { partner = c1; break; }
+            }
+            std::vector<c64> rhs_pair(static_cast<size_t>(N) * 2), sol_pair;
+            for (int r = 0; r < N; ++r) {
+                rhs_pair[static_cast<size_t>(r) * 2 + 0] = B_nat[static_cast<size_t>(r) * q_total + c0];
+                rhs_pair[static_cast<size_t>(r) * 2 + 1] = (partner >= 0)
+                    ? B_nat[static_cast<size_t>(r) * q_total + partner]
+                    : (sgn[r] * std::conj(B_nat[static_cast<size_t>(perm[r]) * q_total + c0]));
+            }
+            col_done[c0] = 1;
+            if (partner >= 0) col_done[partner] = 1;
+            run_block(rhs_pair, 2, sol_pair);
+            for (int r = 0; r < N; ++r) {
+                Z_out[static_cast<size_t>(r) * q_total + c0] = sol_pair[static_cast<size_t>(r) * 2 + 0];
+                if (partner >= 0) Z_out[static_cast<size_t>(r) * q_total + partner] = sol_pair[static_cast<size_t>(r) * 2 + 1];
+            }
+        }
+    }
+    std::vector<int> rem_cols;
+    for (int c : active_cols) if (!col_done[c]) rem_cols.push_back(c);
+    for (size_t pos = 0; pos < rem_cols.size() && all_ok; pos += static_cast<size_t>(blk_sz)) {
+        int b = static_cast<int>(std::min<size_t>(blk_sz, rem_cols.size() - pos));
+        std::vector<c64> rhs_blk(static_cast<size_t>(N) * b), sol_blk;
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) rhs_blk[static_cast<size_t>(r) * b + c] = B_nat[static_cast<size_t>(r) * q_total + rem_cols[pos + c]];
+        }
+        run_block(rhs_blk, b, sol_blk);
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) Z_out[static_cast<size_t>(r) * q_total + rem_cols[pos + c]] = sol_blk[static_cast<size_t>(r) * b + c];
+        }
+    }
+
+    if (!all_ok) {
+        out.timings.fallback_reason = "gpu_pcocr_breakdown";
+        return false;
+    }
+
+    out.n_atoms = n_atoms;
+    out.n_dim = N;
+    out.q_rhs = q_total;
+    out.formulation_used = target.is_reciprocity ? Formulation::Reciprocity : Formulation::Forward;
+    out.C_direct.assign(B_row_full, B_row_full + sz);
+    out.C_total.assign(sz, c64(0.0, 0.0));
+    if (!target.is_reciprocity) {
+        for (int r = 0; r < N; ++r) {
+            size_t r_off = static_cast<size_t>(r) * q_total;
+            if (!active[r]) {
+                std::copy_n(B_row_full + r_off, q_total, out.C_total.data() + r_off);
+            } else {
+                std::copy_n(Z_out.data() + r_off, q_total, out.C_total.data() + r_off);
+            }
+        }
+    } else {
+        for (int r = 0; r < N; ++r) {
+            int pr = perm[r];
+            c64 fac = active[r] ? (sgn[r] * t_inv[r]) : c64(0.0, 0.0);
+            const c64* zsrc = Z_out.data() + static_cast<size_t>(pr) * q_total;
+            const c64* bsrc = B_row_full + static_cast<size_t>(r) * q_total;
+            c64* dst = out.C_total.data() + static_cast<size_t>(r) * q_total;
+            if (active[r]) {
+                for (int c = 0; c < q_total; ++c) dst[c] = fac * zsrc[c];
+            } else {
+                for (int c = 0; c < q_total; ++c) dst[c] = bsrc[c];
+            }
+        }
+    }
+    double solve_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    out.timings.solve_ms = solve_ms;
+    out.timings.total_ms = solve_ms;
+    out.timings.iterations = max_iters_used;
+    out.timings.estimated_spectral_radius = est_rho;
+    out.timings.method_used = "Block_PCOCR";
+    out.timings.device_used = "CUDA";
+    out.timings.precision_used = use_inner_f64 ? "FP64" : (cfg.precision == PrecisionMode::FP32 ? "FP32" : "MixedFP32_FP64");
+    out.timings.propagator_used = (target.fmm_plan != nullptr) ? "FmmOctree" : "PairRTR";
+    out.timings.fallback_reason = "";
+    return true;
+}
+} // namespace
+
 bool solve_ms_target_gpu_impl(const ClusterSpec& cluster,
                               const std::vector<int>& atom_lmax_in,
                               const GpuPropTarget& target,
@@ -12532,6 +12945,10 @@ bool solve_ms_target_gpu_impl(const ClusterSpec& cluster,
                                 q_total, cfg, warm_solve, est_rho, &col_weights);
             out.timings.precision_used = "FP64";
             solved = true;
+            break;
+        case SolverMethod::Block_PCOCR:
+            solved = solve_block_pcocr_gpu(cluster, atom_lmax_in, target, tmat, energy_idx, t_diag,
+                                           B_solve, q_total, cfg, est_rho, out);
             break;
         default:
             return false;

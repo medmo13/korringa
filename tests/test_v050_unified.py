@@ -52,9 +52,9 @@ def test_version_and_numpy_only_import() -> None:
 
 
 def test_full_19_solver_roster_and_pcocr_run() -> None:
-    assert len(ALL_SOLVERS) == 19
+    assert len(ALL_SOLVERS) == 20
     solvers = korringa.list_solvers()
-    assert len(solvers) == 19
+    assert len(solvers) == 20
     names = {s["enum"] for s in solvers}
     for req in (
         "Auto",
@@ -272,3 +272,62 @@ def test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning() -> None:
         assert r_mx.timings[0]["precision_used"] == "MixedFP32_FP64"
         assert float(r_mx.timings[0]["final_rel_residual"]) < 1e-7
 
+
+
+def test_wave_b_algorithms_and_citations() -> None:
+    import korringa as kp
+    from korringa import metrics
+
+    # 1. Runtime BibTeX citation bitset
+    bib = kp.get_bibtex(["FGMRES_P3_Ord2", "Block_PCOCR", "CBS"], include_fmm=True)
+    for key in ("Korringa1947", "Saad1993", "SogabeZhang2007", "Osnabrugge2016", "GreengardHuang2002"):
+        assert f"@article{{{key}" in bib
+
+    # 2. Low-KE (35 eV) Cu cluster for Tree_Cheb4_RRE & GPU Block_PCOCR
+    a = 3.615
+    h = a / 2.0
+    pts = np.array([
+        [0.0, 0.0, 0.0],
+        [h, h, 0.0], [-h, h, 0.0], [h, -h, 0.0], [-h, -h, 0.0],
+        [h, 0.0, -h], [-h, 0.0, -h], [0.0, h, -h], [0.0, -h, -h],
+        [a, 0.0, 0.0], [-a, 0.0, 0.0], [0.0, a, 0.0], [0.0, -a, 0.0],
+    ], dtype=np.float64)
+    cl = kp.Cluster(pts, ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
+    th = np.array([0.0, 15.0, 30.0, 45.0, 60.0])
+    ph = np.zeros_like(th)
+
+    pot = kp.PotentialConfig(l_max=4, thermal_model="static", include_zpm=False, device="cpu")
+    prop = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
+    post = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device="cpu")
+
+    ref = kp.Simulation(
+        cl, potential_config=pot, propagator_config=prop,
+        solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", tol=1e-10, thermal_tmatrix=False, device="cpu"),
+        post_config=post,
+    ).run(np.array([35.0]), th, ph)
+
+    res_tcr = kp.Simulation(
+        cl, potential_config=pot, propagator_config=prop,
+        solver_config=kp.SolverConfig(formulation="forward", method="tree_cheb4_rre", precision="fp64", tol=1e-9, thermal_tmatrix=False, device="cpu"),
+        post_config=post,
+    ).run(np.array([35.0]), th, ph)
+    assert res_tcr.timings[0]["method_used"] == "Tree_Cheb4_RRE"
+    assert metrics.pendry_r_factor(th, res_tcr.intensity, ref.intensity, vi=4.0) < 1e-8
+
+    # 3. fmm_eps single-knob precision selector
+    fcfg = kp.FmmConfig(fmm_eps=1e-4)
+    assert fcfg.fmm_eps == 1e-4
+
+    # 4. GPU Block_PCOCR (FP64 & MixedFP32_FP64)
+    if bool(kp.gpu_info().get("cuda_available", False)):
+        for prec in ("fp64", "mixed_fp32_fp64"):
+            res_pc = kp.Simulation(
+                cl,
+                potential_config=kp.PotentialConfig(l_max=4, thermal_model="static", include_zpm=False, device="cuda"),
+                propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cuda"),
+                solver_config=kp.SolverConfig(formulation="forward", method="block_pcocr", precision=prec, tol=1e-8, thermal_tmatrix=False, device="cuda"),
+                post_config=kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device="cuda"),
+            ).run(np.array([35.0]), th, ph)
+            assert res_pc.timings[0]["device_used"] == "CUDA"
+            assert res_pc.timings[0]["method_used"] == "Block_PCOCR"
+            assert metrics.pendry_r_factor(th, res_pc.intensity, ref.intensity, vi=4.0) < 1e-8

@@ -59,6 +59,7 @@ ALL_SOLVERS: tuple[str, ...] = (
     "EdgeDP_DAG",
     "Block_PCOCR",
     "Block_PCOCR_StarTree",
+    "Tree_Cheb4_RRE",
 )
 
 

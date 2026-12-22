@@ -146,6 +146,18 @@ KORRINGA_API korringa_status_t korringa_context_run_device_scan(
 
 KORRINGA_API void korringa_scan_result_free(korringa_scan_result_t* res);
 
+/* 256-bit runtime citation bitmask (bit index maps to canonical BibTeX entry). */
+typedef struct korringa_citation_set_t {
+    uint64_t bits[4];
+} korringa_citation_set_t;
+
+/* Writes BibTeX entries for all set bits into `buf` (returns required byte length
+ * excluding NUL terminator; pass buf=NULL, buf_len=0 to query required size). */
+KORRINGA_API size_t korringa_citations_bibtex(
+    const korringa_citation_set_t* set,
+    char* buf,
+    size_t buf_len);
+
 #ifdef __cplusplus
 }
 #endif

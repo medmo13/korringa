@@ -226,7 +226,8 @@ NB_MODULE(_korringa, m) {
         .value("RenormSeries_Omega", SolverMethod::RenormSeries_Omega)
         .value("EdgeDP_DAG", SolverMethod::EdgeDP_DAG)
         .value("Block_PCOCR", SolverMethod::Block_PCOCR)
-        .value("Block_PCOCR_StarTree", SolverMethod::Block_PCOCR_StarTree);
+        .value("Block_PCOCR_StarTree", SolverMethod::Block_PCOCR_StarTree)
+        .value("Tree_Cheb4_RRE", SolverMethod::Tree_Cheb4_RRE);
 
     nb::enum_<DeviceMode>(m, "DeviceMode")
         .value("Auto", DeviceMode::Auto)
@@ -467,6 +468,7 @@ NB_MODULE(_korringa, m) {
         .def(nb::init<>())
         .def_rw("leaf_max_atoms", &FmmConfig::leaf_max_atoms)
         .def_rw("multipole_order", &FmmConfig::multipole_order)
+        .def_rw("fmm_eps", &FmmConfig::fmm_eps)
         .def_rw("mac_theta", &FmmConfig::mac_theta)
         .def_rw("imfp_prune_tau", &FmmConfig::imfp_prune_tau)
         .def_rw("precision", &FmmConfig::precision)

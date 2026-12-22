@@ -42,7 +42,7 @@ PYTHONPATH=python pytest -v \
 ```
 
 - **Pure-Python Guarantees:** Verifies zero heavy optional imports (`scipy`, `ase`, `matplotlib`, `taris`, `nanobind`) at `import korringa`, `KorringaConfig` schema round-trips and validation, pole-free `pendry_rp` / `pendry_rp_2d` / `r_chi`, and `taris.korringa_bundle/v1` convention guards.
-- **Compiled CPU & CUDA Parity:** Tests requiring a CUDA GPU or a live `Taris` installation (`TARIS_PYTHON` or installed `taris`) skip gracefully when unavailable and verify `< 1e-10` CPU/GPU parity, VRAM pool trimming (`trim_workspace_pool()`), and all 18 solvers (19 `SolverMethod` enums including `Auto`) + `Reflection2D` when present.
+- **Compiled CPU & CUDA Parity:** Tests requiring a CUDA GPU or a live `Taris` installation (`TARIS_PYTHON` or installed `taris`) skip gracefully when unavailable and verify `< 1e-10` CPU/GPU parity, VRAM pool trimming (`trim_workspace_pool()`), and all 19 solvers (20 `SolverMethod` enums including `Auto`) + `Reflection2D` when present.
 - **Automated Contract Gate (`CONTRACT.json` + `scripts/check_contract.py`):** Verifies module/symbol wiring, anti-mock E2E test coverage, SSoT docs/license/version/solver-count parity, C++/CUDA scientific citations, benchmark matrix coverage, forbidden patterns, git staging bans, and idle-host guards (`--check-host-idle`). Run `python3 scripts/run_gate.py` for the full unified gate.
 
 ## 3. Tier-A Cross-Code Parity (`Cu`, `Ag`, `MgO` vs `EDAC` / `MsSpec` / `MSCD`)

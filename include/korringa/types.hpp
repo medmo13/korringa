@@ -189,7 +189,8 @@ enum class SolverMethod : int {
     RenormSeries_Omega = 15, // Arnoldi Ritz-hull omega_opt renormalized series
     EdgeDP_DAG         = 16, // 3D DAG nilpotent Edge-DP splitting
     Block_PCOCR        = 17, // P_tilde-native complex-symmetric Block PCOCR (pair2/pair4, O(1) mem)
-    Block_PCOCR_StarTree = 18 // StarRoot(Shell-1) symmetric LDL^T + Block PCOCR (RTR & FMM)
+    Block_PCOCR_StarTree = 18, // StarRoot(Shell-1) symmetric LDL^T + Block PCOCR (RTR & FMM)
+    Tree_Cheb4_RRE       = 19  // Prim MST Tree + 4-node Chebyshev damping + Vector RRE(12)
 };
 
 enum class DeviceMode : int {

@@ -2278,11 +2278,20 @@ SOLVER_CATALOG: Dict[int, Dict[str, Any]] = {
         "best_regime": "StarRoot(Shell-1) symmetric LDL^T spanning-tree + Block PCOCR (RTR & FMM, low-KE)",
         "memory_scaling": "O(N_dim * b + N_atoms * n_ch^2)",
     },
+    19: {
+        "id": 19,
+        "name": "tree_cheb4_rre",
+        "enum": "Tree_Cheb4_RRE",
+        "aliases": ["tree_cheb4_rre", "treecheb4rre", "tree_cheb_rre", "cheb4_rre"],
+        "category": "krylov_tree_series",
+        "best_regime": "Prim MST spanning tree + 4-node damped Chebyshev + RRE(12) (extreme low-KE rho > 1)",
+        "memory_scaling": "O(N_dim * 13 + N_atoms * n_ch^2)",
+    },
 }
 
 
 def list_solvers() -> List[Dict[str, Any]]:
-    """Return metadata records for all 19 registered multiple-scattering solvers (0..18)."""
+    """Return metadata records for all 20 registered multiple-scattering solvers (0..19)."""
     return [dict(SOLVER_CATALOG[k]) for k in sorted(SOLVER_CATALOG)]
 
 
@@ -3134,7 +3143,12 @@ __all__ = [
     "build_report",
     "run_workflow",
     "detect_surface_point_group",
+    "CitationSet",
+    "get_bibtex",
 ]
+
+
+from .citations import CitationSet, get_bibtex  # noqa: E402
 
 
 def detect_surface_point_group(

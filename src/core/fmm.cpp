@@ -4402,10 +4402,28 @@ std::shared_ptr<FmmPlan> build_fmm_plan(const ClusterSpec& cluster,
     auto t0 = std::chrono::steady_clock::now();
     auto plan = std::make_shared<FmmPlan>();
 
+    // Single-knob FMM3D-style precision selector: when fmm_eps > 0, auto-choose (p, mac_theta)
+    FmmConfig eff_fmm_cfg = fmm_cfg;
+    if (eff_fmm_cfg.fmm_eps > 0.0) {
+        if (eff_fmm_cfg.fmm_eps <= 1e-6) {
+            eff_fmm_cfg.multipole_order = std::max(eff_fmm_cfg.multipole_order, 14);
+            eff_fmm_cfg.mac_theta = std::min(eff_fmm_cfg.mac_theta, 0.45);
+        } else if (eff_fmm_cfg.fmm_eps <= 1e-4) {
+            eff_fmm_cfg.multipole_order = 12;
+            eff_fmm_cfg.mac_theta = 0.55;
+        } else if (eff_fmm_cfg.fmm_eps <= 1e-3) {
+            eff_fmm_cfg.multipole_order = 10;
+            eff_fmm_cfg.mac_theta = 0.60;
+        } else {
+            eff_fmm_cfg.multipole_order = 8;
+            eff_fmm_cfg.mac_theta = 0.65;
+        }
+    }
+
     int n_atoms = cluster.n_atoms();
     plan->n_atoms = n_atoms;
     plan->k_tilde = k_tilde;
-    plan->max_p = std::clamp(fmm_cfg.multipole_order, 0, 31);
+    plan->max_p = std::clamp(eff_fmm_cfg.multipole_order, 0, 31);
     plan->atom_lmax.resize(n_atoms);
     plan->atom_offset.assign(n_atoms + 1, 0);
 
@@ -4577,7 +4595,7 @@ std::shared_ptr<FmmPlan> build_fmm_plan(const ClusterSpec& cluster,
     }
 
     // 2. Dual-Tree Partition of ALL pairs (A, B) into Disjoint U-list and M2L V-list
-    double mac_theta = std::clamp(fmm_cfg.mac_theta, 0.1, 0.99);
+    double mac_theta = std::clamp(eff_fmm_cfg.mac_theta, 0.1, 0.99);
     double k_r = std::abs(k_tilde.real());
     double k_i = k_tilde.imag();
     double max_pair_bound = 0.0;

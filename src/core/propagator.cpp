@@ -963,26 +963,88 @@ void apply_edge_rtr_f64_scalar(int table_lmax,
         }
     }
 
-    // Step 1: Rotate x_rot -> v via d(beta)^T
+    // Step 1: Rotate x_rot -> v via sigma_xz parity-split d(beta)^T
+    // Exploits d^l_{-m, -mu}(beta) = (-1)^{m - mu} d^l_{m, mu}(beta) to pair (+m, -m)
+    // and compute v(+mu), v(-mu) simultaneously with ~2x fewer multiplies for l >= 1.
     for (int l = 0; l <= l_eff; ++l) {
-        const double* d_blk = d_tab + math::wigner_d_offset(l);
-        int dim = 2 * l + 1;
         int L_base = l * l;
-        for (int mu = -l; mu <= l; ++mu) {
-            int abs_mu = std::abs(mu);
-            int v_idx = axial_ml_offset(l_eff, mu) + (l - abs_mu);
+        if (l == 0) {
+            int v_idx = axial_ml_offset(l_eff, 0);
             double* vr = sc.v_re.data() + static_cast<size_t>(v_idx) * scratch_stride;
             double* vi = sc.v_im.data() + static_cast<size_t>(v_idx) * scratch_stride;
-            std::fill_n(vr, q, 0.0);
-            std::fill_n(vi, q, 0.0);
-            int mu_col = mu + l;
-            for (int m_off = 0; m_off < dim; ++m_off) {
-                double dval = d_blk[m_off * dim + mu_col];
-                const double* xr = sc.xrot_re.data() + static_cast<size_t>(L_base + m_off) * scratch_stride;
-                const double* xi = sc.xrot_im.data() + static_cast<size_t>(L_base + m_off) * scratch_stride;
+            const double* xr = sc.xrot_re.data() + static_cast<size_t>(L_base) * scratch_stride;
+            const double* xi = sc.xrot_im.data() + static_cast<size_t>(L_base) * scratch_stride;
+            std::copy_n(xr, q, vr);
+            std::copy_n(xi, q, vi);
+            continue;
+        }
+        const double* d_blk = d_tab + math::wigner_d_offset(l);
+        int dim = 2 * l + 1;
+        // mu = 0: d^l_{-m, 0} = (-1)^m d^l_{m, 0}
+        {
+            double* v0r = sc.v_re.data() + static_cast<size_t>(axial_ml_offset(l_eff, 0) + l) * scratch_stride;
+            double* v0i = sc.v_im.data() + static_cast<size_t>(axial_ml_offset(l_eff, 0) + l) * scratch_stride;
+            double d0 = d_blk[l * dim + l];
+            const double* x0r = sc.xrot_re.data() + static_cast<size_t>(L_base + l) * scratch_stride;
+            const double* x0i = sc.xrot_im.data() + static_cast<size_t>(L_base + l) * scratch_stride;
+            for (int c = 0; c < q; ++c) {
+                v0r[c] = d0 * x0r[c];
+                v0i[c] = d0 * x0i[c];
+            }
+            for (int m = 1; m <= l; ++m) {
+                double dm = d_blk[(m + l) * dim + l];
+                double sgn = (m & 1) ? -1.0 : 1.0;
+                const double* xpr = sc.xrot_re.data() + static_cast<size_t>(L_base + (m + l)) * scratch_stride;
+                const double* xpi = sc.xrot_im.data() + static_cast<size_t>(L_base + (m + l)) * scratch_stride;
+                const double* xmr = sc.xrot_re.data() + static_cast<size_t>(L_base + (-m + l)) * scratch_stride;
+                const double* xmi = sc.xrot_im.data() + static_cast<size_t>(L_base + (-m + l)) * scratch_stride;
                 for (int c = 0; c < q; ++c) {
-                    vr[c] += dval * xr[c];
-                    vi[c] += dval * xi[c];
+                    v0r[c] += dm * (xpr[c] + sgn * xmr[c]);
+                    v0i[c] += dm * (xpi[c] + sgn * xmi[c]);
+                }
+            }
+        }
+        // mu = 1..l paired (+mu, -mu) via even/odd sigma_xz parity blocks
+        for (int mu = 1; mu <= l; ++mu) {
+            double* vpr = sc.v_re.data() + static_cast<size_t>(axial_ml_offset(l_eff, mu) + (l - mu)) * scratch_stride;
+            double* vpi = sc.v_im.data() + static_cast<size_t>(axial_ml_offset(l_eff, mu) + (l - mu)) * scratch_stride;
+            double* vmr = sc.v_re.data() + static_cast<size_t>(axial_ml_offset(l_eff, -mu) + (l - mu)) * scratch_stride;
+            double* vmi = sc.v_im.data() + static_cast<size_t>(axial_ml_offset(l_eff, -mu) + (l - mu)) * scratch_stride;
+            double sgn_mu = (mu & 1) ? -1.0 : 1.0;
+            double d0p = d_blk[l * dim + (mu + l)];
+            const double* x0r = sc.xrot_re.data() + static_cast<size_t>(L_base + l) * scratch_stride;
+            const double* x0i = sc.xrot_im.data() + static_cast<size_t>(L_base + l) * scratch_stride;
+            for (int c = 0; c < q; ++c) {
+                double er = d0p * x0r[c];
+                double ei = d0p * x0i[c];
+                vpr[c] = er;
+                vpi[c] = ei;
+                vmr[c] = sgn_mu * er;
+                vmi[c] = sgn_mu * ei;
+            }
+            for (int m = 1; m <= l; ++m) {
+                double sgn_m = (m & 1) ? -1.0 : 1.0;
+                double dp = d_blk[(m + l) * dim + (mu + l)];
+                double dm = d_blk[(-m + l) * dim + (mu + l)];
+                double d_even = 0.5 * (dp + sgn_m * dm);
+                double d_odd  = 0.5 * (dp - sgn_m * dm);
+                const double* xpr = sc.xrot_re.data() + static_cast<size_t>(L_base + (m + l)) * scratch_stride;
+                const double* xpi = sc.xrot_im.data() + static_cast<size_t>(L_base + (m + l)) * scratch_stride;
+                const double* xmr = sc.xrot_re.data() + static_cast<size_t>(L_base + (-m + l)) * scratch_stride;
+                const double* xmi = sc.xrot_im.data() + static_cast<size_t>(L_base + (-m + l)) * scratch_stride;
+                for (int c = 0; c < q; ++c) {
+                    double ep_r = xpr[c] + sgn_m * xmr[c];
+                    double ep_i = xpi[c] + sgn_m * xmi[c];
+                    double om_r = xpr[c] - sgn_m * xmr[c];
+                    double om_i = xpi[c] - sgn_m * xmi[c];
+                    double e_r = d_even * ep_r;
+                    double e_i = d_even * ep_i;
+                    double o_r = d_odd * om_r;
+                    double o_i = d_odd * om_i;
+                    vpr[c] += e_r + o_r;
+                    vpi[c] += e_i + o_i;
+                    vmr[c] += sgn_mu * (e_r - o_r);
+                    vmi[c] += sgn_mu * (e_i - o_i);
                 }
             }
         }

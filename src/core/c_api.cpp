@@ -125,6 +125,9 @@ int32_t method_name_to_code(const std::string& name, SolverMethod requested) noe
     if (name == "Block_PCOCR_StarTree") {
         return static_cast<int32_t>(SolverMethod::Block_PCOCR_StarTree);
     }
+    if (name == "Tree_Cheb4_RRE") {
+        return static_cast<int32_t>(SolverMethod::Tree_Cheb4_RRE);
+    }
     if (name == "Reflection2D") return static_cast<int32_t>(SolverMethod::DenseLU);
     return static_cast<int32_t>(requested);
 }
@@ -152,7 +155,7 @@ korringa_status_t parse_solver_options(const korringa_solver_options_t* opts,
         return st;
     }
 
-    if (o.method_id < 0 || o.method_id > static_cast<int32_t>(SolverMethod::Block_PCOCR_StarTree)) {
+    if (o.method_id < 0 || o.method_id > static_cast<int32_t>(SolverMethod::Tree_Cheb4_RRE)) {
         set_last_error("korringa_solver_options_t::method_id out of range");
         return KORRINGA_STATUS_INVALID_ARGUMENT;
     }
@@ -776,6 +779,39 @@ KORRINGA_API void korringa_scan_result_free(korringa_scan_result_t* res) {
     }
     std::memset(res, 0, capped);
     res->struct_size = sz;
+}
+
+KORRINGA_API size_t korringa_citations_bibtex(
+    const korringa_citation_set_t* set,
+    char* buf,
+    size_t buf_len) {
+    static const char* const kEntries[] = {
+        "@article{Korringa1947,\n  author={Korringa, J.},\n  journal={Physica},\n  volume={13},\n  pages={392},\n  year={1947}\n}\n",
+        "@article{KohnRostoker1954,\n  author={Kohn, W. and Rostoker, N.},\n  journal={Phys. Rev.},\n  volume={94},\n  pages={1111},\n  year={1954}\n}\n",
+        "@article{Pendry1976,\n  author={Pendry, J. B.},\n  journal={Surf. Sci.},\n  volume={57},\n  pages={679},\n  year={1976}\n}\n",
+        "@article{BartonShirley1985,\n  author={Barton, J. J. and Shirley, D. A.},\n  journal={Phys. Rev. B},\n  volume={32},\n  pages={1892},\n  year={1985}\n}\n",
+        "@article{RehrAlbers1990,\n  author={Rehr, J. J. and Albers, R. C.},\n  journal={Phys. Rev. B},\n  volume={41},\n  pages={8139},\n  year={1990}\n}\n",
+        "@article{Brouder1988,\n  author={Brouder, C.},\n  journal={J. Phys. C},\n  volume={21},\n  pages={5075},\n  year={1988}\n}\n",
+        "@article{Saad1993,\n  author={Saad, Y.},\n  journal={SIAM J. Sci. Comput.},\n  volume={14},\n  pages={461},\n  year={1993}\n}\n",
+        "@article{GreengardHuang2002,\n  author={Greengard, L. and Huang, J.},\n  journal={J. Comput. Phys.},\n  volume={180},\n  pages={642},\n  year={2002}\n}\n",
+        "@article{SogabeZhang2007,\n  author={Sogabe, T. and Zhang, S.-L.},\n  journal={J. Comput. Appl. Math.},\n  volume={199},\n  pages={297},\n  year={2007}\n}\n",
+        "@article{Osnabrugge2016,\n  author={Osnabrugge, G. and Leedumrongwatthanakun, S. and Vellekoop, I. M.},\n  journal={J. Comput. Phys.},\n  volume={322},\n  pages={113},\n  year={2016}\n}\n",
+    };
+    const size_t n_entries = sizeof(kEntries) / sizeof(kEntries[0]);
+    std::string out;
+    if (set != nullptr) {
+        for (size_t i = 0; i < n_entries; ++i) {
+            if ((set->bits[i / 64] & (uint64_t{1} << (i % 64))) != 0U) {
+                out += kEntries[i];
+            }
+        }
+    }
+    if (buf != nullptr && buf_len > 0U) {
+        const size_t copy_n = std::min(out.size(), buf_len - 1U);
+        std::memcpy(buf, out.data(), copy_n);
+        buf[copy_n] = '\0';
+    }
+    return out.size();
 }
 
 } // extern "C"

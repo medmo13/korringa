@@ -203,9 +203,9 @@ class TestAllSolvers(unittest.TestCase):
 
     def test_01_list_solvers_catalog_complete(self) -> None:
         solvers = kp.list_solvers()
-        self.assertEqual(len(solvers), 19)
+        self.assertEqual(len(solvers), 20)
         ids = [s["id"] for s in solvers]
-        self.assertEqual(ids, list(range(19)))
+        self.assertEqual(ids, list(range(20)))
         names = [s["name"] for s in solvers]
         for required in (
             "auto",

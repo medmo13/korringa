@@ -279,6 +279,7 @@ std::string method_to_string(SolverMethod m) {
         case SolverMethod::EdgeDP_DAG: return "EdgeDP_DAG";
         case SolverMethod::Block_PCOCR: return "Block_PCOCR";
         case SolverMethod::Block_PCOCR_StarTree: return "Block_PCOCR_StarTree";
+        case SolverMethod::Tree_Cheb4_RRE: return "Tree_Cheb4_RRE";
         default: return "Unknown";
     }
 }
@@ -3251,6 +3252,10 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
             out = solve_block_pcocr_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
                                         is_reciprocity, true, x_init);
             break;
+        case SolverMethod::Tree_Cheb4_RRE:
+            out = solve_tree_cheb4_rre_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
+                                           is_reciprocity, x_init);
+            break;
         default:
             throw std::invalid_argument("solve_ms: unsupported SolverMethod");
     }
@@ -3303,8 +3308,10 @@ bool try_forward_gpu_solve(const ClusterSpec& cluster,
 
     const bool use_fmm = (fmm_plan != nullptr);
     const bool is_sym_ldl = (cfg.method == SolverMethod::SymLDL);
-    // Extended CPU-only solvers (COCG..EdgeDP_DAG) always dispatch through dispatch_cpu_solver.
-    if (static_cast<int>(cfg.method) >= static_cast<int>(SolverMethod::COCG)) {
+    // Extended CPU-only solvers (COCG..EdgeDP_DAG, Block_PCOCR_StarTree, Tree_Cheb4_RRE)
+    // always dispatch through dispatch_cpu_solver; Block_PCOCR & SymLDL have CUDA paths.
+    if (static_cast<int>(cfg.method) >= static_cast<int>(SolverMethod::COCG) &&
+        cfg.method != SolverMethod::Block_PCOCR) {
         if (fail_reason_out) *fail_reason_out = "gpu_unsupported_method";
         return false;
     }
@@ -3391,7 +3398,8 @@ bool try_reciprocity_gpu_solve(const ClusterSpec& cluster,
                                std::string* fail_reason_out = nullptr) {
     validate_tmat_finite(cluster, lay, tmat, energy_idx, cfg.thermal_tmatrix);
     if (!resolve_use_gpu(cfg.device, lay.n_dim)) return false;
-    if (static_cast<int>(cfg.method) >= static_cast<int>(SolverMethod::SymLDL)) {
+    if (static_cast<int>(cfg.method) >= static_cast<int>(SolverMethod::SymLDL) &&
+        cfg.method != SolverMethod::Block_PCOCR) {
         if (fail_reason_out) *fail_reason_out = "gpu_reciprocity_unsupported_method";
         return false;
     }

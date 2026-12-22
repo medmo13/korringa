@@ -260,6 +260,19 @@ bool extrapolate_vector_mpe_rre(const c64* seq,
                                 std::vector<c64>& out,
                                 double* cond_est = nullptr);
 
+/// Prim MST Spanning-Tree + 4-node Chebyshev-damped iteration + Vector RRE(12)
+/// (with FGMRES_Tree polish if pathological high-rho cycles stall).
+SolverOutput solve_tree_cheb4_rre_cpu(const ClusterSpec& cluster,
+                                      const RTRPlan* rtr_plan,
+                                      const FmmPlan* fmm_plan,
+                                      const TMatrixTable& tmat,
+                                      int energy_idx,
+                                      const c64* B,
+                                      int q_rhs,
+                                      const SolverConfig& cfg,
+                                      bool adjoint_transpose,
+                                      const c64* X_init = nullptr);
+
 /// Surface point-group symmetry descriptor detected around an emitter atom.
 /// Supports C_6v (12), C_4v (8), C_3v (6), C_2v (4), C_s (2), and C_1 (1).
 struct PointGroupInfo {

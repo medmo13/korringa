@@ -445,6 +445,9 @@ SolverMethod parse_enum_str<SolverMethod>(const std::string& t, const char* name
     if (t == "blockpcocrstartree" || t == "pcocrstartree" || t == "startree") {
         return SolverMethod::Block_PCOCR_StarTree;
     }
+    if (t == "treecheb4rre" || t == "treechebrre" || t == "cheb4rre") {
+        return SolverMethod::Tree_Cheb4_RRE;
+    }
     throw std::invalid_argument(std::string("Unknown ") + name + ": " + t);
 }
 
@@ -858,6 +861,7 @@ FmmConfig parse_fmm_cfg(PyObject* obj) {
     if (!obj || obj == Py_None) return cfg;
     cfg.leaf_max_atoms = opt_int(obj, "leaf_max_atoms", cfg.leaf_max_atoms);
     cfg.multipole_order = opt_int(obj, "multipole_order", cfg.multipole_order);
+    cfg.fmm_eps = opt_double(obj, "fmm_eps", cfg.fmm_eps);
     cfg.mac_theta = opt_double(obj, "mac_theta", cfg.mac_theta);
     cfg.imfp_prune_tau = opt_double(obj, "imfp_prune_tau", cfg.imfp_prune_tau);
     if (PyRef v = get_item_opt(obj, "precision")) cfg.precision = parse_enum_obj(v.get(), cfg.precision, "precision");

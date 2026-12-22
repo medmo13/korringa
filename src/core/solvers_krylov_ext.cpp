@@ -1165,4 +1165,144 @@ SolverOutput solve_fgmres_pmultigrid_cpu(const ClusterSpec& cluster,
                            res.iterations, res.restarts, precond_ms, t0, "FGMRES_PMultigrid");
 }
 
+// ============================================================================
+// Public: Spanning-Tree + 4-Node Chebyshev Damping + Vector RRE(12)
+//         (Ref: Smith, Ford & Sidi, SIAM Rev. 29, 199 (1987); Saad 1993)
+// ============================================================================
+
+SolverOutput solve_tree_cheb4_rre_cpu(const ClusterSpec& cluster,
+                                      const RTRPlan* rtr_plan,
+                                      const FmmPlan* fmm_plan,
+                                      const TMatrixTable& tmat,
+                                      int energy_idx,
+                                      const c64* B,
+                                      int q_rhs,
+                                      const SolverConfig& cfg,
+                                      bool adjoint_transpose,
+                                      const c64* X_init) {
+    auto t0 = std::chrono::steady_clock::now();
+    AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
+    const int N = lay.n_dim;
+    const size_t sz = static_cast<size_t>(N) * q_rhs;
+    if (N == 0 || q_rhs == 0) {
+        return make_empty_output(lay, rtr_plan, fmm_plan, q_rhs, adjoint_transpose, "Tree_Cheb4_RRE");
+    }
+
+    std::vector<c64> t_diag = build_t_diag_local(cluster, lay, tmat, energy_idx, cfg.thermal_tmatrix);
+    auto tp0 = std::chrono::steady_clock::now();
+    SpanningTreePrecond tree;
+    tree.build(cluster, lay, rtr_plan, fmm_plan, t_diag, adjoint_transpose);
+    double precond_ms = std::chrono::duration<double, std::milli>(
+                            std::chrono::steady_clock::now() - tp0).count();
+
+    std::vector<c64> X(sz, c64(0.0, 0.0));
+    if (X_init != nullptr) std::copy_n(X_init, sz, X.data());
+    std::vector<c64> best_X = X;
+    std::vector<c64> R(sz), Z(sz), tmp1, tmp2;
+
+    auto rel_norm = [&](const std::vector<c64>& v, double denom) -> double {
+        double s2 = 0.0;
+        for (size_t i = 0; i < sz; ++i) s2 += std::norm(v[i]);
+        return std::sqrt(s2) / std::max(1e-30, denom);
+    };
+    double b_norm = 0.0;
+    for (size_t i = 0; i < sz; ++i) b_norm += std::norm(B[i]);
+    b_norm = std::sqrt(b_norm);
+    if (b_norm <= 1e-30) {
+        return finalize_output(cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx, B, q_rhs,
+                               std::move(best_X), adjoint_transpose, 0.0,
+                               0, 0, precond_ms, t0, "Tree_Cheb4_RRE");
+    }
+
+    // Initial residual
+    eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q_rhs, adjoint_transpose, B, X.data(), R.data(), tmp1, tmp2);
+    double best_res = rel_norm(R, b_norm);
+    double cur_res = best_res;
+
+    // 4-node damped Chebyshev cycle weights + RRE(12) window
+    static constexpr int kWin = 12;
+    static constexpr int kMaxCycles = 6;
+    static constexpr double kChebBase[4] = {0.502, 0.628, 0.816, 0.962};
+    double damp = 1.0;
+    int total_iters = 0;
+    int cycles = 0;
+    std::vector<c64> seq;
+    seq.reserve(static_cast<size_t>(kWin + 1) * sz);
+    std::vector<c64> X_ext, R_ext(sz);
+
+    while (cycles < kMaxCycles && best_res > cfg.tol && total_iters < std::max(24, cfg.max_iters)) {
+        seq.clear();
+        seq.insert(seq.end(), X.begin(), X.end());
+        int n_terms = 1;
+        for (int j = 0; j < kWin; ++j) {
+            tree.apply(R.data(), Z.data(), q_rhs);
+            const double w = damp * kChebBase[j & 3];
+            for (size_t i = 0; i < sz; ++i) X[i] += w * Z[i];
+            ++total_iters;
+            eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q_rhs, adjoint_transpose, B, X.data(), R.data(), tmp1, tmp2);
+            cur_res = rel_norm(R, b_norm);
+            if (!std::isfinite(cur_res)) {
+                // Step blew up; damp and break window to extrapolate finite iterates
+                damp = std::max(0.15, damp * 0.5);
+                X = best_X;
+                break;
+            }
+            if (cur_res < best_res) {
+                best_res = cur_res;
+                best_X = X;
+            }
+            seq.insert(seq.end(), X.begin(), X.end());
+            ++n_terms;
+            if (cur_res <= cfg.tol) break;
+            if (cur_res > 20.0 * std::max(1.0, best_res)) {
+                damp = std::max(0.15, damp * 0.5);
+                break;
+            }
+        }
+        ++cycles;
+        if (best_res <= cfg.tol) break;
+        if (n_terms >= 3 && sz <= static_cast<size_t>(std::numeric_limits<int>::max())) {
+            double cond_est = 0.0;
+            bool ok = extrapolate_vector_mpe_rre(
+                seq.data(), n_terms, static_cast<int>(sz), /*mode=RRE*/ 3, X_ext, &cond_est);
+            if (ok && X_ext.size() == sz) {
+                eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q_rhs, adjoint_transpose, B, X_ext.data(), R_ext.data(), tmp1, tmp2);
+                double r_ext = rel_norm(R_ext, b_norm);
+                if (std::isfinite(r_ext) && r_ext < best_res) {
+                    best_res = r_ext;
+                    best_X = X_ext;
+                    X = X_ext;
+                    R = R_ext;
+                    continue;
+                }
+            }
+        }
+        X = best_X;
+        eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q_rhs, adjoint_transpose, B, X.data(), R.data(), tmp1, tmp2);
+    }
+
+    std::string fb_reason;
+    if (best_res > cfg.tol) {
+        // Warm-started FGMRES_Tree polish reusing the exact same SpanningTreePrecond
+        auto pre = [&](const c64* r_in, c64* z_out, int q_cur) {
+            tree.apply(r_in, z_out, q_cur);
+        };
+        FgmresResult res = run_fgmres_cgs2(rtr_plan, fmm_plan, t_diag, N, q_rhs,
+                                           adjoint_transpose, B, best_X.data(), cfg, pre);
+        if (std::isfinite(res.rel_residual) && res.rel_residual < best_res) {
+            best_X = std::move(res.X_row);
+            best_res = res.rel_residual;
+            total_iters += res.iterations;
+            cycles += res.restarts;
+            fb_reason = "tree_cheb4_rre_polish_fgmres";
+        }
+    }
+
+    SolverOutput out = finalize_output(cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx, B, q_rhs,
+                                       std::move(best_X), adjoint_transpose, best_res,
+                                       total_iters, cycles, precond_ms, t0, "Tree_Cheb4_RRE");
+    out.timings.fallback_reason = fb_reason;
+    return out;
+}
+
 } // namespace korringa
