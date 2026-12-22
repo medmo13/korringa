@@ -24,7 +24,7 @@ Welcome to the **`korringa v0.5.0`** Wiki mirror — a modern C++20 / SIMD / opt
 - [Taris Interoperability](../taris.md)
 - [API Reference](../api.md)
 - [Verification, Testing & Contract Gate](../verification.md)
-- [Changelog](../../CHANGELOG.md)
+- [Changelog](https://github.com/medmo13/korringa/blob/main/CHANGELOG.md)
 
 ## Verification Gates
 
