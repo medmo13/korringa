@@ -1,3 +1,5 @@
+> **Fresh `v0.5.0` Grounded Results (Dec 22, 2026):** See [`benchmarks/grounded/final_v050/solver_scaling.json`](grounded/final_v050/solver_scaling.json) (`159` rows covering all `19` non-Auto solvers, `ShellGEMM`, CPU/CUDA `FmmOctree` up to `N=10,000`, low-KE `35 eV`), [`fig_solver_scaling.png`](grounded/final_v050/fig_solver_scaling.png), and [`thermal_audit.json`](grounded/final_v050/thermal_audit.json). The legacy Dec 5 report below is retained for historical reference only.
+
 # korringa Comprehensive Verification, Physics & Scaling Benchmark Report
 
 ## 1. Testbed & Baselines
