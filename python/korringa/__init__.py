@@ -3149,6 +3149,26 @@ __all__ = [
     "detect_surface_point_group",
     "CitationSet",
     "get_bibtex",
+    # Verification contracts, algebraic beamlines & verified scan operators
+    "verify",
+    "UnpolarizedBeam",
+    "FixedLinearPol",
+    "GoniometerLinearPol",
+    "CircularBeam",
+    "Beamline",
+    "AttenuationOwner",
+    "ExperimentSpec",
+    "ClusterCertificate",
+    "VerifiedCluster",
+    "verify_cluster",
+    "guard_external_attenuation",
+    "verify_phase_export",
+    "shift_energy_padded",
+    "select_polar_ring",
+    "extract_measured_sector",
+    "PanelAudit",
+    "audit_panel_metrics",
+    "render_curves_all",
 ]
 
 
@@ -3174,4 +3194,25 @@ from .workflow import (  # noqa: E402
     Sample,
     build_report,
     run_workflow,
+)
+from . import verify  # noqa: E402
+from .verify import (  # noqa: E402
+    AttenuationOwner,
+    Beamline,
+    CircularBeam,
+    ClusterCertificate,
+    ExperimentSpec,
+    FixedLinearPol,
+    GoniometerLinearPol,
+    PanelAudit,
+    UnpolarizedBeam,
+    VerifiedCluster,
+    audit_panel_metrics,
+    extract_measured_sector,
+    guard_external_attenuation,
+    render_curves_all,
+    select_polar_ring,
+    shift_energy_padded,
+    verify_cluster,
+    verify_phase_export,
 )
