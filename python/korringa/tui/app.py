@@ -541,7 +541,11 @@ if _TEXTUAL_AVAILABLE:
                                     with Vertical():
                                         yield Label("XC model", classes="ctrl-label")
                                         yield Select(
-                                            [(x, x) for x in XC_MODELS],
+                                            [
+                                                ("HL Complex", "hedin_lundqvist_complex"),
+                                                ("HL Real", "hedin_lundqvist_real"),
+                                                ("Xα (Slater)", "xalpha"),
+                                            ],
                                             value=s.xc_model,
                                             allow_blank=False,
                                             id="sel-xc",
@@ -565,10 +569,24 @@ if _TEXTUAL_AVAILABLE:
                                     with Vertical():
                                         yield Label("V₀ inner pot (eV)", classes="ctrl-label")
                                         yield Input(value=f"{s.V0_eV:g}", id="inp-v0")
+                                with Horizontal(classes="row-4"):
+                                    with Vertical():
+                                        yield Label("θ_pol / θ_light (°)", classes="ctrl-label")
+                                        yield Input(value=f"{s.pol_theta_deg:g}", id="inp-pol-theta")
+                                    with Vertical():
+                                        yield Label("φ_pol (°)", classes="ctrl-label")
+                                        yield Input(value=f"{s.pol_phi_deg:g}", id="inp-pol-phi")
+                                    with Vertical():
+                                        yield Label("Debye T_D (K)", classes="ctrl-label")
+                                        yield Input(value=f"{s.debye_K:g}", id="inp-debye")
+                                    with Vertical():
+                                        yield Label("Domains (° e.g. 0,120,240)", classes="ctrl-label")
+                                        yield Input(value=s.domains_deg, placeholder="0,120,240", id="inp-domains")
                                 with Horizontal(classes="row-btn"):
                                     yield Button("Compute δ_ℓ(E)", id="btn-phase-preview", variant="success")
                                     yield Label("Empty Spheres")
                                     yield Switch(value=s.empty_spheres, id="sw-empty-spheres")
+                                    yield Label("MT: click Compute δ_ℓ(E)", id="lbl-mt-summary")
                                 yield Static("Click 'Compute δ_ℓ(E)' for live Taris emitter phase-shift preview.", id="phase-braille", classes="plot-box")
                             yield Static("Checking VRAM budget…", id="vram-kpi", classes="kpi-strip")
                             yield Static("", id="vram-warn", classes="warn-strip")
@@ -614,10 +632,13 @@ if _TEXTUAL_AVAILABLE:
                             yield Button("Save .py (e)", id="exp-py", variant="primary")
                             yield Button("Save .yaml", id="exp-yaml", variant="success")
                             yield Button("Save .bib", id="exp-bib")
+                            yield Button("Save HDF5", id="exp-hdf5", variant="success")
+                            yield Button("Save NOMAD", id="exp-nomad")
                             yield Button("Studio PNG", id="exp-studio-png", variant="success")
+                            yield Button("Stereo PNG", id="exp-stereo-png")
+                        with Horizontal(classes="row-btn"):
                             yield Button("Save .json", id="exp-json")
                             yield Button("Save .csv", id="exp-csv")
-                            yield Button("Stereo PNG", id="exp-stereo-png")
                         yield ScrollableContainer(Static("", id="script-preview"), id="script-box")
 
                 yield RichLog(id="log-panel", markup=True, wrap=True, highlight=False)
@@ -720,6 +741,11 @@ if _TEXTUAL_AVAILABLE:
                 s.n_phi = max(4, int(round(nph)))
                 s.tol = float(self.query_one("#inp-tol", Input).value or s.tol)
                 s.V0_eV = float(self.query_one("#inp-v0", Input).value or s.V0_eV)
+                s.pol_theta_deg = float(self.query_one("#inp-pol-theta", Input).value or s.pol_theta_deg)
+                s.pol_phi_deg = float(self.query_one("#inp-pol-phi", Input).value or s.pol_phi_deg)
+                s.beta_deg = s.pol_theta_deg
+                s.debye_K = float(self.query_one("#inp-debye", Input).value or s.debye_K)
+                s.domains_deg = self.query_one("#inp-domains", Input).value.strip()
                 s.export_dir = self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out"
                 # Unified Taris fields
                 s.taris_formula = self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula
@@ -1101,6 +1127,8 @@ if _TEXTUAL_AVAILABLE:
                     ylabel="rad",
                 )
                 self.call_from_thread(lambda: self.query_one("#phase-braille", Static).update(bp))
+                mt_txt = str(data.get("mt_summary", data["source"]))
+                self.call_from_thread(lambda: self.query_one("#lbl-mt-summary", Label).update(mt_txt))
             except Exception as exc:
                 self.call_from_thread(self._show_error, f"Phase preview failed: {exc}")
 
@@ -1122,6 +1150,10 @@ if _TEXTUAL_AVAILABLE:
                         self.state.mod_ops.append({"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": max(1, int(round(val)))}})
                     elif kind == "substitutional":
                         self.state.mod_ops.append({"kind": "substitutional", "params": {"dopant": species, "target": "nearest_neighbor", "shell": 1}})
+                    elif kind == "interstitial":
+                        self.state.mod_ops.append({"kind": "interstitial", "params": {"symbol": species}})
+                    elif kind == "voronoi_es":
+                        self.state.mod_ops.append({"kind": "voronoi_es", "params": {"r_min": max(0.3, min(1.5, val)), "max_empty_spheres": 16}})
                     else:
                         self.state.mod_ops.append({"kind": "relax_layer", "params": {"layer": 1, "dz_angstrom": val, "dr_radial_angstrom": 0.0}})
                     self._refresh_modops_label()
@@ -1168,6 +1200,30 @@ if _TEXTUAL_AVAILABLE:
                     self.export_view = "bibtex"
                     self._refresh_script_preview()
                     self._log(f"[#34d399]Saved BibTeX references:[/] {out_p}")
+                elif bid == "exp-hdf5":
+                    if self.last_result is None or isinstance(self.last_result, dict):
+                        self._show_error("Run a simulation first to export HDF5.")
+                        return
+                    from korringa.io.hdf5 import save_result_hdf5
+
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "result.h5"
+                    out_p.parent.mkdir(parents=True, exist_ok=True)
+                    save_result_hdf5(self.last_result, out_p, cluster=self.cluster)
+                    self._log(f"[#34d399]Saved HDF5 archive:[/] {out_p}")
+                elif bid == "exp-nomad":
+                    if self.last_result is None or isinstance(self.last_result, dict):
+                        self._show_error("Run a simulation first to export NOMAD JSON.")
+                        return
+                    import json as _json
+                    from korringa.io.nomad import build_nomad_archive
+
+                    self._sync_state_from_widgets()
+                    out_p = Path(self.state.export_dir).expanduser() / "nomad_archive.json"
+                    out_p.parent.mkdir(parents=True, exist_ok=True)
+                    arch = build_nomad_archive(self.last_result, cluster=self.cluster)
+                    out_p.write_text(_json.dumps(arch, indent=2, default=str), encoding="utf-8")
+                    self._log(f"[#34d399]Saved NOMAD archive:[/] {out_p}")
                 elif bid in ("btn-run", "btn-run-tel"):
                     self.action_run_sim()
                 elif bid == "btn-go-3d":

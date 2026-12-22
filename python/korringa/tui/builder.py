@@ -30,6 +30,7 @@ PRESET_NAMES: tuple[str, ...] = (
     "MgO(001)",
     "Cu(001)",
     "Taris Slab (hkl)",
+    "File → Cleave (hkl)",
     "Custom JSON/Cluster",
 )
 
@@ -37,7 +38,7 @@ TARIS_CRYSTALS: tuple[str, ...] = ("auto", "fcc", "bcc", "hcp", "diamond", "zinc
 POTENTIAL_BACKENDS: tuple[str, ...] = ("taris", "builtin")
 RELATIVITY_MODES: tuple[str, ...] = ("scalar", "nonrel")
 MT_RULES: tuple[str, ...] = ("norman", "touching", "afolp", "norman_charge")
-MOD_OP_KINDS: tuple[str, ...] = ("adsorbate", "vacancy", "substitutional", "relax_layer")
+MOD_OP_KINDS: tuple[str, ...] = ("adsorbate", "vacancy", "substitutional", "relax_layer", "interstitial", "voronoi_es")
 ADSORBATE_SITES: tuple[str, ...] = ("ontop", "bridge", "hollow", "fcc", "hcp")
 BEAMLINE_KINDS: tuple[str, ...] = ("fixed_linear", "goniometer_linear", "unpolarized", "circular")
 
@@ -138,10 +139,12 @@ class TUIState:
     taris_layers: int = 4
     mod_ops: list[dict[str, Any]] = field(default_factory=list)
 
-    # Unified Taris potential fields
+    # Unified Taris potential fields (Debye T_D kept distinct from sample temperature T!)
     potential_backend: str = "taris"
     relativity: str = "scalar"
     mt_rule: str = "norman"
+    debye_K: float = 343.0
+    domains_deg: str = ""
     empty_spheres: bool = False
 
     # Typed beamline fields
@@ -190,12 +193,24 @@ def _parse_facet_tuple(raw: str) -> tuple[int, int, int]:
     return (int(parts[0]), int(parts[1]), int(parts[2]))
 
 
+def _parse_domains_tuple(raw: str) -> tuple[float, ...]:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ()
+    out = []
+    for part in txt.replace(";", ",").split(","):
+        p = part.strip()
+        if p:
+            out.append(float(p))
+    return tuple(out)
+
+
 def _build_beamline(state: TUIState) -> Any:
     from korringa.verify import CircularBeam, FixedLinearPol, GoniometerLinearPol, UnpolarizedBeam
 
     kind = str(state.beamline_kind).strip().lower()
     if kind == "unpolarized":
-        return UnpolarizedBeam(light_theta_deg=-55.0, light_phi_deg=0.0, fixed_crystal=False)
+        return UnpolarizedBeam(light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg), fixed_crystal=False)
     if kind == "goniometer_linear":
         return GoniometerLinearPol.from_edac_beta(float(state.beta_deg))
     if kind == "circular":
@@ -225,6 +240,23 @@ def state_to_job(state: TUIState) -> Any:
             temperature_K=max(0.0, float(state.temperature_K)),
         )
         sample.mod_ops = [dict(o) for o in state.mod_ops]
+    elif preset == "File → Cleave (hkl)":
+        sample = StructureSpec(
+            mode="taris_builder",
+            name=Path(state.custom_path).stem or "cleaved",
+            source_mode="file_cleave",
+            formula=state.custom_path.strip(),
+            facet=_parse_facet_tuple(state.taris_facet),
+            layers=max(1, int(state.taris_layers)),
+            radius_A=max(2.5, float(state.radius_A)),
+            depth_A=depth,
+            shape=state.shape if state.shape in CLUSTER_SHAPES else "hemisphere",
+            core_level=state.core_level.strip() or "1s",
+            l_max=max(1, min(20, int(state.l_max))),
+            v0_ev=float(state.V0_eV),
+            temperature_K=max(0.0, float(state.temperature_K)),
+            mod_ops=[dict(o) for o in state.mod_ops],
+        )
     elif preset == "Custom JSON/Cluster":
         sample = StructureSpec.from_file(
             state.custom_path.strip(),
@@ -248,6 +280,7 @@ def state_to_job(state: TUIState) -> Any:
             temperature_K=max(0.0, float(state.temperature_K)),
         )
         sample.mod_ops = [dict(o) for o in state.mod_ops]
+    sample.domains_deg = _parse_domains_tuple(state.domains_deg)
 
     pot_cls = PotentialSpec.taris if state.potential_backend == "taris" else PotentialSpec.builtin
     if state.potential_backend == "taris":
@@ -258,7 +291,7 @@ def state_to_job(state: TUIState) -> Any:
             imfp_model=state.imfp_model,
             core_hole=state.emitter_screening,
             v0_ev=float(state.V0_eV),
-            debye_k=float(state.temperature_K),
+            debye_k=float(state.debye_K),
             empty_spheres=bool(state.empty_spheres),
             thermal_tmatrix=bool(state.thermal_tmatrix),
         )
@@ -268,7 +301,7 @@ def state_to_job(state: TUIState) -> Any:
             imfp_model=state.imfp_model,
             core_hole=state.emitter_screening,
             v0_ev=float(state.V0_eV),
-            debye_k=float(state.temperature_K),
+            debye_k=float(state.debye_K),
             thermal_tmatrix=bool(state.thermal_tmatrix),
         )
 
@@ -409,6 +442,12 @@ def compute_taris_phase_preview(
         if deltas.ndim == 1:
             deltas = deltas[:, None]
         deltas = np.unwrap(np.real(deltas[:, : min(4, deltas.shape[1])]), period=np.pi, axis=0)
+        n_proto = int(getattr(mt, "n_prototypes", 1))
+        rmt_txt = ""
+        if hasattr(mt, "r_mt_bohr"):
+            r_a = np.asarray(mt.r_mt_bohr, dtype=np.float64) * 0.52917721
+            rmt_txt = f" | R_MT=[{float(np.min(r_a)):.2f}, {float(np.max(r_a)):.2f}] Å ({n_proto} proto)"
+        mt_summary = f"Taris MT ({xc_tok}/{mt_tok}/{rel_tok}){rmt_txt}"
         source = f"Taris v{taris.version()} · {xc_tok}/{mt_tok}/{rel_tok}"
     except Exception:
         # Lightweight analytic Born-screened preview fallback so TUI stays responsive
@@ -418,6 +457,7 @@ def compute_taris_phase_preview(
             np.arctan2(z_eff / (1.0 + 0.35 * (l + 1) * k), 1.0 + 0.15 * l * k)
             for l in range(4)
         ])
+        mt_summary = f"analytic preview (Z={em_z})"
         source = f"analytic preview (Z={em_z})"
     return {
         "energies_eV": energies,
@@ -425,6 +465,7 @@ def compute_taris_phase_preview(
         "emitter_symbol": em_sym,
         "emitter_z": em_z,
         "source": source,
+        "mt_summary": mt_summary,
     }
 
 

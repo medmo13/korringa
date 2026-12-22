@@ -416,10 +416,23 @@ def render_cluster_figure(
             is_emitter=(int(i) == em_idx),
             zorder=2.0 + (float(p_rel[i, 2]) - z_lo) / z_rng * 5.0,
         )
-    if annotate_nn and nn_dist is not None:
+    if annotate_nn and (nn_dist is not None or (cert is not None and getattr(cert, "emitter_nn_min_A", None) is not None)):
+        c_min = getattr(cert, "emitter_nn_min_A", None) if cert is not None else None
+        c_max = getattr(cert, "emitter_nn_max_A", None) if cert is not None else None
+        c_cn = getattr(cert, "emitter_cn", None) if cert is not None else None
+        if c_min is not None and c_max is not None and c_cn is not None:
+            r_ring = float(c_max)
+            if abs(float(c_max) - float(c_min)) > 0.01:
+                nn_label = rf"$d_{{\mathrm{{NN}}}} = {float(c_min):.2f}\text{{–}}{float(c_max):.2f}\ \mathrm{{\AA}}$ (CN={int(c_cn)})"
+            else:
+                nn_label = rf"$d_{{\mathrm{{NN}}}} = {float(c_min):.3f}\ \mathrm{{\AA}}$ (CN={int(c_cn)})"
+        else:
+            assert nn_dist is not None
+            r_ring = float(nn_dist)
+            nn_label = rf"$d_{{\mathrm{{NN}}}} = {float(nn_dist):.3f}\ \mathrm{{\AA}}$ (CN={nn_cn})"
         nn_circle = mpatches.Circle(
             (0.0, 0.0),
-            nn_dist,
+            r_ring,
             facecolor="none",
             edgecolor=_EMITTER_HALO,
             linestyle=(0, (4, 3)),
@@ -430,10 +443,10 @@ def render_cluster_figure(
         ax_top.add_patch(nn_circle)
         # Callout placed diagonally into upper-right open corner inside axes
         ang_c = math.radians(38.0)
-        p_ring = (nn_dist * math.cos(ang_c), nn_dist * math.sin(ang_c))
+        p_ring = (r_ring * math.cos(ang_c), r_ring * math.sin(ang_c))
         p_txt = (xc + xy_half * 0.94, yc + xy_half * 0.93)
         ax_top.annotate(
-            rf"$d_{{\mathrm{{NN}}}} = {nn_dist:.3f}\ \mathrm{{\AA}}$ (CN={nn_cn})",
+            nn_label,
             xy=p_ring,
             xytext=p_txt,
             ha="right",
@@ -521,9 +534,17 @@ def render_cluster_figure(
             zorder=2.0 + (y_hi - float(p_rel[i, 1])) / y_rng * 5.0,
         )
     ax_side.axhline(0.0, color=_EMITTER_RING, linestyle=":", linewidth=0.95, alpha=0.75, zorder=1.1)
-    ax_side.set_aspect("equal", adjustable="datalim")
+    # Use exact equal aspect with tight vertical box centered (zero Matplotlib warnings, zero wasted sky!)
+    z_box_span = max(ax_side_z_hi - ax_side_z_lo, 2.5)
+    x_box_span = 2.0 * x_side_half
+    z_box_mid = 0.5 * (ax_side_z_hi + ax_side_z_lo)
+    # Keep Panel B tight & readable: aspect <= 1.65 relative to equal so layers fill panel nicely
+    ax_side.set_aspect("equal", adjustable="box")
     ax_side.set_xlim(xc - x_side_half, xc + x_side_half)
-    ax_side.set_ylim(ax_side_z_lo, ax_side_z_hi)
+    ax_side.set_ylim(z_box_mid - 0.5 * z_box_span, z_box_mid + 0.5 * z_box_span)
+    # Shift axes box cleanly with natural aspect ratio matching (x_box_span, z_box_span)
+    ax_side.set_anchor("C")
+    _ = x_box_span
 
     # --- Panel C: 3D Isometric Studio View ---
     _style_ortho_ax(ax_iso, f"C   3D Studio (el={elev_deg:.0f}°, az={azim_deg:.0f}°)", "u (Å)", "v (Å)")

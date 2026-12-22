@@ -603,7 +603,11 @@ class StructureSpec:
                     params["on_slab"] = False
                 atoms = _apply_op(atoms, ModOp(kind=str(o["kind"]), params=params))
             em_idx = int(getattr(cl, "emitter_index", 0))
-            if "absorber" in atoms.arrays:
+            if "taris_absorber_index" in atoms.info:
+                em_idx = int(atoms.info["taris_absorber_index"])
+            elif "absorber_index" in atoms.info:
+                em_idx = int(atoms.info["absorber_index"])
+            elif "absorber" in atoms.arrays:
                 hits = np.where(np.asarray(atoms.arrays["absorber"], dtype=bool))[0]
                 if hits.size > 0:
                     em_idx = int(hits[0])
@@ -815,6 +819,8 @@ class ProbeSpec:
             th = [float(self.theta_min_deg)]
             ph = [float(self.phi_deg)]
             spec = "PHD"
+            scan_out = "energy"
+            g_shape: tuple[int, ...] = (len(energies),)
         elif sc == "azimuthal":
             step = max(0.5, float(self.phi_step_deg))
             n_p = max(2, int(round((float(self.phi_max_deg) - float(self.phi_min_deg)) / step)) + 1)
@@ -823,14 +829,20 @@ class ProbeSpec:
             th = np.full_like(ph_arr, float(self.theta_max_deg)).tolist()
             ph = ph_arr.tolist()
             spec = "PED"
+            scan_out = "azimuthal"
+            g_shape = (int(n_p),)
         elif sc == "stereographic":
             energies = [float(self.energy_eV)]
-            th_1d = np.linspace(0.0, max(5.0, min(85.0, float(self.theta_max_deg))), max(3, int(self.n_theta)))
-            ph_1d = np.linspace(0.0, float(self.phi_max_deg), max(4, int(self.n_phi)))
+            n_th = max(3, int(self.n_theta))
+            n_ph = max(4, int(self.n_phi))
+            th_1d = np.linspace(0.0, max(5.0, min(85.0, float(self.theta_max_deg))), n_th)
+            ph_1d = np.linspace(0.0, float(self.phi_max_deg), n_ph)
             tt, pp = np.meshgrid(th_1d, ph_1d, indexing="ij")
             th = tt.ravel().tolist()
             ph = pp.ravel().tolist()
             spec = "XPD"
+            scan_out = "stereographic"
+            g_shape = (n_th, n_ph)
         else:
             step = max(0.5, float(self.theta_step_deg))
             n_t = max(2, int(round((float(self.theta_max_deg) - float(self.theta_min_deg)) / step)) + 1)
@@ -839,6 +851,8 @@ class ProbeSpec:
             th = th_arr.tolist()
             ph = np.full_like(th_arr, float(self.phi_deg)).tolist()
             spec = "PED"
+            scan_out = "polar"
+            g_shape = (int(n_t),)
         return Probe(
             spectroscopy=spec,
             energies_ev=energies,
@@ -847,6 +861,8 @@ class ProbeSpec:
             phi_deg=ph,
             beamline=self.beamline,
             domains_deg=tuple(float(d) for d in domains_deg),
+            scan_type=scan_out,
+            grid_shape=g_shape,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1037,6 +1053,8 @@ class Job:
             potential_backend=self.potential.backend,
             xc_model=_normalize_xc_for_engine(self.potential.xc),
             imfp_model=self.potential.imfp_model,
+            emitter_screening=self.potential.core_hole,
+            thermal_tmatrix=bool(self.potential.thermal_tmatrix),
             relativity=self.potential.relativity,
             mt_rule=self.potential.mt_rule,
             core_hole_fraction=ch_frac,
@@ -1193,6 +1211,8 @@ class Job:
             sample_expr = [
                 f"sample = kg.StructureSpec.from_file({s.path!r}, core_level={s.core_level!r}, l_max={int(s.l_max)})"
             ]
+            for op in s.mod_ops:
+                sample_expr.append(f"sample.add_op({op['kind']!r}, **{op.get('params', {})!r})")
         else:
             sample_expr = [
                 "sample = kg.StructureSpec.preset(",
@@ -1208,6 +1228,12 @@ class Job:
                 f"    temperature_K={float(s.temperature_K):.2f},",
                 ")",
             ]
+            for op in s.mod_ops:
+                sample_expr.append(f"sample.add_op({op['kind']!r}, **{op.get('params', {})!r})")
+        if s.domains_deg:
+            sample_expr.append(f"sample.domains_deg = {tuple(float(d) for d in s.domains_deg)!r}")
+        if s.expected_cn is not None:
+            sample_expr.append(f"sample.expected_cn = {int(s.expected_cn)}")
         lines += sample_expr + [""]
 
         # Potential block
@@ -1306,10 +1332,13 @@ class Job:
             f"        radial_integrals={bool(c.radial_integrals)!r},",
             f"        amplitudes={bool(c.amplitudes)!r},",
             f"        descriptors={bool(c.descriptors)!r},",
+            f"        hdf5={str(c.hdf5) if c.hdf5 is not None else None!r},",
+            f"        nomad={str(c.nomad) if c.nomad is not None else None!r},",
+            f"        report_json={str(c.report_json) if c.report_json is not None else None!r},",
             '        output_dir=OUT_DIR,',
             "    ),",
-            '    preview_path=str(OUT_DIR / "cluster_studio.png"),',
-            '    bibtex_path=str(OUT_DIR / "refs.bib"),',
+            f"    preview_path={self.preview_path!r} if {self.preview_path is not None!r} else str(OUT_DIR / 'cluster_studio.png'),",
+            f"    bibtex_path={self.bibtex_path!r} if {self.bibtex_path is not None!r} else str(OUT_DIR / 'refs.bib'),",
             ")",
             "",
             'if __name__ == "__main__":',

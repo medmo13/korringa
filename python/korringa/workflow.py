@@ -22,6 +22,7 @@ References:
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -196,6 +197,8 @@ class Probe:
     polarization: str = "Unpolarized"
     beamline: Any = None
     domains_deg: Sequence[float] = ()
+    scan_type: str = "custom"
+    grid_shape: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -216,6 +219,8 @@ class Engine:
     potential_backend: str = "taris"  # taris (bundled v0.2.0) | builtin | external
     xc_model: str = "HedinLundqvistComplex"
     imfp_model: str = "TPP2M"
+    emitter_screening: str = "neutral"
+    thermal_tmatrix: bool = True
     relativity: str = "scalar"
     mt_rule: str = "norman"
     core_hole_fraction: float = 0.0
@@ -380,6 +385,40 @@ def run_workflow(
         except Exception:
             pass
 
+    # Apply physical sample overrides (V0, Debye T_D) before building potentials
+    if engine.v0_ev is not None:
+        cluster.V0_eV = float(engine.v0_ev)
+    if sample.debye_temp_k is not None and float(sample.debye_temp_k) > 0.0:
+        td_val = float(sample.debye_temp_k)
+        cluster.debye_temp_K = td_val
+        for sp in getattr(cluster, "species", ()):
+            try:
+                sp.debye_temp_K = td_val
+            except Exception:
+                pass
+
+    xc_raw = str(engine.xc_model).strip().lower()
+    if "xalpha" in xc_raw or "slater" in xc_raw:
+        xc_pot_tok = "xalpha"
+        xc_taris_tok = "xalpha"
+    elif "real" in xc_raw and "hl" in xc_raw or "hedin_lundqvist_real" in xc_raw:
+        xc_pot_tok = "hedin_lundqvist_real"
+        xc_taris_tok = "hl_real"
+    elif "dirac" in xc_raw:
+        xc_pot_tok = "hedin_lundqvist_real" if "real" in xc_raw else "hedin_lundqvist_complex"
+        xc_taris_tok = "dirac_hara_real" if "real" in xc_raw else "dirac_hara"
+    else:
+        xc_pot_tok = "hedin_lundqvist_complex"
+        xc_taris_tok = "hl"
+    rel_raw = str(engine.relativity).strip().lower()
+    rel_tok = "nr" if rel_raw in ("nr", "nonrel", "non_relativistic") else "sr"
+    mt_raw = str(engine.mt_rule).strip().lower()
+    mt_tok = mt_raw if mt_raw in ("norman", "touching", "afolp", "norman_charge") else "norman"
+    imfp_raw = str(engine.imfp_model).strip().lower()
+    imfp_tok = imfp_raw if imfp_raw in ("tpp2m", "hedin_lundqvist", "seah_dench") else "tpp2m"
+    scr_raw = str(engine.emitter_screening).strip().lower()
+    scr_tok = scr_raw if scr_raw in ("neutral", "zplus1", "slater_transition") else "neutral"
+
     ext_phases = None
     pot_backend_used = engine.potential_backend
     if str(engine.potential_backend).strip().lower() == "taris":
@@ -387,19 +426,6 @@ def run_workflow(
             import taris  # type: ignore[import-not-found]
             from . import from_taris
 
-            xc_raw = str(engine.xc_model).strip().lower()
-            if "xalpha" in xc_raw or "slater" in xc_raw:
-                xc_tok = "xalpha"
-            elif "real" in xc_raw and "hl" in xc_raw or "hedin_lundqvist_real" in xc_raw:
-                xc_tok = "hl_real"
-            elif "dirac" in xc_raw:
-                xc_tok = "dirac_hara_real" if "real" in xc_raw else "dirac_hara"
-            else:
-                xc_tok = "hl"
-            rel_raw = str(engine.relativity).strip().lower()
-            rel_tok = "nr" if rel_raw in ("nr", "nonrel", "non_relativistic") else "sr"
-            mt_raw = str(engine.mt_rule).strip().lower()
-            mt_tok = mt_raw if mt_raw in ("norman", "touching", "afolp", "norman_charge") else "norman"
             v0_use = float(engine.v0_ev) if engine.v0_ev is not None else float(cluster.V0_eV)
 
             t_cluster = cluster.to_taris()
@@ -411,7 +437,7 @@ def run_workflow(
                     pass
             t_res = taris.Calculator(
                 spectroscopy="PED",
-                xc=xc_tok,
+                xc=xc_taris_tok,
                 relativity=rel_tok,
                 mt_mode=mt_tok,
                 lmax_mode="imposed",
@@ -419,6 +445,15 @@ def run_workflow(
                 core_hole_fraction=float(engine.core_hole_fraction),
             ).calculate(t_cluster, kinetic_energy=energies.tolist(), level=str(probe.core_level))
             cluster, ext_phases = from_taris((cluster, t_res), v0_eV=v0_use)
+            # Re-apply Debye T_D after from_taris conversion so it is never overwritten
+            if sample.debye_temp_k is not None and float(sample.debye_temp_k) > 0.0:
+                td_val = float(sample.debye_temp_k)
+                cluster.debye_temp_K = td_val
+                for sp in getattr(cluster, "species", ()):
+                    try:
+                        sp.debye_temp_K = td_val
+                    except Exception:
+                        pass
         except Exception as exc:
             if engine.strict_backend:
                 raise RuntimeError(
@@ -438,9 +473,16 @@ def run_workflow(
     elif prec_tok not in ("fp64", "fp32", "mixed_fp32_fp64", "fp16_fp64"):
         prec_tok = "fp64"
 
+    use_thermal = bool(engine.thermal_tmatrix and float(sample.temperature_k) > 0.0)
     pot_cfg = PotentialConfig(
+        xc_model=xc_pot_tok,
+        mt_rule=mt_tok,
+        imfp_model=imfp_tok,
+        emitter_screening=scr_tok,
+        v0_override_eV=float(engine.v0_ev) if engine.v0_ev is not None else -1.0,
+        scalar_relativistic=(rel_tok == "sr"),
         l_max=int(cluster.l_max),
-        thermal_model="static" if float(sample.temperature_k) <= 0.0 else "brouder_debye",
+        thermal_model="brouder_debye" if use_thermal else "static",
         device=dev_tok,
     )
     prop_cfg = PropagatorConfig(mode=prop_tok, device=dev_tok)
@@ -449,7 +491,7 @@ def run_workflow(
         method=_normalize_method(engine.method),
         precision=prec_tok,
         tol=float(derived["tol"]),
-        thermal_tmatrix=bool(float(sample.temperature_k) > 0.0),
+        thermal_tmatrix=use_thermal,
         device=dev_tok,
         pcocr_block_size=int(engine.pcocr_block_size),
         pcocr_recycle_k=int(engine.pcocr_recycle_k),
@@ -472,13 +514,15 @@ def run_workflow(
         solver_config=solv_cfg,
         post_config=post_cfg,
     )
+    scan_tok = str(probe.scan_type or "custom").strip().lower()
+    g_shape = tuple(int(x) for x in probe.grid_shape) if probe.grid_shape is not None else None
     doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
     if len(doms) > 1:
         res_acc = None
         i_sum = None
         i0_sum = None
         for d_deg in doms:
-            r_d = sim.run(energies, th, (ph + d_deg) % 360.0)
+            r_d = sim.run(energies, th, (ph + d_deg) % 360.0, scan_type=scan_tok, grid_shape=g_shape)
             if res_acc is None:
                 res_acc = r_d
                 i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
@@ -494,7 +538,7 @@ def run_workflow(
             res_acc.chi = np.where(np.isfinite(denom), (res_acc.intensity - res_acc.intensity_direct) / denom, 0.0)
         res = res_acc
     else:
-        res = sim.run(energies, th, ph)
+        res = sim.run(energies, th, ph, scan_type=scan_tok, grid_shape=g_shape)
     t0 = dict(res.timings[0]) if getattr(res, "timings", None) else {}
 
     # Real Capture materialization (RAM dict + optional disk artifacts)
