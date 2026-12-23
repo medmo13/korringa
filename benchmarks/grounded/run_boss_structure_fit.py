@@ -440,6 +440,42 @@ def plot_figure(data: dict[str, Any]) -> None:
     print(f"Saved figure: {OUT_PNG} and {ARTIFACT_PNG}", flush=True)
 
 
+def render_optimized_clusters(data: dict[str, Any]) -> None:
+    """Render 3-panel Matplotlib Studio previews of both BOSS-optimized atomic clusters."""
+    d1 = data["demo1_co_ni100"]
+    d2 = data["demo2_borophene"]
+    art_dir = ARTIFACT_PNG.parent
+    art_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Optimized c(2x2)-CO/Ni(100)
+    d1_opt = float(d1["d_C_Ni_opt"])
+    d2_opt = float(d1["d_C_O_opt"])
+    cl_co = _build_coni100_geom(d1_opt, d2_opt, radius_A=5.0, l_max=5)
+    vc_co = verify.verify_cluster(cl_co, allow_above_surface=True)
+    co_title = (
+        f"BOSS-Optimized c(2×2)-CO/Ni(100)  |  d(C–Ni)={d1_opt:.3f} Å (init 1.80, lit 1.73), "
+        f"d(C–O)={d2_opt:.3f} Å (init 1.18, lit 1.13)"
+    )
+    co_png = OUT_DIR / "boss_opt_co_ni100_studio.png"
+    co_art = art_dir / "boss_opt_co_ni100_studio.png"
+    vc_co.render_preview(co_png, title=co_title, backend="studio", dpi=180)
+    vc_co.render_preview(co_art, title=co_title, backend="studio", dpi=180)
+    print(f"Saved CO/Ni(100) Studio cluster: {co_png} ({vc_co.summary()})", flush=True)
+
+    # 2. Optimized beta12-Borophene/Ag(111) (B1 CN=6)
+    dz_opt = float(d2["dz_opt_A"])
+    vc_bo = bench_specs.build_beta12_borophene(site_cn=6, radius_A=5.8, buckling_A=dz_opt, l_max=6)
+    bo_title = (
+        f"BOSS-Optimized β₁₂-Borophene/Ag(111) (B1 CN=6)  |  "
+        f"Δz={dz_opt:.4f} Å (init 0.0800, ref 0.0000, R_I={d2['ri_opt']:.5f})"
+    )
+    bo_png = OUT_DIR / "boss_opt_borophene_studio.png"
+    bo_art = art_dir / "boss_opt_borophene_studio.png"
+    vc_bo.render_preview(bo_png, title=bo_title, backend="studio", dpi=180)
+    vc_bo.render_preview(bo_art, title=bo_title, backend="studio", dpi=180)
+    print(f"Saved β₁₂-Borophene Studio cluster: {bo_png} ({vc_bo.summary()})", flush=True)
+
+
 def main() -> None:
     print("=== Phase 2: BOSS-Coupled Structure Determination Benchmarks ===", flush=True)
     data = {
@@ -449,6 +485,7 @@ def main() -> None:
     OUT_JSON.write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(f"Saved JSON: {OUT_JSON}", flush=True)
     plot_figure(data)
+    render_optimized_clusters(data)
 
 
 if __name__ == "__main__":
