@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Corrugated 3.2 nm Moire h-BN/Rh(111) Nanomesh: Joint Multi-Fidelity BOSS + N=1,000 Verification.
+"""Corrugated 3.2 nm Moire h-BN/Rh(111) Nanomesh: 4-Observable Joint MF-BOSS + N=1,000 Verification.
 
 Faithfully matches the physical moire nanomesh model from
 ``SOLUTION_Series_Expansion/08_wideband_damped_fmm`` (de Lima et al. 2020, 2D Mater. 7, 035006)
-and raw PEARL experimental hemispheres from session ``1e5159af``:
-  - Pore: N1s_P1_oct16.etpi (E_kin = 161.9 eV, 3,611 pts, theta 0-84 deg)
-  - Wire: N1s_P2_oct16.etpi (E_kin = 162.6 eV, 3,611 pts, theta 0-84 deg)
+and raw PEARL experimental datasets from session ``1e5159af``:
+  - Pore XPD: N1s_P1_oct16.etpi    (E_kin = 161.9 eV, 3,611 pts, theta 0-84 deg)
+  - Wire XPD: N1s_P2_oct16.etpi    (E_kin = 162.6 eV, 3,611 pts, theta 0-84 deg)
+  - Pore 1D PhD: N1s_P1_PhD_al0.etpi (36-425 eV normal emission)
+  - Wire 1D PhD: N1s_P2_PhD_al0.etpi (100-425 eV normal emission)
 
 ONE continuous corrugated 3.2 nm (13x13)/(12x12) moire nanomesh is parameterized by
 (z_pore, z_wire) with elastic relaxation (relax_xy=True, matched_abn=True,
 pore_c_cut=1.25, rh_rumple=0.05 A).
 
-Two-stage multi-fidelity workflow using Korringa CUDA FGMRES-P3 (FP32):
-  - Stage 1: Joint BOSS search at N = 600 (3.0 nm diameter, l_max = 8) minimizing
-             J(z_pore, z_wire) = 0.5 * R_SI(Pore[10-76]) + 0.5 * R_SI(Wire[2-84]).
+Two-stage multi-fidelity workflow using Korringa CUDA FGMRES-P3 (FP32) and exact
+de Lima et al. (2020) SI Eq. (1) R_SI + LOESS normalization:
+  - Stage 1: Joint BOSS search (XPD N=600, l_max=8; 1D PhD N=160, l_max=10) minimizing
+             J(z_pore, z_wire) = 0.30*R_SI(Pore XPD) + 0.30*R_SI(Wire XPD)
+                               + 0.20*R_SI(Pore PhD) + 0.20*R_SI(Wire PhD).
   - Stage 2: Full N = 1,000-atom (3.9 nm diameter > 1 full 3.2 nm moire period,
-             l_max = 9) verification comparing Flat Initial vs. Corrugated BOSS.
+             l_max = 9) XPD + high-res (50/42-pt) 1D PhD verification comparing
+             Flat Initial vs. Corrugated BOSS.
 
 Use ``--replot`` to regenerate ``fig_boss_moire_hbn_rh111.png`` from the saved JSON.
 """
@@ -51,6 +56,7 @@ import korringa as kg
 from korringa import verify, viz as kviz, viz_studio as kvs
 from korringa.fit import FitConfig, FitParameter, FitParameterTree, run_boss_fit
 import run_vdw_2d_experiments as rve
+from delima2020_published_ref import loess_normalize, si_rfactor
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
 OUT_JSON = OUT_DIR / "boss_moire_hbn_rh111.json"
@@ -58,6 +64,8 @@ ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e
 
 PEARL_PORE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P1_oct16.etpi")
 PEARL_WIRE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P2_oct16.etpi")
+PEARL_PORE_PHD = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P1_PhD_al0.etpi")
+PEARL_WIRE_PHD = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P2_PhD_al0.etpi")
 
 # Exact raw-PEARL physics parameters learned from 08_wideband_damped_fmm + session 1e5159af
 EK_PORE = 161.9
@@ -127,14 +135,21 @@ def _r_si_weighted(chi_s: np.ndarray, chi_e: np.ndarray, th_deg: np.ndarray) -> 
     den_e = float(np.sum(w * em * em))
     if den_s < 1e-30 or den_e < 1e-30:
         return 1.5, 0.0, 0.0
-    alpha = max(0.0, float(np.sum(w * sm * em) / den_s))
-    rsi = float(np.sum(w * (alpha * sm - em) ** 2) / den_e)
+    rsi, alpha = si_rfactor(sm, em, weights=w)
     ws = float(np.sum(w))
     ms, me = float(np.sum(w * sm) / ws), float(np.sum(w * em) / ws)
     ds, de = sm - ms, em - me
     denom = math.sqrt(float(np.sum(w * ds * ds)) * float(np.sum(w * de * de)))
     rw = float(np.sum(w * ds * de) / denom) if denom > 1e-30 else 0.0
-    return rsi, alpha, rw
+    return float(rsi), float(alpha), rw
+
+
+def _load_pearl_phd1d(path: Path, ek_min: float, ek_max: float) -> tuple[np.ndarray, np.ndarray]:
+    arr = np.loadtxt(path, dtype=np.float64)
+    m = (arr[:, 0] >= ek_min) & (arr[:, 0] <= ek_max)
+    ek = arr[m, 0]
+    chi, _ = loess_normalize(ek, arr[m, 3], frac=0.35)
+    return ek, chi
 
 
 def _build_moire_cluster(site: str, z_pore: float, z_wire: float, *, n_atoms: int, l_max: int) -> kg.Cluster:
@@ -208,6 +223,66 @@ def _sim_moire_chi(site: str, z_pore: float, z_wire: float, *, n_atoms: int, l_m
     return th_f, 0.5 * (chi + chi[:, idx_m]), dt, int(cl.n_atoms)
 
 
+def _sim_moire_phd1d(
+    site: str,
+    z_pore: float,
+    z_wire: float,
+    eks: np.ndarray,
+    *,
+    n_atoms: int = 160,
+    l_max: int = 10,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    cl = _build_moire_cluster(site, z_pore, z_wire, n_atoms=n_atoms, l_max=l_max)
+    pot = kg.PotentialConfig(
+        xc_model="hedin_lundqvist_complex", imfp_override_A=IMFP_A,
+        l_max=l_max, thermal_model="brouder", include_zpm=True, device="cuda",
+    )
+    solv = kg.SolverConfig(
+        formulation="forward", method="fgmres_p3_ord2", precision="fp32",
+        tol=1e-3, thermal_tmatrix=True, device="cuda",
+    )
+    post = kg.PostConfig(
+        pol_mode="goniometer_linear", light_theta_deg=-60.0, light_phi_deg=0.0,
+        fixed_crystal=False, apply_snell_jacobian=False, device="cuda",
+    )
+    t0 = time.perf_counter()
+    res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run(
+        eks.tolist(), [0.0], [90.0]
+    )
+    dt = time.perf_counter() - t0
+    inten = np.asarray(res.intensity, dtype=np.float64).ravel()
+    chi_s, _ = loess_normalize(eks, inten, frac=0.35)
+    return eks, chi_s, dt
+
+
+def _score_phd1d(
+    eks: np.ndarray,
+    chi_s: np.ndarray,
+    ek_e: np.ndarray,
+    chi_e: np.ndarray,
+) -> dict[str, Any]:
+    best: dict[str, Any] | None = None
+    ek_lo, ek_hi = float(eks.min()), float(eks.max())
+    for dE in np.linspace(-4.0, 14.0, 37):
+        ov = (ek_e + dE >= ek_lo) & (ek_e + dE <= ek_hi)
+        if int(ov.sum()) < 12:
+            continue
+        cs_i = np.interp(ek_e[ov] + dE, eks, chi_s)
+        rsi, alpha = si_rfactor(cs_i, chi_e[ov])
+        r = float(np.corrcoef(cs_i, chi_e[ov])[0, 1]) if np.std(cs_i) > 1e-12 else 0.0
+        if best is None or rsi < best["rsi"]:
+            best = {
+                "rsi": float(rsi),
+                "r": float(r),
+                "alpha": float(alpha),
+                "dE_ev": float(dE),
+            }
+    assert best is not None
+    chi_aligned = np.interp(ek_e + best["dE_ev"], eks, chi_s, left=np.nan, right=np.nan) * best["alpha"]
+    best["chi_aligned"] = chi_aligned
+    return best
+
+
 def _score_on_raw(th_f: np.ndarray, chi_map: np.ndarray, th_e: np.ndarray, ph_e: np.ndarray, chi_e: np.ndarray, th_range: tuple[float, float]) -> tuple[float, float]:
     m = (th_e >= th_range[0]) & (th_e <= th_range[1])
     rgi = _wrap_interp(th_f, np.arange(360.0), chi_map, method="linear", fill_value=0.0)
@@ -217,31 +292,57 @@ def _score_on_raw(th_f: np.ndarray, chi_map: np.ndarray, th_e: np.ndarray, ph_e:
 
 
 def run_moire_pipeline() -> dict[str, Any]:
-    print("=== Corrugated 3.2 nm Moire h-BN/Rh(111): Joint MF-BOSS + N=1,000 Verification ===", flush=True)
+    print("=== Corrugated 3.2 nm Moire h-BN/Rh(111): 4-Observable Joint MF-BOSS + N=1,000 Verification ===", flush=True)
     _, p_th, p_ph, p_chi, _, _ = _load_pearl_etpi(PEARL_PORE_ETPI)
     _, w_th, w_ph, w_chi, _, _ = _load_pearl_etpi(PEARL_WIRE_ETPI)
+    p_phd_ek, p_phd_chi = _load_pearl_phd1d(PEARL_PORE_PHD, 36.0, 425.0)
+    w_phd_ek, w_phd_chi = _load_pearl_phd1d(PEARL_WIRE_PHD, 100.0, 425.0)
 
     n_search, l_search = 600, 8
     n_verify, l_verify = 1000, 9
+    n_phd, l_phd = 160, 10
+    eks_p_search = np.linspace(36.0, 428.0, 36)
+    eks_w_search = np.linspace(100.0, 428.0, 28)
+    eks_p_hr = np.linspace(36.0, 428.0, 50)
+    eks_w_hr = np.linspace(100.0, 428.0, 42)
 
-    # Stage 1: Joint MF-BOSS optimization of ONE corrugated 3.2 nm moire (z_pore, z_wire)
-    print(f"[Stage 1] Joint BOSS search at N={n_search} (l_max={l_search}) starting from flat ({Z_PORE_INIT:.2f}, {Z_WIRE_INIT:.2f}) A...", flush=True)
+    # Stage 1: Joint 4-observable MF-BOSS optimization of ONE corrugated 3.2 nm moire (z_pore, z_wire)
+    print(
+        f"[Stage 1] Joint 4-obs BOSS (XPD N={n_search}, l={l_search}; PhD N={n_phd}, l={l_phd}) "
+        f"starting from flat ({Z_PORE_INIT:.2f}, {Z_WIRE_INIT:.2f}) A...",
+        flush=True,
+    )
     trace: list[dict[str, float]] = []
 
     def _obj(x: np.ndarray) -> float:
         zp, zw = float(x[0]), float(x[1])
         tf_p, cm_p, dt_p, _ = _sim_moire_chi("pore", zp, zw, n_atoms=n_search, l_max=l_search)
         tf_w, cm_w, dt_w, _ = _sim_moire_chi("wire_hcp", zp, zw, n_atoms=n_search, l_max=l_search)
-        rsi_p, rw_p = _score_on_raw(tf_p, cm_p, p_th, p_ph, p_chi, (10.0, 76.0))
-        rsi_w, rw_w = _score_on_raw(tf_w, cm_w, w_th, w_ph, w_chi, (2.0, 84.0))
-        j_val = 0.5 * rsi_p + 0.5 * rsi_w
+        _, phd_sp, dt_pp = _sim_moire_phd1d("pore", zp, zw, eks_p_search, n_atoms=n_phd, l_max=l_phd)
+        _, phd_sw, dt_pw = _sim_moire_phd1d("wire_hcp", zp, zw, eks_w_search, n_atoms=n_phd, l_max=l_phd)
+
+        rsi_xp, rw_xp = _score_on_raw(tf_p, cm_p, p_th, p_ph, p_chi, (10.0, 76.0))
+        rsi_xw, rw_xw = _score_on_raw(tf_w, cm_w, w_th, w_ph, w_chi, (2.0, 84.0))
+        phd_p = _score_phd1d(eks_p_search, phd_sp, p_phd_ek, p_phd_chi)
+        phd_w = _score_phd1d(eks_w_search, phd_sw, w_phd_ek, w_phd_chi)
+
+        j_val = 0.30 * rsi_xp + 0.30 * rsi_xw + 0.20 * phd_p["rsi"] + 0.20 * phd_w["rsi"]
+        dt_tot = dt_p + dt_w + dt_pp + dt_pw
         trace.append({
             "z_pore": round(zp, 4), "z_wire": round(zw, 4),
-            "rsi_p": round(rsi_p, 4), "rw_p": round(rw_p, 4),
-            "rsi_w": round(rsi_w, 4), "rw_w": round(rw_w, 4),
-            "j": round(j_val, 4), "dt_s": round(dt_p + dt_w, 2),
+            "rsi_xp": round(rsi_xp, 4), "rw_xp": round(rw_xp, 4),
+            "rsi_xw": round(rsi_xw, 4), "rw_xw": round(rw_xw, 4),
+            "rsi_pp": round(phd_p["rsi"], 4), "r_pp": round(phd_p["r"], 4),
+            "rsi_pw": round(phd_w["rsi"], 4), "r_pw": round(phd_w["r"], 4),
+            "j": round(j_val, 4), "dt_s": round(dt_tot, 2),
         })
-        print(f"  eval {len(trace):2d}: z_P={zp:.3f}, z_W={zw:.3f} (Δz={zw-zp:.3f}) -> P: R={rsi_p:.3f}/r={rw_p:+.3f} | W: R={rsi_w:.3f}/r={rw_w:+.3f} | J={j_val:.3f} ({dt_p+dt_w:.1f}s)", flush=True)
+        print(
+            f"  eval {len(trace):2d}: z_P={zp:.3f}, z_W={zw:.3f} (Δz={zw-zp:.3f}) -> "
+            f"XP:{rsi_xp:.3f}/{rw_xp:+.3f} XW:{rsi_xw:.3f}/{rw_xw:+.3f} | "
+            f"PhDP:{phd_p['rsi']:.3f}/{phd_p['r']:+.3f} PhDW:{phd_w['rsi']:.3f}/{phd_w['r']:+.3f} | "
+            f"J={j_val:.3f} ({dt_tot:.1f}s)",
+            flush=True,
+        )
         return j_val
 
     tree = FitParameterTree([
@@ -250,7 +351,7 @@ def run_moire_pipeline() -> dict[str, Any]:
     ])
     cfg = FitConfig(
         loss_mode="r_chi", use_boss=True, use_lbfgs=False,
-        boss_initpts=6, boss_iterpts=12, boss_yrange=(0.0, 1.2),
+        boss_initpts=6, boss_iterpts=12, boss_yrange=(0.0, 1.0),
         enforce_wavelength_step_cap=False, seed=42,
     )
     t0 = time.perf_counter()
@@ -259,27 +360,44 @@ def run_moire_pipeline() -> dict[str, Any]:
     zp_opt, zw_opt = float(res.best_params["z_pore_A"]), float(res.best_params["z_wire_A"])
     print(f"[Stage 1 DONE] z_pore={zp_opt:.3f} A, z_wire={zw_opt:.3f} A, corrug Δz={zw_opt-zp_opt:.3f} A | {len(trace)} evals in {boss_wall_s:.1f}s", flush=True)
 
-    # Stage 2: Full N=1,000 (3.9 nm > 1 full 3.2 nm moire period, l_max=9) verification!
-    print(f"[Stage 2] Verifying Flat Initial vs. Corrugated BOSS at N={n_verify} (l_max={l_verify})...", flush=True)
+    # Stage 2: Full N=1,000 (3.9 nm > 1 full 3.2 nm moire period, l_max=9) XPD + high-res 1D PhD verification
+    print(f"[Stage 2] Verifying Flat Initial vs. Corrugated BOSS at N={n_verify} (l_max={l_verify}) + HR 1D PhD...", flush=True)
     tf_pi, cm_pi, dt_pi, n_pi = _sim_moire_chi("pore", Z_PORE_INIT, Z_WIRE_INIT, n_atoms=n_verify, l_max=l_verify)
     tf_wi, cm_wi, dt_wi, n_wi = _sim_moire_chi("wire_hcp", Z_PORE_INIT, Z_WIRE_INIT, n_atoms=n_verify, l_max=l_verify)
     tf_po, cm_po, dt_po, n_po = _sim_moire_chi("pore", zp_opt, zw_opt, n_atoms=n_verify, l_max=l_verify)
     tf_wo, cm_wo, dt_wo, n_wo = _sim_moire_chi("wire_hcp", zp_opt, zw_opt, n_atoms=n_verify, l_max=l_verify)
 
+    _, pp_si, dt_ppi = _sim_moire_phd1d("pore", Z_PORE_INIT, Z_WIRE_INIT, eks_p_hr, n_atoms=n_phd, l_max=l_phd)
+    _, pw_si, dt_pwi = _sim_moire_phd1d("wire_hcp", Z_PORE_INIT, Z_WIRE_INIT, eks_w_hr, n_atoms=n_phd, l_max=l_phd)
+    _, pp_so, dt_ppo = _sim_moire_phd1d("pore", zp_opt, zw_opt, eks_p_hr, n_atoms=n_phd, l_max=l_phd)
+    _, pw_so, dt_pwo = _sim_moire_phd1d("wire_hcp", zp_opt, zw_opt, eks_w_hr, n_atoms=n_phd, l_max=l_phd)
+
     p_init = _score_on_raw(tf_pi, cm_pi, p_th, p_ph, p_chi, (10.0, 76.0))
     p_init_full = _score_on_raw(tf_pi, cm_pi, p_th, p_ph, p_chi, (2.0, 84.0))
     p_opt = _score_on_raw(tf_po, cm_po, p_th, p_ph, p_chi, (10.0, 76.0))
     p_opt_full = _score_on_raw(tf_po, cm_po, p_th, p_ph, p_chi, (2.0, 84.0))
-
     w_init = _score_on_raw(tf_wi, cm_wi, w_th, w_ph, w_chi, (2.0, 84.0))
     w_opt = _score_on_raw(tf_wo, cm_wo, w_th, w_ph, w_chi, (2.0, 84.0))
 
-    print(f"  [N={n_po}] PORE (10-76): R_SI {p_init[0]:.3f}->{p_opt[0]:.3f} | r_w {p_init[1]:+.3f}->{p_opt[1]:+.3f} | full r_w {p_init_full[1]:+.3f}->{p_opt_full[1]:+.3f} ({dt_po:.1f}s)", flush=True)
-    print(f"  [N={n_wo}] WIRE ( 2-84): R_SI {w_init[0]:.3f}->{w_opt[0]:.3f} | r_w {w_init[1]:+.3f}->{w_opt[1]:+.3f} ({dt_wo:.1f}s)", flush=True)
+    phd_pi = _score_phd1d(eks_p_hr, pp_si, p_phd_ek, p_phd_chi)
+    phd_po = _score_phd1d(eks_p_hr, pp_so, p_phd_ek, p_phd_chi)
+    phd_wi = _score_phd1d(eks_w_hr, pw_si, w_phd_ek, w_phd_chi)
+    phd_wo = _score_phd1d(eks_w_hr, pw_so, w_phd_ek, w_phd_chi)
+
+    print(f"  [N={n_po}] PORE XPD (10-76): R_SI {p_init[0]:.3f}->{p_opt[0]:.3f} | r_w {p_init[1]:+.3f}->{p_opt[1]:+.3f} | full r_w {p_init_full[1]:+.3f}->{p_opt_full[1]:+.3f} ({dt_po:.1f}s)", flush=True)
+    print(f"  [N={n_wo}] WIRE XPD ( 2-84): R_SI {w_init[0]:.3f}->{w_opt[0]:.3f} | r_w {w_init[1]:+.3f}->{w_opt[1]:+.3f} ({dt_wo:.1f}s)", flush=True)
+    print(f"  [HR 50pt] PORE PhD (36-425): R_SI {phd_pi['rsi']:.3f}->{phd_po['rsi']:.3f} | r {phd_pi['r']:+.3f}->{phd_po['r']:+.3f} (dE={phd_po['dE_ev']:+.1f} eV, {dt_ppo:.1f}s)", flush=True)
+    print(f"  [HR 42pt] WIRE PhD (100-425): R_SI {phd_wi['rsi']:.3f}->{phd_wo['rsi']:.3f} | r {phd_wi['r']:+.3f}->{phd_wo['r']:+.3f} (dE={phd_wo['dE_ev']:+.1f} eV, {dt_pwo:.1f}s)", flush=True)
+
+    def _safe_list(arr: np.ndarray) -> list[float | None]:
+        return [None if not np.isfinite(v) else round(float(v), 5) for v in arr]
 
     summary = {
-        "system": "Corrugated 3.2 nm Moire h-BN/Rh(111) (raw PEARL P1 + P2)",
+        "system": "Corrugated 3.2 nm Moire h-BN/Rh(111) (raw PEARL P1+P2 XPD + Pore+Wire 1D PhD)",
+        "rfactor_def": "de Lima et al. (2020) SI Eq. (1) si_rfactor + LOESS(frac=0.35)",
+        "weights": {"xpd_pore": 0.30, "xpd_wire": 0.30, "phd_pore": 0.20, "phd_wire": 0.20},
         "n_search": n_search, "l_search": l_search,
+        "n_phd": n_phd, "l_phd": l_phd,
         "n_verify_pore": n_po, "n_verify_wire": n_wo, "l_verify": l_verify,
         "z_pore_init": Z_PORE_INIT, "z_wire_init": Z_WIRE_INIT,
         "z_pore_opt": round(zp_opt, 4), "z_wire_opt": round(zw_opt, 4),
@@ -292,8 +410,31 @@ def run_moire_pipeline() -> dict[str, Any]:
         "pore_full_opt": {"rsi": round(p_opt_full[0], 4), "rw": round(p_opt_full[1], 4)},
         "wire_full_init": {"rsi": round(w_init[0], 4), "rw": round(w_init[1], 4)},
         "wire_full_opt": {"rsi": round(w_opt[0], 4), "rw": round(w_opt[1], 4)},
+        "phd_pore_init": {"rsi": round(phd_pi["rsi"], 4), "r": round(phd_pi["r"], 4), "dE_ev": round(phd_pi["dE_ev"], 2), "alpha": round(phd_pi["alpha"], 4)},
+        "phd_pore_opt": {"rsi": round(phd_po["rsi"], 4), "r": round(phd_po["r"], 4), "dE_ev": round(phd_po["dE_ev"], 2), "alpha": round(phd_po["alpha"], 4)},
+        "phd_wire_init": {"rsi": round(phd_wi["rsi"], 4), "r": round(phd_wi["r"], 4), "dE_ev": round(phd_wi["dE_ev"], 2), "alpha": round(phd_wi["alpha"], 4)},
+        "phd_wire_opt": {"rsi": round(phd_wo["rsi"], 4), "r": round(phd_wo["r"], 4), "dE_ev": round(phd_wo["dE_ev"], 2), "alpha": round(phd_wo["alpha"], 4)},
+        "phd_curves": {
+            "pore": {
+                "ek": [round(float(v), 3) for v in p_phd_ek],
+                "chi_exp": _safe_list(p_phd_chi),
+                "chi_init": _safe_list(phd_pi["chi_aligned"]),
+                "chi_opt": _safe_list(phd_po["chi_aligned"]),
+            },
+            "wire": {
+                "ek": [round(float(v), 3) for v in w_phd_ek],
+                "chi_exp": _safe_list(w_phd_chi),
+                "chi_init": _safe_list(phd_wi["chi_aligned"]),
+                "chi_opt": _safe_list(phd_wo["chi_aligned"]),
+            },
+        },
         "n_boss_evals": len(trace), "boss_wall_s": round(boss_wall_s, 1),
-        "verify_wall_s": {"pore_init": round(dt_pi, 2), "wire_init": round(dt_wi, 2), "pore_opt": round(dt_po, 2), "wire_opt": round(dt_wo, 2)},
+        "verify_wall_s": {
+            "pore_xpd_init": round(dt_pi, 2), "wire_xpd_init": round(dt_wi, 2),
+            "pore_xpd_opt": round(dt_po, 2), "wire_xpd_opt": round(dt_wo, 2),
+            "pore_phd_init": round(dt_ppi, 2), "wire_phd_init": round(dt_pwi, 2),
+            "pore_phd_opt": round(dt_ppo, 2), "wire_phd_opt": round(dt_pwo, 2),
+        },
         "trace": trace,
         "boss_surrogate": res.boss_surrogate,
     }
@@ -358,17 +499,18 @@ def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = No
     else:
         cm_pi, cm_po, cm_wi, cm_wo = maps["pi"], maps["po"], maps["wi"], maps["wo"]
 
-    fig = plt.figure(figsize=(16.4, 13.0), dpi=200)
+    fig = plt.figure(figsize=(16.4, 15.8), dpi=200)
     fig.suptitle(
-        f"Corrugated 3.2 nm Moiré h-BN/Rh(111) Nanomesh: Joint MF-BOSS + N={d['n_verify_pore']:,}-Atom Verification (Raw PEARL, 0°–84°)",
-        fontsize=12.6, fontweight="bold", y=0.974,
+        f"Corrugated 3.2 nm Moiré h-BN/Rh(111) Nanomesh: 4-Observable Joint MF-BOSS + N={d['n_verify_pore']:,}-Atom Verification",
+        fontsize=12.8, fontweight="bold", y=0.982,
     )
 
-    w_p, h_p = 0.174, 0.222
+    w_p, h_p = 0.174, 0.175
     xs1 = [0.078, 0.296, 0.514, 0.732]
-    y_r1, y_r2, y_r3, h_r3 = 0.654, 0.352, 0.056, 0.228
+    y_r1, y_r2, y_r3, y_r4 = 0.735, 0.500, 0.258, 0.028
+    h_r3, h_r4 = 0.175, 0.175
 
-    # Row 1: Pore (N=1,000)
+    # Row 1: Pore XPD (N=1,000)
     ax = fig.add_axes([xs1[0], y_r1, w_p, h_p], projection="polar")
     pcm = _plot_stereo(ax, th_f, ph_f, p_exp_1, "RdBu_r", -0.55, 0.55, "(a) Raw PEARL P1 (Pore)\n(3,611 pts, 161.9 eV)")
     ax = fig.add_axes([xs1[1], y_r1, w_p, h_p], projection="polar")
@@ -378,7 +520,7 @@ def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = No
     ax = fig.add_axes([xs1[3], y_r1, w_p, h_p], projection="polar")
     pcm_d = _plot_stereo(ax, th_f, ph_f, np.abs(cm_po - p_exp_1), "magma", 0.0, 0.55, "(d) Pore |χ_BOSS − χ_Exp|\n(0°–84° raw PEARL)")
 
-    # Row 2: Wire (N=1,000)
+    # Row 2: Wire XPD (N=1,000)
     ax = fig.add_axes([xs1[0], y_r2, w_p, h_p], projection="polar")
     _plot_stereo(ax, th_f, ph_f, w_exp_1, "RdBu_r", -0.55, 0.55, "(e) Raw PEARL P2 (Wire)\n(3,611 pts, 162.6 eV)")
     ax = fig.add_axes([xs1[1], y_r2, w_p, h_p], projection="polar")
@@ -389,62 +531,74 @@ def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = No
     _plot_stereo(ax, th_f, ph_f, np.abs(cm_wo - w_exp_1), "magma", 0.0, 0.55, "(h) Wire |χ_BOSS − χ_Exp|\n(0°–84° raw PEARL)")
 
     # Shared side colorbars spanning Rows 1-2
-    cax_c = fig.add_axes([0.042, y_r2 + 0.045, 0.011, (y_r1 + h_p - 0.045) - (y_r2 + 0.045)])
+    cax_c = fig.add_axes([0.042, y_r2 + 0.032, 0.011, (y_r1 + h_p - 0.032) - (y_r2 + 0.032)])
     cb_c = fig.colorbar(pcm, cax=cax_c)
     cb_c.set_label("χ(θ, φ)", fontsize=8.4)
     cb_c.ax.yaxis.set_ticks_position("left"); cb_c.ax.yaxis.set_label_position("left")
-    cax_d = fig.add_axes([0.933, y_r2 + 0.045, 0.011, (y_r1 + h_p - 0.045) - (y_r2 + 0.045)])
+    cax_d = fig.add_axes([0.933, y_r2 + 0.032, 0.011, (y_r1 + h_p - 0.032) - (y_r2 + 0.032)])
     cb_d = fig.colorbar(pcm_d, cax=cax_d)
     cb_d.set_label("|Δχ|", fontsize=8.4)
 
-    # Row 3: (i) Joint GP contour
+    def _to_arr(vals: list[float | None]) -> np.ndarray:
+        return np.array([np.nan if v is None else float(v) for v in vals], dtype=np.float64)
+
+    # Row 3 (i): Pore 1D PhD (36-425 eV)
+    pc = d["phd_curves"]["pore"]
+    pp_i, pp_o = d["phd_pore_init"], d["phd_pore_opt"]
+    ax_pp = fig.add_axes([0.052, y_r3, 0.188, h_r3])
+    ax_pp.plot(pc["ek"], _to_arr(pc["chi_exp"]), "o-", color="#111827", ms=2.4, lw=1.0, label="Raw PEARL Pore")
+    ax_pp.plot(pc["ek"], _to_arr(pc["chi_init"]), "--", color="#64748b", lw=1.4, label=f"Init (R={pp_i['rsi']:.2f}, r={pp_i['r']:+.2f})")
+    ax_pp.plot(pc["ek"], _to_arr(pc["chi_opt"]), "-", color="#2563eb", lw=1.7, label=f"BOSS (R={pp_o['rsi']:.2f}, r={pp_o['r']:+.2f})")
+    ax_pp.axhline(0.0, color="#94a3b8", lw=0.7, ls=":")
+    ax_pp.set_xlabel("Kinetic energy E_kin (eV)", fontsize=8.1)
+    ax_pp.set_ylabel("χ(E_kin)", fontsize=8.1)
+    ax_pp.set_title(f"(i) Pore 1D PhD (36–425 eV)\n[ΔE={pp_o['dE_ev']:+.1f} eV, N={d['n_phd']}]", fontweight="bold", fontsize=8.3, pad=6)
+    ax_pp.legend(loc="best", fontsize=5.8, frameon=True, framealpha=0.92)
+    ax_pp.grid(alpha=0.22)
+    ax_pp.tick_params(labelsize=7.2)
+
+    # Row 3 (j): Wire 1D PhD (100-425 eV)
+    wc = d["phd_curves"]["wire"]
+    pw_i, pw_o = d["phd_wire_init"], d["phd_wire_opt"]
+    ax_pw = fig.add_axes([0.285, y_r3, 0.188, h_r3])
+    ax_pw.plot(wc["ek"], _to_arr(wc["chi_exp"]), "o-", color="#111827", ms=2.7, lw=1.0, label="Raw PEARL Wire")
+    ax_pw.plot(wc["ek"], _to_arr(wc["chi_init"]), "--", color="#64748b", lw=1.4, label=f"Init (R={pw_i['rsi']:.2f}, r={pw_i['r']:+.2f})")
+    ax_pw.plot(wc["ek"], _to_arr(wc["chi_opt"]), "-", color="#dc2626", lw=1.7, label=f"BOSS (R={pw_o['rsi']:.2f}, r={pw_o['r']:+.2f})")
+    ax_pw.axhline(0.0, color="#94a3b8", lw=0.7, ls=":")
+    ax_pw.set_xlabel("Kinetic energy E_kin (eV)", fontsize=8.1)
+    ax_pw.set_ylabel("χ(E_kin)", fontsize=8.1)
+    ax_pw.set_title(f"(j) Wire 1D PhD (100–425 eV)\n[ΔE={pw_o['dE_ev']:+.1f} eV, N={d['n_phd']}]", fontweight="bold", fontsize=8.3, pad=6)
+    ax_pw.legend(loc="best", fontsize=5.8, frameon=True, framealpha=0.92)
+    ax_pw.grid(alpha=0.22)
+    ax_pw.tick_params(labelsize=7.2)
+
+    # Row 3 (k): Joint 4-Observable GP contour
     s = d["boss_surrogate"]
     g0, g1 = np.asarray(s["grid_2d_axes"][0]), np.asarray(s["grid_2d_axes"][1])
     mu2 = np.asarray(s["mu_2d"]); Xo = np.asarray(s["X_obs"])
     G0, G1 = np.meshgrid(g0, g1, indexing="ij")
-    ax9 = fig.add_axes([0.055, y_r3, 0.168, h_r3])
+    ax9 = fig.add_axes([0.520, y_r3, 0.160, h_r3])
     cf = ax9.contourf(G0, G1, mu2, levels=20, cmap="viridis_r")
-    cax_gp = fig.add_axes([0.229, y_r3, 0.010, h_r3])
-    cb_gp = fig.colorbar(cf, cax=cax_gp); cb_gp.set_label("Joint GP R_SI", fontsize=7.8, labelpad=3)
-    ax9.scatter(Xo[:, 0], Xo[:, 1], s=24, c="white", edgecolor="#0f172a", lw=0.6)
-    ax9.scatter([d["z_pore_init"]], [d["z_wire_init"]], s=68, c="#94a3b8", marker="s", edgecolor="#0f172a", clip_on=False, zorder=5, label=f"Flat ({d['z_pore_init']:.2f}, {d['z_wire_init']:.2f})")
-    ax9.scatter([d["z_pore_opt"]], [d["z_wire_opt"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"BOSS ({d['z_pore_opt']:.2f}, {d['z_wire_opt']:.2f})")
-    ax9.scatter([d["z_pore_lit"]], [d["z_wire_lit"]], s=55, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Ref ({d['z_pore_lit']:.2f}, {d['z_wire_lit']:.2f})")
-    ax9.set_xlabel("Pore z_pore (Å)", fontsize=8.4); ax9.set_ylabel("Wire z_wire (Å)", fontsize=8.4)
-    ax9.set_title(f"(i) Joint Moiré GP (N={d['n_search']}, {d['n_boss_evals']} ev)", fontweight="bold", fontsize=8.7, pad=7)
-    ax9.legend(loc="lower left", fontsize=6.2, frameon=True, framealpha=0.92); ax9.grid(alpha=0.22)
+    cax_gp = fig.add_axes([0.685, y_r3, 0.009, h_r3])
+    cb_gp = fig.colorbar(cf, cax=cax_gp); cb_gp.set_label("Joint 4-obs R_SI", fontsize=7.6, labelpad=3)
+    cb_gp.ax.tick_params(labelsize=6.8)
+    ax9.scatter(Xo[:, 0], Xo[:, 1], s=22, c="white", edgecolor="#0f172a", lw=0.6)
+    ax9.scatter([d["z_pore_init"]], [d["z_wire_init"]], s=62, c="#94a3b8", marker="s", edgecolor="#0f172a", clip_on=False, zorder=5, label=f"Flat ({d['z_pore_init']:.2f}, {d['z_wire_init']:.2f})")
+    ax9.scatter([d["z_pore_opt"]], [d["z_wire_opt"]], s=125, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"BOSS ({d['z_pore_opt']:.2f}, {d['z_wire_opt']:.2f})")
+    ax9.scatter([d["z_pore_lit"]], [d["z_wire_lit"]], s=50, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Ref ({d['z_pore_lit']:.2f}, {d['z_wire_lit']:.2f})")
+    ax9.set_xlabel("Pore z_pore (Å)", fontsize=8.1); ax9.set_ylabel("Wire z_wire (Å)", fontsize=8.1)
+    ax9.set_title(f"(k) Joint 4-Obs GP\n(N={d['n_search']}/{d['n_phd']}, {d['n_boss_evals']} ev)", fontweight="bold", fontsize=8.3, pad=6)
+    ax9.legend(loc="lower left", fontsize=5.8, frameon=True, framealpha=0.92); ax9.grid(alpha=0.22)
+    ax9.tick_params(labelsize=7.2)
 
-    # (j)-(k): Full 3.2 nm corrugated moire VESTA 3D renders (locked shared camera frame)
+    # Row 3 (l): Full 3.2 nm moire cross-section z(x)
     cl_full_i = _build_moire_cluster("pore", d["z_pore_init"], d["z_wire_init"], n_atoms=1000, l_max=9)
     cl_full_o = _build_moire_cluster("pore", d["z_pore_opt"], d["z_wire_opt"], n_atoms=1000, l_max=9)
-    vi = _trim_for_moire_vesta(cl_full_i, max_r_xy=17.2)
-    vo = _trim_for_moire_vesta(cl_full_o, max_r_xy=17.2)
-    elev_m, azim_m = 13.0, -58.0
-    p_all = np.vstack([vi["positions"], vo["positions"]])
-    c_sh = 0.5 * (p_all.min(axis=0) + p_all.max(axis=0))
-    _, hi_y, _ = kviz.compute_camera_frame(vi, elev_deg=elev_m, azim_deg=azim_m, width=820, height=560, style="vesta", atom_radius_scale=0.86, center=c_sh)
-    _, ho_y, _ = kviz.compute_camera_frame(vo, elev_deg=elev_m, azim_deg=azim_m, width=820, height=560, style="vesta", atom_radius_scale=0.86, center=c_sh)
-    hy_sh = max(hi_y, ho_y)
-    for ax_x, v_cl, ttl in (
-        (0.292, vi, f"(j) VESTA 3.2 nm Flat Init\n(Δz={d['corrug_init_A']:.2f} Å)"),
-        (0.518, vo, f"(k) VESTA 3.2 nm Moiré BOSS\n(Δz={d['corrug_opt_A']:.2f} Å, N={d['n_verify_pore']:,})"),
-    ):
-        axv = fig.add_axes([ax_x, y_r3, 0.214, h_r3])
-        kvs.render_vesta_panel(
-            axv, v_cl, elev_deg=elev_m, azim_deg=azim_m, width=820, height=560,
-            supersample=2, show_bonds=True, show_emitter=True,
-            atom_radius_scale=0.86, bond_radius_scale=0.78,
-            center=c_sh, half_extent=hy_sh,
-            title=ttl, title_fontsize=8.5, axis_labels=("a", "b", "c"),
-        )
-
-    # (l) Full 3.2 nm moire cross-section z(x) showing continuous wave from Pore center to Wire ridges!
-    ax12 = fig.add_axes([0.768, y_r3, 0.195, h_r3])
+    ax12 = fig.add_axes([0.772, y_r3, 0.195, h_r3])
     pi = np.asarray(cl_full_i.positions, dtype=np.float64)
     po = np.asarray(cl_full_o.positions, dtype=np.float64)
     syms = list(cl_full_o.symbols)
     z_rh_ref = max(float(p[2]) for p, s_k in zip(po, syms) if s_k == "Rh") - RH_RUMPLE
-    # Take clean slab slice |y| <= 1.8 A spanning full 3.2 nm period
     sl_bn = [k for k, s_k in enumerate(syms) if s_k in ("N", "B") and abs(po[k, 1]) <= 1.8 and abs(po[k, 0]) <= 18.0]
     sl_n = [k for k in sl_bn if syms[k] == "N"]
     sl_rh = [k for k, s_k in enumerate(syms) if s_k == "Rh" and abs(po[k, 1]) <= 1.8 and abs(po[k, 0]) <= 18.0 and po[k, 2] - z_rh_ref >= -0.3]
@@ -452,30 +606,52 @@ def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = No
     ord_i = sorted(sl_n, key=lambda k: pi[k, 0])
     ord_o = sorted(sl_n, key=lambda k: po[k, 0])
     ax12.plot(pi[ord_i, 0], pi[ord_i, 2] - (max(float(p[2]) for p, s_k in zip(pi, syms) if s_k == "Rh") - RH_RUMPLE),
-              "--", color="#64748b", lw=1.7, zorder=3, label=f"Flat init (Δz={d['corrug_init_A']:.2f} Å)")
-    ax12.plot(po[ord_o, 0], po[ord_o, 2] - z_rh_ref, "-", color="#2563eb", lw=2.0, alpha=0.85, zorder=4, label=f"BOSS N wave (Δz={d['corrug_opt_A']:.2f} Å)")
-    # Circular layered scatter markers for Rh(111) so spheres stay round on anisotropic axes
+              "--", color="#64748b", lw=1.6, zorder=3, label=f"Flat init (Δz={d['corrug_init_A']:.2f} Å)")
+    ax12.plot(po[ord_o, 0], po[ord_o, 2] - z_rh_ref, "-", color="#2563eb", lw=1.9, alpha=0.85, zorder=4, label=f"BOSS N wave (Δz={d['corrug_opt_A']:.2f} Å)")
     rh_x = po[sl_rh, 0]
     rh_z = po[sl_rh, 2] - z_rh_ref
-    ax12.scatter(rh_x, rh_z, s=140, c="#0a7d8c", edgecolor="#0f4c5c", lw=0.75, alpha=0.92, zorder=2.5)
-    t_spec = ax12.transData + ScaledTranslation(-1.7 / 72.0, 1.7 / 72.0, fig.dpi_scale_trans)
-    ax12.scatter(rh_x, rh_z, s=20, c="#ccfbf1", edgecolor="none", alpha=0.78, transform=t_spec, zorder=2.6)
+    ax12.scatter(rh_x, rh_z, s=130, c="#0a7d8c", edgecolor="#0f4c5c", lw=0.75, alpha=0.92, zorder=2.5)
+    t_spec = ax12.transData + ScaledTranslation(-1.6 / 72.0, 1.6 / 72.0, fig.dpi_scale_trans)
+    ax12.scatter(rh_x, rh_z, s=18, c="#ccfbf1", edgecolor="none", alpha=0.78, transform=t_spec, zorder=2.6)
     for k in sl_bn:
         sk = syms[k]
         if sk == "B":
-            ax12.scatter([po[k, 0]], [po[k, 2] - z_rh_ref], s=22, c="#d97745", edgecolor="#7c2d12", lw=0.4, zorder=4.5)
+            ax12.scatter([po[k, 0]], [po[k, 2] - z_rh_ref], s=20, c="#d97745", edgecolor="#7c2d12", lw=0.4, zorder=4.5)
         else:
-            ax12.scatter([po[k, 0]], [po[k, 2] - z_rh_ref], s=28, c="#2563eb", edgecolor="#1e3a8a", lw=0.5, zorder=5.0)
+            ax12.scatter([po[k, 0]], [po[k, 2] - z_rh_ref], s=26, c="#2563eb", edgecolor="#1e3a8a", lw=0.5, zorder=5.0)
     ax12.axhline(d["z_pore_lit"], color="#0284c7", ls=":", lw=1.0, alpha=0.8, label=f"Lit {d['z_pore_lit']:.2f} / {d['z_wire_lit']:.2f} Å")
     ax12.axhline(d["z_wire_lit"], color="#0284c7", ls=":", lw=1.0, alpha=0.8)
-    ax12.text(0.0, d["z_pore_opt"] - 0.62, "PORE", ha="center", fontsize=6.5, fontweight="bold", color="#1e40af")
-    ax12.text(-13.8, d["z_wire_opt"] + 0.25, "WIRE", ha="center", fontsize=6.3, fontweight="bold", color="#991b1b")
-    ax12.text(13.8, d["z_wire_opt"] + 0.25, "WIRE", ha="center", fontsize=6.3, fontweight="bold", color="#991b1b")
+    ax12.text(0.0, d["z_pore_opt"] - 0.62, "PORE", ha="center", fontsize=6.4, fontweight="bold", color="#1e40af")
+    ax12.text(-13.8, max(d["z_wire_opt"], d["z_wire_lit"]) + 0.25, "WIRE", ha="center", fontsize=6.2, fontweight="bold", color="#991b1b")
+    ax12.text(13.8, max(d["z_wire_opt"], d["z_wire_lit"]) + 0.25, "WIRE", ha="center", fontsize=6.2, fontweight="bold", color="#991b1b")
     ax12.set_xlim(-18.5, 18.5); ax12.set_ylim(-1.35, 4.05)
     ax12.set_xlabel("x along 3.2 nm moiré (Å)", fontsize=8.1); ax12.set_ylabel("z − z_Rh (Å)", fontsize=8.1)
-    ax12.set_title("(l) Full 3.2 nm Moiré Profile z(x)", fontweight="bold", fontsize=8.6, pad=7)
-    ax12.legend(loc="lower center", ncol=2, fontsize=5.3, columnspacing=0.9, handlelength=1.4, frameon=True, framealpha=0.93)
+    ax12.set_title("(l) Full 3.2 nm Moiré Profile z(x)\n(Pore & Wire cross-section)", fontweight="bold", fontsize=8.3, pad=6)
+    ax12.legend(loc="lower center", ncol=2, fontsize=5.2, columnspacing=0.9, handlelength=1.4, frameon=True, framealpha=0.93)
     ax12.grid(alpha=0.22)
+    ax12.tick_params(labelsize=7.2)
+
+    # Row 4 (m)-(n): Wide side-by-side VESTA 3.2 nm 3D renders (locked shared camera frame)
+    vi = _trim_for_moire_vesta(cl_full_i, max_r_xy=17.2)
+    vo = _trim_for_moire_vesta(cl_full_o, max_r_xy=17.2)
+    elev_m, azim_m = 13.0, -58.0
+    p_all = np.vstack([vi["positions"], vo["positions"]])
+    c_sh = 0.5 * (p_all.min(axis=0) + p_all.max(axis=0))
+    _, hi_y, _ = kviz.compute_camera_frame(vi, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480, style="vesta", atom_radius_scale=0.86, center=c_sh)
+    _, ho_y, _ = kviz.compute_camera_frame(vo, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480, style="vesta", atom_radius_scale=0.86, center=c_sh)
+    hy_sh = max(hi_y, ho_y)
+    for ax_x, v_cl, ttl in (
+        (0.052, vi, f"(m) VESTA 3.2 nm Flat Init (z_P={d['z_pore_init']:.2f}, z_W={d['z_wire_init']:.2f} Å, Δz={d['corrug_init_A']:.2f} Å)"),
+        (0.528, vo, f"(n) VESTA 3.2 nm Moiré BOSS (z_P={d['z_pore_opt']:.2f}, z_W={d['z_wire_opt']:.2f} Å, Δz={d['corrug_opt_A']:.2f} Å, N={d['n_verify_pore']:,})"),
+    ):
+        axv = fig.add_axes([ax_x, y_r4, 0.438, h_r4])
+        kvs.render_vesta_panel(
+            axv, v_cl, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480,
+            supersample=2, show_bonds=True, show_emitter=True,
+            atom_radius_scale=0.86, bond_radius_scale=0.78,
+            center=c_sh, half_extent=hy_sh,
+            title=ttl, title_fontsize=8.9, axis_labels=("a", "b", "c"),
+        )
 
     for p in (OUT_DIR / "fig_boss_moire_hbn_rh111.png", ART_DIR / "fig_boss_moire_hbn_rh111.png"):
         fig.savefig(p, dpi=200)
