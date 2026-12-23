@@ -91,6 +91,7 @@ class FitParameter:
     step_scale: Optional[float] = None
     is_spatial: bool = False
     fixed: bool = False
+    periodic: bool = False
     description: str = ""
 
     def __post_init__(self) -> None:
@@ -125,6 +126,7 @@ class FitParameter:
 
         self.is_spatial = bool(self.is_spatial)
         self.fixed = bool(self.fixed)
+        self.periodic = bool(self.periodic)
         self.description = str(self.description)
 
     def effective_step_scale(self) -> float:
@@ -151,6 +153,7 @@ class FitParameter:
             "step_scale": None if self.step_scale is None else float(self.step_scale),
             "is_spatial": bool(self.is_spatial),
             "fixed": bool(self.fixed),
+            "periodic": bool(self.periodic),
             "description": self.description,
         }
 
@@ -166,6 +169,7 @@ class FitParameter:
             step_scale=None if data.get("step_scale") is None else float(data["step_scale"]),
             is_spatial=bool(data.get("is_spatial", False)),
             fixed=bool(data.get("fixed", False)),
+            periodic=bool(data.get("periodic", False)),
             description=str(data.get("description", "")),
         )
 
@@ -209,6 +213,7 @@ def _prefix_param(param: FitParameter, prefix: str) -> FitParameter:
             step_scale=param.step_scale,
             is_spatial=param.is_spatial,
             fixed=param.fixed,
+            periodic=param.periodic,
             description=param.description,
         )
     return FitParameter(
@@ -218,6 +223,7 @@ def _prefix_param(param: FitParameter, prefix: str) -> FitParameter:
         step_scale=param.step_scale,
         is_spatial=param.is_spatial,
         fixed=param.fixed,
+        periodic=param.periodic,
         description=param.description,
     )
 
@@ -445,6 +451,16 @@ class FitConfig:
     n_idp_override: Optional[float] = None
     fd_hessian_eps: float = 1e-4
     seed: int = 42
+    # Optional BOSS (Bayesian Optimization Structure Search, aalto-boss) Stage-1 options
+    use_boss: bool = False
+    boss_initpts: int = 8
+    boss_iterpts: int = 20
+    boss_kernel: str = "rbf"
+    boss_backend: str = "auto"
+    boss_yrange: Tuple[float, float] = (0.0, 2.0)
+    boss_acqf: str = "elcb"
+    verify_prescreen: bool = True
+    verify_penalty: float = 2.0
 
     def __post_init__(self) -> None:
         mode = str(self.loss_mode).strip().lower()
@@ -497,6 +513,25 @@ class FitConfig:
         if self.fd_hessian_eps <= 0.0:
             raise ValueError(f"fd_hessian_eps must be > 0, got {self.fd_hessian_eps}")
         self.seed = int(self.seed)
+        self.use_boss = bool(self.use_boss)
+        self.boss_initpts = int(self.boss_initpts)
+        self.boss_iterpts = int(self.boss_iterpts)
+        if self.boss_initpts < 1:
+            raise ValueError(f"boss_initpts must be >= 1, got {self.boss_initpts}")
+        if self.boss_iterpts < 0:
+            raise ValueError(f"boss_iterpts must be >= 0, got {self.boss_iterpts}")
+        self.boss_kernel = str(self.boss_kernel).strip().lower() or "rbf"
+        self.boss_backend = str(self.boss_backend).strip().lower() or "auto"
+        self.boss_acqf = str(self.boss_acqf).strip().lower() or "elcb"
+        if len(self.boss_yrange) != 2:
+            raise ValueError("boss_yrange must be a 2-tuple (ymin, ymax)")
+        y0 = _require_real_float(self.boss_yrange[0], "boss_yrange[0]")
+        y1 = _require_real_float(self.boss_yrange[1], "boss_yrange[1]")
+        if y1 <= y0:
+            raise ValueError(f"boss_yrange upper ({y1}) must exceed lower ({y0})")
+        self.boss_yrange = (y0, y1)
+        self.verify_prescreen = bool(self.verify_prescreen)
+        self.verify_penalty = _require_real_float(self.verify_penalty, "verify_penalty")
 
     def effective_step_cap_A(self) -> float:
         """Compute spatial step cap in Angstroms using ``step_cap_fraction * lambda_e``."""
@@ -560,6 +595,8 @@ class FitResult:
     max_spatial_step_taken_A: float
     wavelength_step_cap_A: float
     history: List[Dict[str, Any]] = field(default_factory=list)
+    boss_minima: Optional[List[Dict[str, Any]]] = None
+    boss_surrogate: Optional[Dict[str, Any]] = None
 
     def write_errors_csv(self, path: Union[str, Path]) -> Path:
         """Write ``errors.csv`` with ``name,value,stderr,lower,upper`` and ``Corr_ij`` matrix."""
@@ -1478,6 +1515,150 @@ def _compute_information_criteria(
 # Public Entrypoints: run_hybrid_fit & fit_structure
 # ---------------------------------------------------------------------------
 
+def _run_boss_stage(
+    tracker: _FitObjectiveTracker,
+    x0: np.ndarray,
+    cfg: FitConfig,
+    param_tree: FitParameterTree,
+) -> Tuple[np.ndarray, int, bool, List[Dict[str, Any]], Dict[str, Any]]:
+    """Run BOSS (Bayesian Optimization Structure Search) global GP surrogate search.
+
+    Lazily imports ``boss`` (``aalto-boss``) so ``import korringa.fit`` stays NumPy-only.
+    Mixed periodic/bounded parameters map automatically to ``'stdp'`` vs ``cfg.boss_kernel``.
+    """
+    import os
+    import tempfile
+
+    try:
+        from boss.bo.bo_main import BOMain
+    except ImportError as exc:
+        raise ImportError(
+            'Optional BOSS optimizer not installed. Install with: pip install "korringa[boss]" (aalto-boss)'
+        ) from exc
+
+    lb, ub = param_tree.bounds(free_only=True)
+    if not (np.all(np.isfinite(lb)) and np.all(np.isfinite(ub))):
+        raise ValueError("BOSS requires finite lower and upper bounds on every free FitParameter.")
+    bounds = np.column_stack([lb, ub]).astype(np.float64)
+
+    free_params = list(param_tree.free_params)
+    kernels = ["stdp" if p.periodic else cfg.boss_kernel for p in free_params]
+    backend = "gpy" if cfg.boss_backend in ("auto", "gpy") else cfg.boss_backend
+
+    def _boss_obj(x_in: Any) -> float:
+        arr = np.asarray(x_in, dtype=np.float64).ravel()
+        arr = np.clip(arr, lb, ub)
+        val, _ = tracker.evaluate(arr, tracker.best_x, stage="boss")
+        return float(val)
+
+    # Isolate BOSS output files (.out / .rst) so caller's workspace stays clean
+    prev_cwd = os.getcwd()
+    with tempfile.TemporaryDirectory(prefix="korringa_boss_") as td:
+        os.chdir(td)
+        try:
+            bo = BOMain(
+                _boss_obj,
+                bounds=bounds,
+                yrange=list(cfg.boss_yrange),
+                kernel=kernels,
+                acqfn_name=cfg.boss_acqf,
+                initpts=int(cfg.boss_initpts),
+                iterpts=int(cfg.boss_iterpts),
+                model_backend=backend,
+                seed=int(cfg.seed),
+                outfile="boss.out",
+                rstfile="boss.rst",
+            )
+            res = bo.run()
+            x_glmin = np.clip(np.asarray(res.select("x_glmin", -1), dtype=np.float64).ravel(), lb, ub)
+            mu_glmin = float(np.asarray(res.select("mu_glmin", -1)).ravel()[0])
+            nu_glmin = float(np.asarray(res.select("nu_glmin", -1)).ravel()[0])
+            X_obs = np.asarray(res.select("X"), dtype=np.float64)
+            Y_obs = np.asarray(res.select("Y"), dtype=np.float64).ravel()
+            model = getattr(bo, "model", None)
+
+            # Build compact surrogate summary & top distinct observed local basins
+            order = np.argsort(Y_obs)
+            minima: List[Dict[str, Any]] = []
+            span = np.maximum(ub - lb, 1e-12)
+            for idx in order:
+                cand = X_obs[idx]
+                if any(float(np.linalg.norm((cand - m["x"]) / span)) < 0.12 for m in minima):
+                    continue
+                minima.append(
+                    {
+                        "x": cand.tolist(),
+                        "y": float(Y_obs[idx]),
+                        "params": param_tree.unpack(cand),
+                    }
+                )
+                if len(minima) >= 5:
+                    break
+
+            surrogate: Dict[str, Any] = {
+                "kernels": kernels,
+                "backend": backend,
+                "acqfn_name": cfg.boss_acqf,
+                "n_obs": int(Y_obs.size),
+                "x_glmin": x_glmin.tolist(),
+                "mu_glmin": mu_glmin,
+                "sigma_glmin": float(np.sqrt(max(nu_glmin, 0.0))),
+                "X_obs": X_obs.tolist(),
+                "Y_obs": Y_obs.tolist(),
+            }
+            if model is not None and X_obs.ndim == 2:
+                if X_obs.shape[1] == 1:
+                    g = np.linspace(float(lb[0]), float(ub[0]), 81)[:, None]
+                    mu, var = model.predict(g)
+                    surrogate["grid_1d"] = g.ravel().tolist()
+                    surrogate["mu_1d"] = np.asarray(mu).ravel().tolist()
+                    surrogate["sigma_1d"] = np.sqrt(np.maximum(np.asarray(var).ravel(), 0.0)).tolist()
+                elif X_obs.shape[1] == 2:
+                    g0 = np.linspace(float(lb[0]), float(ub[0]), 31)
+                    g1 = np.linspace(float(lb[1]), float(ub[1]), 31)
+                    G0, G1 = np.meshgrid(g0, g1, indexing="ij")
+                    pts = np.column_stack([G0.ravel(), G1.ravel()])
+                    mu, var = model.predict(pts)
+                    surrogate["grid_2d_axes"] = [g0.tolist(), g1.tolist()]
+                    surrogate["mu_2d"] = np.asarray(mu).reshape(G0.shape).tolist()
+                    surrogate["sigma_2d"] = np.sqrt(np.maximum(np.asarray(var).reshape(G0.shape), 0.0)).tolist()
+        finally:
+            os.chdir(prev_cwd)
+
+    # Prefer the better of GP global minimum vs best directly observed point
+    x_best = tracker.best_x.copy()
+    if x_glmin.shape == x_best.shape:
+        _, x_glmin_exec = tracker.evaluate(x_glmin, x_best, stage="boss_glmin")
+        x_best = tracker.best_x.copy() if tracker.best_loss <= float("inf") else x_glmin_exec
+    return x_best, int(cfg.boss_initpts + cfg.boss_iterpts), True, minima, surrogate
+
+
+def run_boss_fit(
+    objective_fn: Callable[[Any], Any],
+    param_tree: FitParameterTree,
+    *,
+    config: Optional[FitConfig] = None,
+    jac_fn: Optional[Callable[[Any], Any]] = None,
+    hess_fn: Optional[Callable[[Any], Any]] = None,
+    data_span: Optional[float] = None,
+) -> FitResult:
+    """Run BOSS Bayesian Optimization global search (optionally polished by L-BFGS-B)."""
+    if config is None:
+        cfg = FitConfig(use_boss=True, use_cma=False, use_lbfgs=False)
+    else:
+        cfg = copy.deepcopy(config)
+        cfg.use_boss = True
+        cfg.use_cma = False
+    return run_hybrid_fit(
+        objective_fn,
+        param_tree,
+        config=cfg,
+        jac_fn=jac_fn,
+        hess_fn=hess_fn,
+        data_span=data_span,
+    )
+
+
 def run_hybrid_fit(
     objective_fn: Callable[[Any], Any],
     param_tree: FitParameterTree,
@@ -1487,7 +1668,7 @@ def run_hybrid_fit(
     hess_fn: Optional[Callable[[Any], Any]] = None,
     data_span: Optional[float] = None,
 ) -> FitResult:
-    """Run hybrid Stage 1 (CMA-ES) -> Stage 2 (L-BFGS-B) optimization with lambda/4 clamping."""
+    """Run hybrid Stage 1 (CMA-ES or BOSS) -> Stage 2 (L-BFGS-B) optimization with lambda/4 clamping."""
     if not isinstance(param_tree, FitParameterTree):
         raise TypeError(f"param_tree must be FitParameterTree, got {type(param_tree).__name__}")
     cfg = FitConfig() if config is None else config
@@ -1498,10 +1679,18 @@ def run_hybrid_fit(
 
     n_iters = 0
     converged = x0.size == 0
+    boss_minima: Optional[List[Dict[str, Any]]] = None
+    boss_surrogate: Optional[Dict[str, Any]] = None
 
     if x0.size > 0:
         x_stage1 = x0_exec
-        if cfg.use_cma and cfg.cma_max_evals > 0:
+        if cfg.use_boss:
+            x_stage1, iters_boss, conv_boss, boss_minima, boss_surrogate = _run_boss_stage(
+                tracker, x0_exec, cfg, param_tree
+            )
+            n_iters += iters_boss
+            converged = conv_boss
+        elif cfg.use_cma and cfg.cma_max_evals > 0:
             x_stage1, iters_cma, conv_cma = _run_cma_stage(tracker, x0_exec, cfg)
             n_iters += iters_cma
             converged = conv_cma
@@ -1510,7 +1699,7 @@ def run_hybrid_fit(
             _, iters_lbfgs, conv_lbfgs = _run_lbfgs_stage(tracker, x_stage1, cfg)
             n_iters += iters_lbfgs
             converged = conv_lbfgs
-        elif not cfg.use_cma:
+        elif not cfg.use_cma and not cfg.use_boss:
             converged = True
 
     x_best = tracker.best_x.copy()
@@ -1555,6 +1744,8 @@ def run_hybrid_fit(
         max_spatial_step_taken_A=float(tracker.max_spatial_step_taken_A),
         wavelength_step_cap_A=float(tracker.wavelength_cap_A),
         history=tracker.history,
+        boss_minima=boss_minima,
+        boss_surrogate=boss_surrogate,
     )
 
 
@@ -2080,6 +2271,15 @@ def fit_structure(
         return loss_val, i_sim, dL_dI_eff
 
     def _objective(x_vec: np.ndarray) -> float:
+        if cfg.verify_prescreen:
+            from .verify import verify_cluster
+
+            p_dict = param_tree.unpack(x_vec)
+            cl_chk, _, _ = _materialize_state(p_dict)
+            try:
+                verify_cluster(cl_chk, allow_above_surface=True)
+            except Exception:
+                return float(cfg.verify_penalty)
         loss_val, _, _ = _eval_forward(x_vec)
         return loss_val
 
@@ -2198,6 +2398,7 @@ __all__ = [
     "FitResult",
     "fit_structure",
     "pendry_n_idp",
+    "run_boss_fit",
     "run_hybrid_fit",
     "wavelength_step_cap_A",
 ]

@@ -32,6 +32,7 @@ _CITATIONS: tuple[tuple[str, str], ...] = (
     ("dirachara1967", "@article{Hara1967,\n  author={Hara, S.},\n  title={The scattering of slow electrons by hydrogen molecules},\n  journal={J. Phys. Soc. Jpn.},\n  volume={22},\n  pages={710--718},\n  year={1967}\n}"),
     ("wiscombe1980", "@article{Wiscombe1980,\n  author={Wiscombe, W. J.},\n  title={Improved Mie scattering algorithms},\n  journal={Appl. Opt.},\n  volume={19},\n  pages={1505--1509},\n  year={1980}\n}"),
     ("berrut2004", "@article{BerrutTrefethen2004,\n  author={Berrut, J.-P. and Trefethen, L. N.},\n  title={Barycentric Lagrange interpolation},\n  journal={SIAM Rev.},\n  volume={46},\n  pages={501--517},\n  year={2004}\n}"),
+    ("todorovic2019", "@article{Todorovic2019BOSS,\n  author={Todorovi\\'{c}, M. and Gutmann, M. U. and Corander, J. and Rinke, P.},\n  title={Bayesian inference of atomistic structure in functional materials},\n  journal={npj Comput. Mater.},\n  volume={5},\n  pages={35},\n  year={2019},\n  doi={10.1038/s41524-019-0175-2}\n}"),
 )
 
 _TAG_TO_BIT: dict[str, int] = {tag: idx for idx, (tag, _) in enumerate(_CITATIONS)}
@@ -66,6 +67,7 @@ def get_bibtex(
     *,
     include_fmm: bool = False,
     include_thermal: bool = True,
+    include_boss: bool = False,
     xc_model: str = "hedin_lundqvist_complex",
     imfp_model: str = "tpp2m",
 ) -> str:
@@ -87,8 +89,12 @@ def get_bibtex(
         c.add("brouder1988")
     if include_fmm:
         c.add("greengard2002")
+    if include_boss:
+        c.add("todorovic2019")
     for m in methods or ():
         low = str(m).lower()
+        if "boss" in low:
+            c.add("todorovic2019")
         if "fgmres" in low or "gmres" in low:
             c.add("saad1993")
         if "pcocr" in low or "cocr" in low:
