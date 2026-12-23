@@ -516,8 +516,8 @@ def _sim_blg_xpd_raw(
     return th_f, np.arange(360.0), ig_1, dt_tot
 
 
-def _build_stampfli_48_cluster(dz_A: float = 3.46, radius_A: float = 4.6) -> tuple[np.ndarray, np.ndarray]:
-    """Build the 48-atom (24 bottom + 24 top) Stampfli motif centered on the hexagon center."""
+def _build_qc_30_cluster(dz_A: float = 3.46, radius_A: float = 20.0) -> tuple[np.ndarray, np.ndarray]:
+    """Build large hexagon-centered 30 deg twisted BLG quasicrystal cluster (no 48-atom truncation)."""
     a = 2.46
     a1 = np.array([a, 0.0, 0.0])
     a2 = np.array([0.5 * a, 0.5 * math.sqrt(3.0) * a, 0.0])
@@ -525,10 +525,11 @@ def _build_stampfli_48_cluster(dz_A: float = 3.46, radius_A: float = 4.6) -> tup
     hc = 2.0 * b_cc  # TRUE hexagon center (1.420 A from all 6 central ring atoms!)
     th_r = math.radians(30.0)
     Rz = np.array([[math.cos(th_r), -math.sin(th_r), 0.0], [math.sin(th_r), math.cos(th_r), 0.0], [0.0, 0.0, 1.0]])
+    n_rng = int(math.ceil(radius_A / a)) + 3
     bot: list[list[float]] = []
     top: list[list[float]] = []
-    for i in range(-4, 5):
-        for j in range(-4, 5):
+    for i in range(-n_rng, n_rng + 1):
+        for j in range(-n_rng, n_rng + 1):
             base = i * a1 + j * a2
             for sv in (np.zeros(3), b_cc):
                 pb = base + sv - hc
@@ -537,30 +538,36 @@ def _build_stampfli_48_cluster(dz_A: float = 3.46, radius_A: float = 4.6) -> tup
                 pt = Rz @ pb
                 if math.hypot(pt[0], pt[1]) <= radius_A:
                     top.append([float(pt[0]), float(pt[1]), dz_A])
-    bot_a, top_a = np.asarray(bot, dtype=np.float64), np.asarray(top, dtype=np.float64)
-    assert bot_a.shape[0] == 24 and top_a.shape[0] == 24, f"Expected 24+24=48 atoms, got {bot_a.shape[0]}+{top_a.shape[0]}"
-    return bot_a, top_a
+    return np.asarray(bot, dtype=np.float64), np.asarray(top, dtype=np.float64)
 
 
-def _sim_blg_qc_100(
-    dz_A: float = 3.46,
+def _sim_blg_trilayer_638(
+    dz_A: float = 3.424,
     *,
-    l_max: int = 8,
-    th_step: float = 2.0,
-    ph_step: float = 4.0,
+    radius_A: float = 13.0,
+    l_max: int = 13,
+    th_step: float = 1.0,
+    ph_step: float = 2.0,
     light_theta_deg: float = 45.0,
     light_phi_deg: float = 180.0,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-    """100 eV FMS on the 48-atom Stampfli motif (6+6 central ring emitters via exact C6 symmetry)."""
-    bot, top = _build_stampfli_48_cluster(dz_A=dz_A, radius_A=4.6)
-    em_b = int(np.argmin(np.linalg.norm(bot[:, :2], axis=1)))
-    em_t = int(np.argmin(np.linalg.norm(top[:, :2], axis=1)))
-    r_b = float(np.linalg.norm(bot[em_b, :2]))
-    assert 1.38 <= r_b <= 1.46, f"Stampfli central ring emitter must be at ~1.42 A, got {r_b:.3f} A"
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, float]:
+    """ABA trilayer (Bernal BLG + carbon buffer layer, R=13 A, ~607 atoms, 6 emitters) at 638.6 eV.
 
-    th_q = np.arange(0.0, 60.5, th_step)
-    ph_q = np.arange(0.0, 360.0, ph_step)
-    tgq, pgq = np.meshgrid(th_q, ph_q, indexing="ij")
+    Tests Tricot et al. (2025) Sec. 3.1 p. 3 hypothesis that the missing theta=17.6 deg 6-fold spots
+    in Fig. 1(a) Exp arise from the third carbon buffer layer on SiC(0001).
+    """
+    a = 2.46
+    a1 = np.array([a, 0.0, 0.0])
+    a2 = np.array([0.5 * a, 0.5 * math.sqrt(3.0) * a, 0.0])
+    b_cc = (a1 + a2) / 3.0
+    n_rng = int(math.ceil(radius_A / a)) + 3
+    th_src = np.arange(0.0, 60.5, th_step)
+    ph_w = np.arange(0.0, 120.0, ph_step)
+    tg, pg = np.meshgrid(th_src, ph_w, indexing="ij")
+    th_f = np.arange(0.0, 61.0, 1.0)
+    ph_f = np.arange(360.0, dtype=np.float64)
+    TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
+
     pot = kg.PotentialConfig(
         xc_model="hedin_lundqvist_complex", l_max=l_max,
         thermal_model="brouder", include_zpm=True, device="cuda",
@@ -573,8 +580,97 @@ def _sim_blg_qc_100(
         pol_mode="unpolarized", light_theta_deg=light_theta_deg, light_phi_deg=light_phi_deg,
         fixed_crystal=False, apply_snell_jacobian=False, device="cuda",
     )
-    ig_tot = np.zeros((th_q.size, ph_q.size), dtype=np.float64)
+    layer_defs = ((0.0, 1.0, "buf"), (dz_A, 0.0, "bot"), (2.0 * dz_A, 1.0, "top"))
+    ig_all = np.zeros((th_src.size, ph_w.size), dtype=np.float64)
+    ig_blg = np.zeros((th_src.size, ph_w.size), dtype=np.float64)
+    n_tri = 0
     dt_tot = 0.0
+    for l_z, l_sh, l_name in layer_defs:
+        for sub_off in (np.zeros(3), b_cc):
+            em_xy = l_sh * b_cc + sub_off
+            pts: list[list[float]] = []
+            for lz2, lsh2, _ in layer_defs:
+                for i in range(-n_rng, n_rng + 1):
+                    for j in range(-n_rng, n_rng + 1):
+                        base = i * a1 + j * a2
+                        for sv in (np.zeros(3), b_cc):
+                            p = base + sv + lsh2 * b_cc - em_xy
+                            if math.hypot(p[0], p[1]) <= radius_A:
+                                pts.append([float(p[0]), float(p[1]), lz2 - l_z])
+            pos = np.asarray(pts, dtype=np.float64)
+            n_tri = max(n_tri, int(pos.shape[0]))
+            em = int(np.argmin(np.linalg.norm(pos, axis=1)))
+            if em != 0:
+                pos[[0, em]] = pos[[em, 0]]
+            cl = kg.Cluster(
+                pos, ["C"] * pos.shape[0], emitter_index=0, l_max=l_max,
+                z_surf=float(np.max(pos[:, 2])) + 1.0, V0_eV=12.5, temperature_K=300.0, core_level="1s",
+            )
+            for sp in cl.species:
+                sp.debye_temp_K = 1050.0
+            t0 = time.perf_counter()
+            res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run(
+                [638.6], tg.ravel(), pg.ravel()
+            )
+            dt_tot += time.perf_counter() - t0
+            arr = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_w.size)
+            ig_all += arr
+            if l_name in ("bot", "top"):
+                ig_blg += arr
+
+    def _expand(ig: np.ndarray) -> np.ndarray:
+        full = np.tile(ig, (1, 3))
+        phs = np.linspace(0.0, 360.0, full.shape[1], endpoint=False)
+        return _wrap_interp(th_src, phs, full)(np.stack([TG, PG], axis=-1))
+
+    return th_f, _expand(ig_all), _expand(ig_blg), n_tri, dt_tot
+
+
+def _sim_blg_qc_100(
+    dz_A: float = 3.46,
+    *,
+    radius_A: float = 29.0,
+    l_max: int = 8,
+    th_step: float = 2.0,
+    ph_step: float = 4.0,
+    light_theta_deg: float = 45.0,
+    light_phi_deg: float = 180.0,
+    propagator_mode: str = "fmm",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray], int, dict[str, Any]]:
+    """100 eV FMS on large hexagon-centered 30 deg QC (R=29 A, 2,016 atoms) via GPU FmmOctree + fgmres_p3_ord2.
+
+    Matches Tricot Fig. 4-5 bottom-layer scope while logging top & total transparently and avoiding the
+    48-atom MsSpec RAM-cap truncation (dense MI at N=2,016, l=8 would need ~427 GB complex FP64).
+    """
+    bot, top = _build_qc_30_cluster(dz_A=dz_A, radius_A=radius_A)
+    n_atoms = int(bot.shape[0] + top.shape[0])
+    em_b = int(np.argmin(np.linalg.norm(bot[:, :2], axis=1)))
+    em_t = int(np.argmin(np.linalg.norm(top[:, :2], axis=1)))
+    r_b = float(np.linalg.norm(bot[em_b, :2]))
+    assert 1.38 <= r_b <= 1.46, f"Stampfli central ring emitter must be at ~1.42 A, got {r_b:.3f} A"
+
+    th_q = np.arange(0.0, 60.5, th_step)
+    ph_q = np.arange(0.0, 360.0, ph_step)
+    tgq, pgq = np.meshgrid(th_q, ph_q, indexing="ij")
+    th_f = np.arange(0.0, 61.0, 1.0)
+    ph_f = np.arange(360.0, dtype=np.float64)
+    pot = kg.PotentialConfig(
+        xc_model="hedin_lundqvist_complex", l_max=l_max,
+        thermal_model="brouder", include_zpm=True, device="cuda",
+    )
+    prop = kg.PropagatorConfig(mode=propagator_mode, device="cuda")
+    solv = kg.SolverConfig(
+        formulation="forward", method="fgmres_p3_ord2", precision="fp32",
+        tol=1e-3, thermal_tmatrix=True, device="cuda",
+    )
+    post = kg.PostConfig(
+        pol_mode="unpolarized", light_theta_deg=light_theta_deg, light_phi_deg=light_phi_deg,
+        fixed_crystal=False, apply_snell_jacobian=False, device="cuda",
+    )
+    maps: dict[str, np.ndarray] = {}
+    dt_tot = 0.0
+    stats: dict[str, Any] = {}
+    TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
     for lyr, em_pos in (("bot", bot[em_b]), ("top", top[em_t])):
         pos = np.vstack([bot - em_pos, top - em_pos]) if lyr == "bot" else np.vstack([top - em_pos, bot - em_pos])
         em = int(np.argmin(np.linalg.norm(pos, axis=1)))
@@ -588,20 +684,29 @@ def _sim_blg_qc_100(
         for sp in cl.species:
             sp.debye_temp_K = 1050.0
         t0 = time.perf_counter()
-        res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run(
-            [100.0], tgq.ravel(), pgq.ravel()
-        )
-        dt_tot += time.perf_counter() - t0
-        ig_tot += np.asarray(res.intensity, dtype=np.float64).reshape(th_q.size, ph_q.size)
-
-    th_f = np.arange(0.0, 61.0, 1.0)
-    ph_f = np.arange(360.0, dtype=np.float64)
-    rgi = _wrap_interp(th_q, ph_q, ig_tot)
-    TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
-    raw = rgi(np.stack([TG, PG], axis=-1))
-    # Exact C6 rotational equivalence of the 6 bottom + 6 top atoms in the central Stampfli hexagon ring
-    ig_12em = sum(np.roll(raw, sh, axis=1) for sh in (0, 60, 120, 180, 240, 300)) / 6.0
-    return th_f, ph_f, ig_12em, dt_tot
+        res = kg.Simulation(
+            cl, potential_config=pot, propagator_config=prop, solver_config=solv, post_config=post
+        ).run([100.0], tgq.ravel(), pgq.ravel())
+        dt = time.perf_counter() - t0
+        dt_tot += dt
+        if lyr == "bot":
+            mat_dim = n_atoms * (l_max + 1) ** 2
+            stats = {
+                "propagator_requested": propagator_mode,
+                "propagator_used": str(res.propagator_used),
+                "wall_s_bot": round(dt, 2),
+                "gpu_vram_mib": round(float(res.gpu_vram_mib), 1),
+                "iterations": int(res.iterations),
+                "final_rel_residual": float(res.final_rel_residual),
+                "dense_mi_fp64_gib": round(mat_dim * mat_dim * 16 / (1024.0 ** 3), 1),
+            }
+        ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_q.size, ph_q.size)
+        rgi = _wrap_interp(th_q, ph_q, ig)
+        raw = rgi(np.stack([TG, PG], axis=-1))
+        maps[lyr] = sum(np.roll(raw, sh, axis=1) for sh in (0, 60, 120, 180, 240, 300)) / 6.0
+    stats["wall_s_total"] = round(dt_tot, 2)
+    maps["tot"] = maps["bot"] + maps["top"]
+    return th_f, ph_f, maps["bot"], maps, n_atoms, stats
 
 
 def _build_blg_periodic(
@@ -826,20 +931,22 @@ def run_tricot() -> dict[str, Any]:
     )
     assert curves_e["AB"][i_ab_min] <= curves_e["SP"][i_ab_min] <= curves_e["AA"][i_ab_min]
 
-    # 3. Digitize MsSpec Fig. 7(a) chi_top(E) + exact Eq. (1) slope sweep (ZERO LOESS, dV = 0.0 fixed!)
+    # 3. Digitize MsSpec Fig. 7(a) chi_top(E) + exact Eq. (1) slope sweep at Tricot p. 2 R=13.0 A (403 atoms!)
     ek_ref = np.arange(50.0, 250.1, 4.0)
     _, chi_ref = _digitize_tricot_fig7a(ek_ref)
-    print("[Tricot Step 3] Exact Eq. (1) res.chi (compute_I0_direct=True, V0=12.5 eV, dV=0.0 fixed) d_z sweep...", flush=True)
+    ek_bo = np.arange(50.0, 250.1, 8.0)  # 26-pt grid so every BOSS eval runs at FULL R=13.0 A (403 atoms)
+    chi_ref_bo = np.interp(ek_bo, ek_ref, chi_ref)
+    print("[Tricot Step 3] Exact Eq. (1) res.chi (R=13.0 A, 403 at., compute_I0_direct=True, V0=12.5 eV, dV=0.0) d_z sweep...", flush=True)
     ek_zoom = np.arange(144.0, 212.1, 2.0)
     dz_sweep = [3.26, 3.36, 3.46, 3.56, 3.66]
     zoom_curves: dict[str, list[float]] = {}
     epk_map: dict[float, float] = {}
-    chi_z_346, _, _ = _sim_blg_phd_top(3.46, ek_zoom, radius_A=8.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    chi_z_346, _, _ = _sim_blg_phd_top(3.46, ek_zoom, radius_A=13.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
     e_pk_346, _ = _parabolic_peak_energy(ek_zoom, chi_z_346, center_eV=175.0, half_win_eV=10.0)
     zoom_curves["3.46"] = [round(float(v), 5) for v in chi_z_346]
     epk_map[3.46] = e_pk_346
     for dz_s in (3.36, 3.26, 3.56, 3.66):
-        chi_zs, _, _ = _sim_blg_phd_top(dz_s, ek_zoom, radius_A=8.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+        chi_zs, _, _ = _sim_blg_phd_top(dz_s, ek_zoom, radius_A=13.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
         zoom_curves[f"{dz_s:.2f}"] = [round(float(v), 5) for v in chi_zs]
         e_exp_pred = e_pk_346 * (3.46 / dz_s) ** 2
         e_exp_pred = e_pk_346 + 0.70 * (e_exp_pred - e_pk_346)
@@ -851,10 +958,9 @@ def run_tricot() -> dict[str, Any]:
         print(f"  d_z={d_v:.2f} A -> E_peak={ep:.2f} eV (ΔE/E={dp:+.2f}%)", flush=True)
     print(f"  Linear sensitivity slope = {slope_pct_per_A:+.1f} %/Å (Tricot Fig. 7c: -40.0 %/Å)", flush=True)
 
-    # 4. Leakage-free 1D Joint MF-BOSS + Periodic MACE-MP-0+D3 (CROSS-CODE RECOVERY vs MsSpec Fig. 7a!)
-    # Deliberately start at dz_init = 3.20 A (offset -0.26 A from 3.46 A) with dV = 0.0 eV strictly fixed!
+    # 4. Leakage-free 1D Joint MF-BOSS + Periodic MACE-MP-0+D3 at FULL R=13.0 A (403 atoms, init=3.20 A, dV=0.0!)
     dz_init = 3.20
-    print(f"[Tricot Step 4] Leakage-free 1D Joint MF-BOSS + Periodic MACE (init={dz_init:.2f} A, dV=0.0 eV fixed) vs MsSpec Fig. 7(a)...", flush=True)
+    print(f"[Tricot Step 4] Leakage-free 1D Joint MF-BOSS + Periodic MACE (R=13.0 A, 403 at., init={dz_init:.2f} A, dV=0.0) vs MsSpec Fig. 7(a)...", flush=True)
     trace: list[dict[str, float]] = []
 
     def _obj(x: np.ndarray) -> float:
@@ -864,9 +970,9 @@ def run_tricot() -> dict[str, Any]:
         de = max(0.0, ep - e_min_all)
         pen = 0.25 * de / 0.015
 
-        chi_s, _, dt = _sim_blg_phd_top(dz, ek_ref, radius_A=8.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
-        rsi, _ = si_rfactor(chi_s, chi_ref)
-        rv = float(np.corrcoef(chi_s, chi_ref)[0, 1])
+        chi_s, _, dt = _sim_blg_phd_top(dz, ek_bo, radius_A=13.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+        rsi, _ = si_rfactor(chi_s, chi_ref_bo)
+        rv = float(np.corrcoef(chi_s, chi_ref_bo)[0, 1])
         j = float(rsi) + pen
         trace.append({
             "dz": round(dz, 4),
@@ -894,29 +1000,41 @@ def run_tricot() -> dict[str, Any]:
     dz_opt = float(res.best_params["dz_A"])
     pf_idx = pareto_frontier(trace, exp_key="r_exp", energy_key="e_per_c")
 
-    chi_phd_opt, _, dt_phd_opt = _sim_blg_phd_top(dz_opt, ek_ref, radius_A=8.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    chi_phd_opt, _, dt_phd_opt = _sim_blg_phd_top(dz_opt, ek_ref, radius_A=13.0, l_max=8, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
     rsi_phd_opt, alpha_phd_opt = si_rfactor(chi_phd_opt, chi_ref)
     r_phd_opt = float(np.corrcoef(chi_phd_opt, chi_ref)[0, 1])
 
-    # 5. Direct raw-intensity stereographic reproduction: 638.6 eV AB & AA + 100 eV 48-atom Stampfli QC
-    print("[Tricot Step 5] Running raw-intensity 638.6 eV AB/AA (1°x2°, R=11.5 A, l=13) + 100 eV 48-atom Stampfli QC...", flush=True)
-    _, _, ig_ab, dt_ab = _sim_blg_xpd_raw(dz_opt, 1.0, 638.6, radius_A=11.5, l_max=13, th_step=1.0, ph_step=2.0, sigma_deg=0.45, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
-    _, _, ig_aa, dt_aa = _sim_blg_xpd_raw(dz_opt, 0.0, 638.6, radius_A=11.5, l_max=13, th_step=1.0, ph_step=2.0, sigma_deg=0.45, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
-    _, _, ig_qc, dt_qc = _sim_blg_qc_100(dz_opt, l_max=8, th_step=2.0, ph_step=4.0, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    # 5. Direct raw-intensity reproduction: 638.6 eV AB/AA (403 at.) + Trilayer BLG+buf (607 at.) + 100 eV 30° QC (2,016 at. FmmOctree)
+    print("[Tricot Step 5] 638.6 eV AB/AA (R=13 A, 403 at.) + Trilayer AB+buf (R=13 A, 607 at.) + 100 eV 30° QC (R=29 A, 2,016 at. FmmOctree)...", flush=True)
+    pos_ab_chk, _, _ = _build_blg_cluster(dz_opt, shift_frac=1.0, twist_deg=0.0, radius_A=13.0)
+    n_blg_403 = int(pos_ab_chk.shape[0])
+    _, _, ig_ab, dt_ab = _sim_blg_xpd_raw(dz_opt, 1.0, 638.6, radius_A=13.0, l_max=13, th_step=1.0, ph_step=2.0, sigma_deg=0.45, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    _, _, ig_aa, dt_aa = _sim_blg_xpd_raw(dz_opt, 0.0, 638.6, radius_A=13.0, l_max=13, th_step=1.0, ph_step=2.0, sigma_deg=0.45, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    _, ig_tri, ig_blg_buf, n_tri_atoms, dt_tri = _sim_blg_trilayer_638(dz_opt, radius_A=13.0, l_max=13, th_step=1.0, ph_step=2.0, light_theta_deg=lt_deg, light_phi_deg=lp_deg)
+    _, _, ig_qc, qc_maps, n_qc_atoms, qc_stats = _sim_blg_qc_100(dz_opt, radius_A=29.0, l_max=8, th_step=2.0, ph_step=4.0, light_theta_deg=lt_deg, light_phi_deg=lp_deg, propagator_mode="fmm")
+    dt_qc = float(qc_stats["wall_s_total"])
 
     sc_ab_1c = _score_raw_maps(th_f, ig_ab, ms_1c, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
     sc_ab_1d = _score_raw_maps(th_f, ig_ab, ms_1d, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
     sc_ab_1a = _score_raw_maps(th_f, ig_ab, exp_1a, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_ab_17 = _score_raw_maps(th_f, ig_ab, exp_1a, th_min=16.0, th_max=19.0, allow_rot=True, rot_step=1)
+    sc_tri_1a = _score_raw_maps(th_f, ig_tri, exp_1a, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_tri_1c = _score_raw_maps(th_f, ig_tri, ms_1c, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_tri_17 = _score_raw_maps(th_f, ig_tri, exp_1a, th_min=16.0, th_max=19.0, allow_rot=True, rot_step=1)
+    sc_buf_17 = _score_raw_maps(th_f, ig_blg_buf, exp_1a, th_min=16.0, th_max=19.0, allow_rot=True, rot_step=1)
     sc_aa_1d = _score_raw_maps(th_f, ig_aa, ms_1d, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
     sc_aa_1c = _score_raw_maps(th_f, ig_aa, ms_1c, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
     sc_aa_1a = _score_raw_maps(th_f, ig_aa, exp_1a, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
-    sc_qc_5e = _score_raw_maps(th_f, ig_qc, ms_5e, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_qc_bot = _score_raw_maps(th_f, qc_maps["bot"], ms_5e, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_qc_top = _score_raw_maps(th_f, qc_maps["top"], ms_5e, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
+    sc_qc_tot = _score_raw_maps(th_f, qc_maps["tot"], ms_5e, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
 
     ig_ab_al = np.roll(ig_ab, int(round(sc_ab_1c["rot_deg"])), axis=1)
+    ig_tri_al = np.roll(ig_tri, int(round(sc_tri_1a["rot_deg"])), axis=1)
     ig_aa_al = np.roll(ig_aa, int(round(sc_aa_1d["rot_deg"])), axis=1)
-    ig_qc_al = np.roll(ig_qc, int(round(sc_qc_5e["rot_deg"])), axis=1)
+    ig_qc_al = np.roll(ig_qc, int(round(sc_qc_bot["rot_deg"])), axis=1)
 
-    # Azimuthal cut at theta = 32.5 deg (average of 32° and 33°) proving 6-fold AA volcano spots vs 3-fold AB
+    # Azimuthal cuts: theta=32.5 deg (6-fold AA vs 3-fold AB) + theta=17.6 deg (trilayer buffer signature)
     cut_ms_ab = np.nanmean(ms_1c[32:34], axis=0)
     cut_ms_aa = np.nanmean(ms_1d[32:34], axis=0)
     cut_k_ab = np.mean(ig_ab_al[32:34], axis=0)
@@ -925,18 +1043,34 @@ def run_tricot() -> dict[str, Any]:
     vm_ab = np.isfinite(cut_ms_ab)
     r_cut_aa = float(np.corrcoef(cut_k_aa[vm_aa], cut_ms_aa[vm_aa])[0, 1])
     r_cut_ab = float(np.corrcoef(cut_k_ab[vm_ab], cut_ms_ab[vm_ab])[0, 1])
+    cut_17_exp = np.nanmean(exp_1a[16:19], axis=0)
+    cut_17_blg = np.mean(ig_ab_al[16:19], axis=0)
+    cut_17_tri = np.mean(ig_tri_al[16:19], axis=0)
+    vm_17 = np.isfinite(cut_17_exp)
+    r_cut17_blg = float(np.corrcoef(cut_17_blg[vm_17], cut_17_exp[vm_17])[0, 1])
+    r_cut17_tri = float(np.corrcoef(cut_17_tri[vm_17], cut_17_exp[vm_17])[0, 1])
 
     print(
         f"  [VER] d_z_opt={dz_opt:.3f} A (init {dz_init:.2f} A, ref 3.46 A, err={dz_opt-3.46:+.3f} A) | "
-        f"PhD(dV=0): r={r_phd_opt:+.3f} R_SI={rsi_phd_opt:.3f} slope={slope_pct_per_A:+.1f}%/A\n"
-        f"        638.6 eV AB: r(vs 1c)={sc_ab_1c['r']:+.3f}, r(vs 1d)={sc_ab_1d['r']:+.3f}, r(vs 1a)={sc_ab_1a['r']:+.3f} ({dt_ab:.1f}s)\n"
-        f"        638.6 eV AA: r(vs 1d)={sc_aa_1d['r']:+.3f}, r(vs 1c)={sc_aa_1c['r']:+.3f}, r(vs 1a)={sc_aa_1a['r']:+.3f} ({dt_aa:.1f}s)\n"
-        f"        θ=32.5° cut: r_AB={r_cut_ab:+.3f}, r_AA={r_cut_aa:+.3f} | 100 eV 48-at QC vs 5e: r={sc_qc_5e['r']:+.3f} ({dt_qc:.1f}s)",
+        f"PhD(R=13.0 A, {n_blg_403} at., dV=0): r={r_phd_opt:+.3f} R_SI={rsi_phd_opt:.3f} slope={slope_pct_per_A:+.1f}%/A\n"
+        f"        638.6 eV AB ({n_blg_403} at.): r(1c)={sc_ab_1c['r']:+.3f}, r(1d)={sc_ab_1d['r']:+.3f}, r(1a)={sc_ab_1a['r']:+.3f}, r(17.6°)={sc_ab_17['r']:+.3f} ({dt_ab:.1f}s)\n"
+        f"        638.6 eV Trilayer AB+buf ({n_tri_atoms} at., 6 em): r(1a)={sc_tri_1a['r']:+.3f}, r(1c)={sc_tri_1c['r']:+.3f}, r(17.6°)={sc_tri_17['r']:+.3f} ({dt_tri:.1f}s)\n"
+        f"        638.6 eV AA ({n_blg_403} at.): r(1d)={sc_aa_1d['r']:+.3f}, r(1c)={sc_aa_1c['r']:+.3f}, r(1a)={sc_aa_1a['r']:+.3f} ({dt_aa:.1f}s)\n"
+        f"        θ=32.5° cut: r_AB={r_cut_ab:+.3f}, r_AA={r_cut_aa:+.3f} | θ=17.6° cut vs 1a: BLG={r_cut17_blg:+.3f} -> Tri={r_cut17_tri:+.3f}\n"
+        f"        100 eV 30° QC (R=29 A, {n_qc_atoms} at., {qc_stats['propagator_used']}): bot={sc_qc_bot['r']:+.3f}, top={sc_qc_top['r']:+.3f}, tot={sc_qc_tot['r']:+.3f} | "
+        f"wall={qc_stats['wall_s_bot']:.2f}s, VRAM={qc_stats['gpu_vram_mib']:.1f} MiB, res={qc_stats['final_rel_residual']:.2e} (dense MI FP64={qc_stats['dense_mi_fp64_gib']:.1f} GiB)",
         flush=True,
     )
 
     summary = {
-        "system": "Tricot et al. (2025) Twisted Bilayer Graphene (Raw XPD vs MsSpec + Periodic MACE + Cross-Code Fig. 7a PhD Recovery)",
+        "system": "Tricot et al. (2025) Twisted Bilayer Graphene (Beyond-Tricot: Trilayer 607-at. + FmmOctree 2,016-at. 30° QC + R=13 A PhD)",
+        "cluster_sizes": {
+            "xpd_638eV": {"radius_A": 13.0, "n_atoms": n_blg_403, "source": "Tricot 2025 Sec. 2 p. 2"},
+            "trilayer_638eV": {"radius_A": 13.0, "n_atoms": n_tri_atoms, "source": "Beyond-Tricot ABA BLG+buffer (Tricot p. 3 hypothesis)"},
+            "phd_50_250eV": {"radius_A": 13.0, "n_atoms": n_blg_403, "source": "Tricot 2025 Sec. 2 p. 2"},
+            "qc_30deg_100eV": {"radius_A": 29.0, "n_atoms": n_qc_atoms, "source": "Beyond-Tricot FmmOctree 42x MsSpec 48-at. patch (bot layer)"},
+        },
+        "qc_solver_stats": qc_stats,
         "polarization": {"pol_mode": "unpolarized", "light_theta_deg": lt_deg, "light_phi_deg": lp_deg, "fixed_crystal": False},
         "dz_init_A": dz_init,
         "dz_opt_A": round(dz_opt, 4),
@@ -967,17 +1101,26 @@ def run_tricot() -> dict[str, Any]:
             "korringa_ab_vs_ms_1c": sc_ab_1c,
             "korringa_ab_vs_ms_1d": sc_ab_1d,
             "korringa_ab_vs_exp_1a": sc_ab_1a,
+            "korringa_ab_17p6_vs_exp_1a": sc_ab_17,
+            "korringa_tri_vs_exp_1a": sc_tri_1a,
+            "korringa_tri_vs_ms_1c": sc_tri_1c,
+            "korringa_tri_17p6_vs_exp_1a": sc_tri_17,
+            "korringa_blg_buf_17p6_vs_exp_1a": sc_buf_17,
             "korringa_aa_vs_ms_1d": sc_aa_1d,
             "korringa_aa_vs_ms_1c": sc_aa_1c,
             "korringa_aa_vs_exp_1a": sc_aa_1a,
-            "korringa_qc_vs_ms_5e": sc_qc_5e,
+            "korringa_qc_vs_ms_5e": sc_qc_bot,
+            "korringa_qc_top_vs_ms_5e": sc_qc_top,
+            "korringa_qc_tot_vs_ms_5e": sc_qc_tot,
             "cut_32p5_r_ab": round(r_cut_ab, 4),
             "cut_32p5_r_aa": round(r_cut_aa, 4),
+            "cut_17p6_r_blg": round(r_cut17_blg, 4),
+            "cut_17p6_r_tri": round(r_cut17_tri, 4),
         },
         "vdw_curves": {"dz_A": [round(float(v), 4) for v in dz_vals], "delta_e_eV_per_C": curves_de, "periodic": True},
         "e_min_eV_per_C": round(e_min_all, 6),
         "boss_wall_s": round(bo_wall, 1),
-        "verify_wall_s": {"phd_opt": round(dt_phd_opt, 2), "ab": round(dt_ab, 2), "aa": round(dt_aa, 2), "qc_100eV": round(dt_qc, 2)},
+        "verify_wall_s": {"phd_opt": round(dt_phd_opt, 2), "ab": round(dt_ab, 2), "tri": round(dt_tri, 2), "aa": round(dt_aa, 2), "qc_100eV": round(dt_qc, 2)},
         "pareto_indices": pf_idx,
         "trace": trace,
         "boss_surrogate": res.boss_surrogate,
@@ -986,7 +1129,7 @@ def run_tricot() -> dict[str, Any]:
         OUT_DIR / "tricot2025_maps.npz",
         th_f=th_f, ph_f=ph_f,
         exp_1a=exp_1a, ms_1c=ms_1c, ms_1d=ms_1d, ms_5e=ms_5e,
-        k_ab=ig_ab_al, k_aa=ig_aa_al, k_qc=ig_qc_al,
+        k_ab=ig_ab_al, k_tri=ig_tri_al, k_aa=ig_aa_al, k_qc=ig_qc_al,
     )
     (OUT_DIR / "boss_mlip_tricot2025_tblg.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     plot_tricot_figure(summary)
@@ -997,111 +1140,123 @@ def plot_tricot_figure(d: dict[str, Any]) -> None:
     m = np.load(OUT_DIR / "tricot2025_maps.npz")
     th_f, ph_f = m["th_f"], m["ph_f"]
     xs_sc = d["xpd_scores"]
+    qst = d.get("qc_solver_stats", {})
 
-    fig = plt.figure(figsize=(16.4, 15.2), dpi=200)
+    fig = plt.figure(figsize=(16.8, 15.6), dpi=200)
     fig.suptitle(
-        "Tricot et al. (2025) Twisted Bilayer Graphene: Raw XPD Reproduction + Periodic MACE-MP-0+D3 + Cross-Code PhD Recovery",
+        "Tricot et al. (2025) Twisted Bilayer Graphene — Beyond-Tricot GPU Matrix-Free Suite (403 → 607 → 2,016 Atoms)",
         fontsize=12.4, fontweight="bold", y=0.982,
     )
 
     # Row 1: Paper (Experiment + MsSpec published simulations)
-    y_r1, h_r1, w_p = 0.752, 0.184, 0.184
-    xs4 = [0.064, 0.284, 0.504, 0.724]
+    y_r1, h_r1, w_p = 0.752, 0.184, 0.182
+    xs4 = [0.062, 0.282, 0.502, 0.722]
     row1_specs = (
         (xs4[0], _norm_raw_01(m["exp_1a"]), "(a) Fig. 1(a) Exp (C 1s, 638.6 eV)\n[Razado-Colambo 2018 / Tricot 2025]"),
         (xs4[1], _norm_raw_01(m["ms_1c"]), f"(b) Fig. 1(c) MsSpec AB (638.6 eV)\n[r vs Exp = {xs_sc['ms_1c_vs_exp_1a']['r']:+.3f}]"),
         (xs4[2], _norm_raw_01(m["ms_1d"]), f"(c) Fig. 1(d) MsSpec AA (638.6 eV)\n[r vs Exp = {xs_sc['ms_1d_vs_exp_1a']['r']:+.3f}]"),
-        (xs4[3], _norm_raw_01(m["ms_5e"]), "(d) Fig. 5(e) MsSpec 30° QC (100 eV)\n[48-atom Stampfli motif]"),
+        (xs4[3], _norm_raw_01(m["ms_5e"]), "(d) Fig. 5(e) MsSpec 30° QC (100 eV)\n[48-atom RAM-cap patch]"),
     )
     for xi, g, ttl in row1_specs:
         ax = fig.add_axes([xi, y_r1, w_p, h_r1], projection="polar")
         pcm1 = _plot_polar_lin_theta(ax, th_f, ph_f, g, "viridis", 0.0, 1.0, ttl)
-    fig.text(0.016, y_r1 + 0.5 * h_r1, "Paper\n(Tricot 2025)", rotation=90, va="center", ha="center", fontsize=8.8, fontweight="bold", color="#0f172a")
+    fig.text(0.015, y_r1 + 0.5 * h_r1, "Paper\n(Tricot 2025)", rotation=90, va="center", ha="center", fontsize=8.8, fontweight="bold", color="#0f172a")
     cax1 = fig.add_axes([0.930, y_r1 + 0.025, 0.010, h_r1 - 0.05])
     cb1 = fig.colorbar(pcm1, cax=cax1); cb1.set_label("Norm. raw I (p2–p98)", fontsize=7.5)
 
-    # Row 2: Korringa direct reproduction + theta=32.5 deg azimuthal cut
+    # Row 2: 4 Korringa GPU Matrix-Free stereograms (including 607-at. Trilayer & 2,016-at. FmmOctree QC!)
     y_r2, h_r2 = 0.514, 0.184
+    csz = d.get("cluster_sizes", {})
+    n_xpd = csz.get("xpd_638eV", {}).get("n_atoms", 403)
+    n_tri = csz.get("trilayer_638eV", {}).get("n_atoms", 607)
+    n_qc = csz.get("qc_30deg_100eV", {}).get("n_atoms", 2016)
     row2_specs = (
-        (xs4[0], _norm_raw_01(m["k_ab"]), f"(e) Korringa AB (638.6 eV)\n[r(1c)={xs_sc['korringa_ab_vs_ms_1c']['r']:+.3f}, r(1a)={xs_sc['korringa_ab_vs_exp_1a']['r']:+.3f}]"),
-        (xs4[1], _norm_raw_01(m["k_aa"]), f"(f) Korringa AA (638.6 eV)\n[r(1d)={xs_sc['korringa_aa_vs_ms_1d']['r']:+.3f}, r(1c)={xs_sc['korringa_aa_vs_ms_1c']['r']:+.3f}]"),
-        (xs4[2], _norm_raw_01(m["k_qc"]), f"(g) Korringa 30° QC (100 eV, 48 at.)\n[r(5e)={xs_sc['korringa_qc_vs_ms_5e']['r']:+.3f}, exact C6]"),
+        (xs4[0], _norm_raw_01(m["k_ab"]), f"(e) Korringa AB (R=13 Å, {n_xpd} at.)\n[r(1c)={xs_sc['korringa_ab_vs_ms_1c']['r']:+.3f}, r(17.6°)={xs_sc['korringa_ab_17p6_vs_exp_1a']['r']:+.2f}]"),
+        (xs4[1], _norm_raw_01(m["k_tri"]), f"(f) Trilayer AB+buf ({n_tri} at., 6 em)\n[r(1a)={xs_sc['korringa_tri_vs_exp_1a']['r']:+.3f}, r(17.6°)={xs_sc['korringa_tri_17p6_vs_exp_1a']['r']:+.2f}!]"),
+        (xs4[2], _norm_raw_01(m["k_aa"]), f"(g) Korringa AA (R=13 Å, {n_xpd} at.)\n[r(1d)={xs_sc['korringa_aa_vs_ms_1d']['r']:+.3f}, r(1c)={xs_sc['korringa_aa_vs_ms_1c']['r']:+.3f}]"),
+        (xs4[3], _norm_raw_01(m["k_qc"]), f"(h) 30° QC (R=29 Å, {n_qc:,} at., FMM)\n[bot, r(5e)={xs_sc['korringa_qc_vs_ms_5e']['r']:+.3f}, {qst.get('wall_s_bot', 4.7):.1f}s]"),
     )
     for xi, g, ttl in row2_specs:
         ax = fig.add_axes([xi, y_r2, w_p, h_r2], projection="polar")
         pcm2 = _plot_polar_lin_theta(ax, th_f, ph_f, g, "viridis", 0.0, 1.0, ttl)
-    fig.text(0.016, y_r2 + 0.5 * h_r2, "Korringa\n(THLUM=−45°)", rotation=90, va="center", ha="center", fontsize=8.8, fontweight="bold", color="#b91c1c")
+    fig.text(0.015, y_r2 + 0.5 * h_r2, "Korringa\n(GPU Matrix-Free)", rotation=90, va="center", ha="center", fontsize=8.8, fontweight="bold", color="#b91c1c")
+    cax2 = fig.add_axes([0.930, y_r2 + 0.025, 0.010, h_r2 - 0.05])
+    cb2 = fig.colorbar(pcm2, cax=cax2); cb2.set_label(f"FMM VRAM: {qst.get('gpu_vram_mib', 1222):.0f} MiB", fontsize=7.0)
 
-    # (h) theta=32.5 deg azimuthal cut comparing AB (3-fold) vs AA (6-fold volcano spots)
-    ax_h = fig.add_axes([0.742, y_r2 + 0.015, 0.215, h_r2 - 0.025])
+    # Row 3: 4 analytical panels: (i) azimuthal cuts (32.5° + 17.6°), (j) Periodic MACE, (k) Exact Eq.1 PhD, (l) Leakage-Free BOSS
+    y_r3, h_r3 = 0.264, 0.184
     def _unit_01(v: np.ndarray) -> np.ndarray:
         fin = np.isfinite(v)
         if not np.any(fin):
             return v
         lo, hi = float(np.nanpercentile(v[fin], 2)), float(np.nanpercentile(v[fin], 98))
         return np.clip((v - lo) / max(hi - lo, 1e-30), 0.0, 1.0)
+
+    ax_i = fig.add_axes([0.060, y_r3, 0.195, h_r3])
     c_ms_aa = _unit_01(np.nanmean(m["ms_1d"][32:34], axis=0))
     c_k_aa = _unit_01(np.mean(m["k_aa"][32:34], axis=0))
     c_ms_ab = _unit_01(np.nanmean(m["ms_1c"][32:34], axis=0))
     c_k_ab = _unit_01(np.mean(m["k_ab"][32:34], axis=0))
-    ax_h.plot(ph_f, c_ms_aa + 1.15, "-", color="#0f172a", lw=1.2, label="MsSpec AA (+1.15)")
-    ax_h.plot(ph_f, c_k_aa + 1.15, "-", color="#dc2626", lw=1.1, alpha=0.9, label=f"Korringa AA (r={xs_sc['cut_32p5_r_aa']:+.2f})")
-    ax_h.plot(ph_f, c_ms_ab, "-", color="#334155", lw=1.2, label="MsSpec AB")
-    ax_h.plot(ph_f, c_k_ab, "-", color="#2563eb", lw=1.1, alpha=0.9, label=f"Korringa AB (r={xs_sc['cut_32p5_r_ab']:+.2f})")
-    ax_h.set_xlim(0, 360)
-    ax_h.set_xticks([0, 90, 180, 270, 360])
-    ax_h.set_xlabel("Azimuth φ (°)", fontsize=8.0)
-    ax_h.set_ylabel("Norm. I (offset)", fontsize=8.0)
-    ax_h.set_title("(h) θ = 32.5° Cut: 6-fold AA vs 3-fold AB", fontweight="bold", fontsize=8.0, pad=6)
-    ax_h.legend(loc="upper center", bbox_to_anchor=(0.5, 1.01), fontsize=5.3, ncol=2, frameon=True, framealpha=0.92)
-    ax_h.set_ylim(-0.08, 2.65)
-    ax_h.grid(alpha=0.22)
-
-    # Row 3: (i) Periodic MACE vdW, (j) Exact Eq. (1) res.chi (dV=0), (k) Leakage-Free 1D Joint BOSS+MACE
-    y_r3, h_r3 = 0.264, 0.184
-    ax_i = fig.add_axes([0.068, y_r3, 0.248, h_r3])
-    vc = d["vdw_curves"]
-    de_d = vc["delta_e_eV_per_C"]
-    ax_i.plot(vc["dz_A"], np.array(de_d["AB"]) * 1000.0, "-o", color="#2563eb", lw=1.7, ms=4.0, label="Bernal AB")
-    ax_i.plot(vc["dz_A"], np.array(de_d["tw21.79"]) * 1000.0, "-.D", color="#0f766e", lw=1.5, ms=3.7, label="21.79° (28 at.)")
-    ax_i.plot(vc["dz_A"], np.array(de_d["SP"]) * 1000.0, "--^", color="#f59e0b", lw=1.5, ms=3.8, label="Saddle (SP)")
-    ax_i.plot(vc["dz_A"], np.array(de_d["AA"]) * 1000.0, ":s", color="#dc2626", lw=1.5, ms=3.7, label="AA stacked")
-    ax_i.axvline(d["dz_opt_A"], color="#ef4444", ls=":", lw=1.25, label=f"BOSS d_z={d['dz_opt_A']:.3f} Å")
-    ax_i.axvline(3.46, color="#64748b", ls="--", lw=1.0, label="MsSpec ref 3.46 Å")
-    ax_i.set_ylim(bottom=-0.5)
-    ax_i.set_xlabel("Interlayer spacing d_z (Å)", fontsize=8.2)
-    ax_i.set_ylabel("ΔE_MLIP (meV/C, periodic)", fontsize=8.2)
-    ax_i.set_title("(i) Periodic MACE-MP-0+D3 vdW Curves", fontweight="bold", fontsize=8.5, pad=6)
-    ax_i.legend(fontsize=5.8, ncol=2, frameon=True, framealpha=0.92, loc="upper center")
+    c17_exp = _unit_01(np.nanmean(m["exp_1a"][16:19], axis=0))
+    c17_tri = _unit_01(np.mean(m["k_tri"][16:19], axis=0))
+    ax_i.plot(ph_f, c_ms_aa + 2.20, "-", color="#0f172a", lw=1.0, label="MsSpec AA 32.5°")
+    ax_i.plot(ph_f, c_k_aa + 2.20, "-", color="#dc2626", lw=0.95, alpha=0.9, label=f"Korringa AA ({xs_sc['cut_32p5_r_aa']:+.2f})")
+    ax_i.plot(ph_f, c_ms_ab + 1.10, "-", color="#334155", lw=1.0, label="MsSpec AB 32.5°")
+    ax_i.plot(ph_f, c_k_ab + 1.10, "-", color="#2563eb", lw=0.95, alpha=0.9, label=f"Korringa AB ({xs_sc['cut_32p5_r_ab']:+.2f})")
+    ax_i.plot(ph_f, c17_exp, "-", color="#0f766e", lw=1.0, label="Exp 1(a) 17.6°")
+    ax_i.plot(ph_f, c17_tri, "--", color="#d97706", lw=1.0, label=f"Trilayer ({xs_sc['cut_17p6_r_tri']:+.2f})")
+    ax_i.set_xlim(0, 360)
+    ax_i.set_xticks([0, 90, 180, 270, 360])
+    ax_i.set_ylim(-0.08, 3.85)
+    ax_i.set_xlabel("Azimuth φ (°)", fontsize=7.9)
+    ax_i.set_ylabel("Norm. I (offset)", fontsize=7.9)
+    ax_i.set_title("(i) 32.5° (AA/AB) & 17.6° (Trilayer) Cuts", fontweight="bold", fontsize=7.9, pad=6)
+    ax_i.legend(loc="upper center", bbox_to_anchor=(0.5, 1.01), fontsize=4.7, ncol=2, frameon=True, framealpha=0.92)
     ax_i.grid(alpha=0.22)
 
-    ax_j = fig.add_axes([0.382, y_r3, 0.258, h_r3])
+    ax_j = fig.add_axes([0.305, y_r3, 0.195, h_r3])
+    vc = d["vdw_curves"]
+    de_d = vc["delta_e_eV_per_C"]
+    ax_j.plot(vc["dz_A"], np.array(de_d["AB"]) * 1000.0, "-o", color="#2563eb", lw=1.6, ms=3.5, label="Bernal AB")
+    ax_j.plot(vc["dz_A"], np.array(de_d["tw21.79"]) * 1000.0, "-.D", color="#0f766e", lw=1.4, ms=3.2, label="21.79° (28 at.)")
+    ax_j.plot(vc["dz_A"], np.array(de_d["SP"]) * 1000.0, "--^", color="#f59e0b", lw=1.4, ms=3.3, label="Saddle (SP)")
+    ax_j.plot(vc["dz_A"], np.array(de_d["AA"]) * 1000.0, ":s", color="#dc2626", lw=1.4, ms=3.2, label="AA stacked")
+    ax_j.axvline(d["dz_opt_A"], color="#ef4444", ls=":", lw=1.2, label=f"d_z*={d['dz_opt_A']:.3f} Å")
+    ax_j.axvline(3.46, color="#64748b", ls="--", lw=1.0, label="Ref 3.46 Å")
+    ax_j.set_ylim(bottom=-0.5)
+    ax_j.set_xlabel("Interlayer spacing d_z (Å)", fontsize=7.9)
+    ax_j.set_ylabel("ΔE_MLIP (meV/C, periodic)", fontsize=7.9)
+    ax_j.set_title("(j) Periodic MACE-MP-0+D3 vdW Curves", fontweight="bold", fontsize=8.0, pad=6)
+    ax_j.legend(fontsize=5.2, ncol=2, frameon=True, framealpha=0.92, loc="upper center")
+    ax_j.grid(alpha=0.22)
+
+    ax_k = fig.add_axes([0.550, y_r3, 0.195, h_r3])
     pc = d["phd_curves"]
     ek_r = np.asarray(pc["ek_ref"])
     chi_r = np.asarray(pc["chi_fig7a_ref"])
     chi_k = np.asarray(pc["chi_korringa_opt"])
-    ax_j.plot(ek_r, chi_r, "-", color="#0f172a", lw=1.7, label="MsSpec Fig. 7(a) ref (3.46 Å)")
-    ax_j.plot(ek_r, chi_k, "-", color="#dc2626", lw=1.6, label=f"Korringa Eq.(1) ({d['dz_opt_A']:.3f} Å)")
-    ax_j.axhline(0.0, color="#94a3b8", lw=0.7, ls="--")
+    ax_k.plot(ek_r, chi_r, "-", color="#0f172a", lw=1.6, label="MsSpec Fig. 7(a) (3.46 Å)")
+    ax_k.plot(ek_r, chi_k, "-", color="#dc2626", lw=1.5, label=f"Korringa 403 at. ({d['dz_opt_A']:.3f} Å)")
+    ax_k.axhline(0.0, color="#94a3b8", lw=0.7, ls="--")
     sc_p = d["phd_opt_score"]
-    ax_j.text(
+    ax_k.text(
         0.025, 0.96,
-        f"Cross-code recovery (NOT Exp)\n"
-        f"r = {sc_p['r']:+.3f} | R_SI = {sc_p['rsi']:.3f}\n"
-        f"dV_0 = 0.0 eV fixed | no LOESS\n"
-        f"Slope: {d['phd_slope_pct_per_A']:+.1f} %/Å (lit -40 %/Å)",
-        transform=ax_j.transAxes, va="top", ha="left", fontsize=5.9,
-        bbox=dict(boxstyle="round,pad=0.26", facecolor="white", edgecolor="#cbd5e1", alpha=0.93),
+        f"Cross-code (NOT Exp)\n"
+        f"r={sc_p['r']:+.3f} | R_SI={sc_p['rsi']:.3f}\n"
+        f"dV=0.0 fixed | no LOESS\n"
+        f"Slope: {d['phd_slope_pct_per_A']:+.1f}%/Å (lit -40)",
+        transform=ax_k.transAxes, va="top", ha="left", fontsize=5.2,
+        bbox=dict(boxstyle="round,pad=0.22", facecolor="white", edgecolor="#cbd5e1", alpha=0.93),
     )
-    ax_j.set_xlim(50, 250)
-    ax_j.set_ylim(-0.55, 1.15)
-    ax_j.set_xlabel("Kinetic energy E_k (eV)", fontsize=8.2)
-    ax_j.set_ylabel("Exact χ_top(E) = (I−I₀)/I₀", fontsize=8.2)
-    ax_j.set_title("(j) Exact Eq. (1) PhD vs MsSpec Fig. 7(a)", fontweight="bold", fontsize=8.5, pad=6)
-    ax_j.legend(loc="lower right", fontsize=5.9, frameon=True, framealpha=0.92)
-    ax_j.grid(alpha=0.22)
+    ax_k.set_xlim(50, 250)
+    ax_k.set_ylim(-0.55, 1.15)
+    ax_k.set_xlabel("Kinetic energy E_k (eV)", fontsize=7.9)
+    ax_k.set_ylabel("Exact χ_top(E) = (I−I₀)/I₀", fontsize=7.9)
+    ax_k.set_title("(k) Exact Eq. (1) R=13 Å PhD (Fig. 7a)", fontweight="bold", fontsize=8.0, pad=6)
+    ax_k.legend(loc="lower right", fontsize=5.3, frameon=True, framealpha=0.92)
+    ax_k.grid(alpha=0.22)
 
-    ax_k = fig.add_axes([0.708, y_r3, 0.224, h_r3])
+    ax_l = fig.add_axes([0.790, y_r3, 0.170, h_r3])
     s = d["boss_surrogate"]
     tr = d["trace"]
     dz_tr = np.array([t["dz"] for t in tr])
@@ -1112,28 +1267,28 @@ def plot_tricot_figure(d: dict[str, Any]) -> None:
         g1 = np.asarray(s["grid_1d"], dtype=np.float64)
         mu1 = np.asarray(s["mu_1d"], dtype=np.float64)
         sg1 = np.asarray(s.get("sigma_1d", np.zeros_like(mu1)), dtype=np.float64)
-        ax_k.fill_between(g1, mu1 - sg1, mu1 + sg1, color="#bfdbfe", alpha=0.55, label="BOSS GP ±1σ")
-        ax_k.plot(g1, mu1, "-", color="#1d4ed8", lw=1.6, label="GP mean J_total")
-    ax_k.scatter(dz_tr, j_tr, s=24, c="#0f172a", zorder=4, label="J_total evals")
-    ax_k.scatter(dz_tr, rx_tr, s=20, c="#ffffff", edgecolor="#dc2626", lw=0.9, zorder=4, label="R_SI (vs MsSpec)")
+        ax_l.fill_between(g1, mu1 - sg1, mu1 + sg1, color="#bfdbfe", alpha=0.55, label="GP ±1σ")
+        ax_l.plot(g1, mu1, "-", color="#1d4ed8", lw=1.5, label="GP mean")
+    ax_l.scatter(dz_tr, j_tr, s=20, c="#0f172a", zorder=4, label="J_total")
+    ax_l.scatter(dz_tr, rx_tr, s=16, c="#ffffff", edgecolor="#dc2626", lw=0.8, zorder=4, label="R_SI")
     best_i = int(np.argmin(j_tr))
-    ax_k.scatter([d["dz_opt_A"]], [j_tr[best_i]], s=120, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"d_z*={d['dz_opt_A']:.3f} Å")
-    ax_k.axvline(d["dz_init_A"], color="#f59e0b", ls="-.", lw=1.1, label=f"Init={d['dz_init_A']:.2f} Å")
-    ax_k.axvline(3.46, color="#64748b", ls="--", lw=1.0, label="Ref 3.46 Å")
-    ax_k.set_xlim(3.15, 3.80)
-    ax_k.set_xlabel("Interlayer spacing d_z (Å)", fontsize=8.2)
-    ax_k.set_ylabel("J_total / R_SI (cross-code)", fontsize=8.2)
-    ax_k.set_title("(k) Leakage-Free 1D BOSS+MACE (dV=0)", fontweight="bold", fontsize=8.3, pad=6)
-    ax_k2 = ax_k.twinx()
+    ax_l.scatter([d["dz_opt_A"]], [j_tr[best_i]], s=110, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"d_z*={d['dz_opt_A']:.3f}")
+    ax_l.axvline(d["dz_init_A"], color="#f59e0b", ls="-.", lw=1.0, label=f"Init={d['dz_init_A']:.2f}")
+    ax_l.axvline(3.46, color="#64748b", ls="--", lw=0.9, label="Ref 3.46")
+    ax_l.set_xlim(3.15, 3.80)
+    ax_l.set_xlabel("Interlayer spacing d_z (Å)", fontsize=7.9)
+    ax_l.set_ylabel("J_total / R_SI", fontsize=7.9)
+    ax_l.set_title("(l) Leakage-Free BOSS (403 at.)", fontweight="bold", fontsize=8.0, pad=6)
+    ax_l2 = ax_l.twinx()
     ord_i = np.argsort(dz_tr)
-    ax_k2.plot(dz_tr[ord_i], de_tr[ord_i], ":", color="#0f766e", lw=1.4, label="ΔE_MLIP (meV/C)")
-    ax_k2.set_ylabel("ΔE_MLIP (meV/C)", fontsize=7.9, color="#0f766e")
-    ax_k2.tick_params(axis="y", labelcolor="#0f766e", labelsize=7.0)
-    ax_k2.set_ylim(bottom=-0.3)
-    h1, l1 = ax_k.get_legend_handles_labels()
-    h2, l2 = ax_k2.get_legend_handles_labels()
-    ax_k.legend(h1 + h2, l1 + l2, loc="upper center", fontsize=5.1, ncol=2, frameon=True, framealpha=0.92)
-    ax_k.grid(alpha=0.22)
+    ax_l2.plot(dz_tr[ord_i], de_tr[ord_i], ":", color="#0f766e", lw=1.3, label="ΔE_MLIP")
+    ax_l2.set_ylabel("ΔE (meV/C)", fontsize=7.5, color="#0f766e")
+    ax_l2.tick_params(axis="y", labelcolor="#0f766e", labelsize=6.6)
+    ax_l2.set_ylim(bottom=-0.3)
+    h1, l1 = ax_l.get_legend_handles_labels()
+    h2, l2 = ax_l2.get_legend_handles_labels()
+    ax_l.legend(h1 + h2, l1 + l2, loc="upper center", fontsize=4.6, ncol=2, frameon=True, framealpha=0.92)
+    ax_l.grid(alpha=0.22)
 
     # Row 4: VESTA 3D renders
     y_r4, h_r4 = 0.032, 0.184
@@ -1144,19 +1299,19 @@ def plot_tricot_figure(d: dict[str, Any]) -> None:
             cols[i] = (0.15, 0.39, 0.92) if pos_a[i, 2] < mid else (0.86, 0.15, 0.15)
         return cols
 
-    p_ab, s_ab, _ = _build_blg_cluster(d["dz_opt_A"], shift_frac=1.0, twist_deg=0.0, radius_A=8.0)
-    b48, t48 = _build_stampfli_48_cluster(dz_A=d["dz_opt_A"], radius_A=4.6)
-    p_qc48 = np.vstack([b48, t48])
+    p_ab, s_ab, _ = _build_blg_cluster(d["dz_opt_A"], shift_frac=1.0, twist_deg=0.0, radius_A=13.0)
+    b_qc, t_qc = _build_qc_30_cluster(dz_A=d["dz_opt_A"], radius_A=13.0)
+    p_qc = np.vstack([b_qc, t_qc])
     v_ab = {"positions": p_ab, "symbols": s_ab, "z_atomic": np.full(len(s_ab), 6, np.int32), "emitter_index": 0}
-    v_qc = {"positions": p_qc48, "symbols": ["C"] * p_qc48.shape[0], "z_atomic": np.full(p_qc48.shape[0], 6, np.int32), "emitter_index": int(np.argmin(np.linalg.norm(b48[:, :2], axis=1)))}
+    v_qc = {"positions": p_qc, "symbols": ["C"] * p_qc.shape[0], "z_atomic": np.full(p_qc.shape[0], 6, np.int32), "emitter_index": int(np.argmin(np.linalg.norm(b_qc[:, :2], axis=1)))}
     m_cut = np.abs(p_ab[:, 1]) <= 2.4
     p_cut = p_ab[m_cut]
     v_cut = {"positions": p_cut, "symbols": ["C"] * p_cut.shape[0], "z_atomic": np.full(p_cut.shape[0], 6, np.int32), "emitter_index": 0}
 
     for xi, w_v, v_cl, elev_v, azim_v, dz_c, ttl in (
-        (0.068, 0.265, v_ab, 72.0, -30.0, d["dz_opt_A"], "(l) Bernal AB BLG (Top)\n[blue=bottom, red=top]"),
-        (0.376, 0.265, v_qc, 78.0, -30.0, d["dz_opt_A"], "(m) 48-Atom Stampfli 30° Motif\n[hexagon-centered, 24+24 atoms]"),
-        (0.684, 0.272, v_cut, 5.0, -90.0, d["dz_opt_A"], f"(n) Edge-On BLG Cutaway\n[d_z* = {d['dz_opt_A']:.3f} Å (ref 3.46 Å)]"),
+        (0.068, 0.265, v_ab, 72.0, -30.0, d["dz_opt_A"], f"(m) Bernal AB BLG (R=13 Å, {len(s_ab)} at.)\n[Tricot p. 2 exact; blue=bot, red=top]"),
+        (0.376, 0.265, v_qc, 78.0, -30.0, d["dz_opt_A"], f"(n) 30° QC (view {len(p_qc)} / calc {n_qc:,} at.)\n[FmmOctree, 42× MsSpec 48-at. patch]"),
+        (0.684, 0.272, v_cut, 5.0, -90.0, d["dz_opt_A"], f"(o) Edge-On BLG Cutaway\n[d_z* = {d['dz_opt_A']:.3f} Å (ref 3.46 Å)]"),
     ):
         axv = fig.add_axes([xi, y_r4, w_v, h_r4])
         kvs.render_vesta_panel(
