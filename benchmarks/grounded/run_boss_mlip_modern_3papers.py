@@ -1344,11 +1344,12 @@ def _build_fe3o4_001_cluster(
 
     n even (0, 2, 4, 6) -> octahedral B-site; n odd (1, 3, 5) -> tetrahedral A-site.
     """
-    # Standard Fd-3m fractional basis (56 atoms/unit cell: 32 O, 8 Fe_tet, 16 Fe_oct)
-    # Use setting with origin at B-site or standard origin at -3m (center of symmetry)
+    # Exact Fd-3m (origin choice 2, -3m at origin) basis: 56 atoms/unit cell (32 O, 8 Fe_tet, 16 Fe_oct)
+    # Previously had wrong o_base + 0.02 dedup tolerance which collapsed O from 32 -> 8!
+    u = 0.255
     o_base = [
-        (0.255, 0.255, 0.255), (0.255, -0.255, -0.255), (-0.255, 0.255, -0.255), (-0.255, -0.255, 0.255),
-        (-0.255, -0.255, -0.255), (-0.255, 0.255, 0.255), (0.255, -0.255, 0.255), (0.255, 0.255, -0.255),
+        (u, u, u), (u, 0.25 - u, 0.25 - u), (0.25 - u, u, 0.25 - u), (0.25 - u, 0.25 - u, u),
+        (-u, -u, -u), (-u, u - 0.25, u - 0.25), (u - 0.25, -u, u - 0.25), (u - 0.25, u - 0.25, -u),
     ]
     tet_base = [(0.125, 0.125, 0.125), (0.875, 0.875, 0.875)]
     oct_base = [(0.5, 0.5, 0.5), (0.5, 0.75, 0.75), (0.75, 0.5, 0.75), (0.75, 0.75, 0.5)]
@@ -1363,11 +1364,12 @@ def _build_fe3o4_001_cluster(
         for p in oct_base:
             basis.append(("Fe", "oct", tuple((p[k] + sh[k]) % 1.0 for k in range(3))))
 
-    # Deduplicate fractional sites
+    # Deduplicate fractional sites (tight tol=1e-4 so u=0.255 and 1-u=0.745 never collapse)
     uniq: list[tuple[str, str, tuple[float, float, float]]] = []
     for sym, kind, fp in basis:
-        if not any(all(min(abs(fp[k] - u[2][k]), 1.0 - abs(fp[k] - u[2][k])) < 0.02 for k in range(3)) for u in uniq):
+        if not any(all(min(abs(fp[k] - u_p[2][k]), 1.0 - abs(fp[k] - u_p[2][k])) < 1e-4 for k in range(3)) for u_p in uniq):
             uniq.append((sym, kind, fp))
+    assert len(uniq) == 56, f"Expected 56-atom Fe3O4 unit cell, got {len(uniq)}"
 
     # Surface termination at z = 0.5 (octahedral Fe + O plane = S-0)
     # In fractional units, layer spacing between consecutive B(oct) planes is 0.25 * a = 2.10 A
@@ -1381,7 +1383,7 @@ def _build_fe3o4_001_cluster(
                     x = (fp[0] + ix) * a_lat
                     y = (fp[1] + iy) * a_lat
                     z = (fp[2] + iz) * a_lat
-                    if z <= z_s0 + 0.15 and z >= z_s0 - depth_A:
+                    if z <= z_s0 + 0.10 and z >= z_s0 - depth_A:
                         raw_pts.append((sym, kind, np.array([x, y, z])))
 
     # Target emitter layer z = z_s0 - n * (a_lat / 8.0)
