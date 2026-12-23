@@ -1,0 +1,198 @@
+{
+  "title": "Unified Modern 2023-2025 3-Paper XPD Benchmark Summary (Korringa FmmOctree + Fresh EDAC + MF-BOSS + MACE-MP-0+D3)",
+  "papers": {
+    "tricot_2025": {
+      "citation": "Tricot et al. (2025) JESRP / arXiv 2411.05581 \u2014 BLG / tBLG (C 1s, 638.6 eV & 100 eV QC)",
+      "clusters": {
+        "ab_638eV": {
+          "radius_A": 13.0,
+          "n_atoms": 403,
+          "l_max": 13
+        },
+        "trilayer_638eV": {
+          "radius_A": 13.0,
+          "n_atoms": 607,
+          "l_max": 13
+        },
+        "qc_30deg_100eV": {
+          "radius_A": 29.0,
+          "n_atoms": 2016,
+          "l_max": 8
+        },
+        "razado_max_25A": {
+          "radius_A": 25.0,
+          "n_atoms": 1514,
+          "dense_mi_fp64_gib": 500.1,
+          "gpu_vram_gib": 1.058,
+          "compression_x": 472.5,
+          "wall_s": 11.13,
+          "r_37p5": 0.917,
+          "r_5polar": 0.9317
+        }
+      },
+      "ab_13_c150_single_vs_ms_1c_r": 0.7114,
+      "ab_13_c150_twin60_vs_exp_1a_r": 0.4764,
+      "ms_1c_vs_exp_1a_r": 0.4316,
+      "qc_vs_ms_5e_r": 0.7702,
+      "qc_fmm_wall_s_bot": 4.4,
+      "qc_vram_gib": 1.193,
+      "qc_dense_mi_fp64_gib": 397.3,
+      "qc_compression_x": 333.0,
+      "razado_convergence": [
+        {
+          "radius_A": 13.0,
+          "n_atoms": 403,
+          "dense_mi_fp64_gib": 35.4,
+          "gpu_vram_gib": 0.881,
+          "compression_x": 40.2,
+          "wall_s": 2.35,
+          "r_37p5": 0.9157,
+          "r_5polar": 0.9334
+        },
+        {
+          "radius_A": 15.0,
+          "n_atoms": 548,
+          "dense_mi_fp64_gib": 65.5,
+          "gpu_vram_gib": 0.914,
+          "compression_x": 71.7,
+          "wall_s": 2.03,
+          "r_37p5": 0.9246,
+          "r_5polar": 0.9302
+        },
+        {
+          "radius_A": 17.0,
+          "n_atoms": 685,
+          "dense_mi_fp64_gib": 102.4,
+          "gpu_vram_gib": 1.006,
+          "compression_x": 101.8,
+          "wall_s": 4.23,
+          "r_37p5": 0.9209,
+          "r_5polar": 0.9322
+        },
+        {
+          "radius_A": 20.0,
+          "n_atoms": 962,
+          "dense_mi_fp64_gib": 201.9,
+          "gpu_vram_gib": 0.982,
+          "compression_x": 205.6,
+          "wall_s": 4.76,
+          "r_37p5": 0.9184,
+          "r_5polar": 0.9328
+        },
+        {
+          "radius_A": 25.0,
+          "n_atoms": 1514,
+          "dense_mi_fp64_gib": 500.1,
+          "gpu_vram_gib": 1.058,
+          "compression_x": 472.5,
+          "wall_s": 11.13,
+          "r_37p5": 0.917,
+          "r_5polar": 0.9317
+        }
+      ],
+      "boss_mlip": {
+        "dz_init_A": 3.2,
+        "dz_opt_A": 3.4237,
+        "dz_lit_A": 3.46,
+        "dz_mlip_ab_A": 3.4,
+        "phd_init_rsi": 0.8037,
+        "phd_init_r": 0.0764,
+        "phd_opt_rsi": 0.1534,
+        "phd_opt_r": 0.8329
+      }
+    },
+    "taskin_2023": {
+      "citation": "Taskin et al. (2023) Phys. Rev. Materials 7, 055801 \u2014 Ni_x Fe_{3-x} O_4 / Fe_3 O_4(001) (56-at. Fd-3m, 840 eV)",
+      "s2_as_grown": {
+        "n_atoms": 406,
+        "l_max": 12,
+        "edac_wall_s": 93.03,
+        "korringa_wall_s": 1.8,
+        "speedup_x": 51.7,
+        "pub_vs_exp_r": 0.7055,
+        "fedac_vs_pub_r": 0.9715,
+        "fedac_vs_exp_r": 0.7318,
+        "kor_vs_pub_r": 0.9725,
+        "kor_vs_fedac_r": 0.9804,
+        "kor_vs_exp_audit_r": 0.7064
+      },
+      "s6_post_annealed": {
+        "n_atoms": 530,
+        "l_max": 12,
+        "edac_wall_s": 163.88,
+        "korringa_wall_s": 1.42,
+        "speedup_x": 115.4,
+        "pub_vs_exp_r": 0.7014,
+        "fedac_vs_pub_r": 0.9613,
+        "fedac_vs_exp_r": 0.7183,
+        "kor_vs_pub_r": 0.9643,
+        "kor_vs_fedac_r": 0.9761,
+        "kor_vs_exp_audit_r": 0.715
+      },
+      "boss_mlip": {
+        "dz_s0_opt_A": -0.0909,
+        "f_deep_opt": 0.4278,
+        "best_delta_e_mev_per_atom": 0.83,
+        "init_ag_r": 0.7367,
+        "init_ag_rsi": 0.2617,
+        "opt_ag_r": 0.7231,
+        "opt_ag_rsi": 0.2752,
+        "init_pa_r": 0.718,
+        "init_pa_rsi": 0.2802,
+        "opt_pa_r": 0.7211,
+        "opt_pa_rsi": 0.2769,
+        "site_substitution_delta_e_eV": {
+          "S-0 (oct)": 0.9002,
+          "S-1 (tet)": 1.1025,
+          "S-2 (oct)": 0.3991,
+          "S-3 (tet)": 0.6585,
+          "S-4 (oct)": 0.0,
+          "S-6 (oct)": 0.0
+        }
+      }
+    },
+    "frezza_2023": {
+      "citation": "Frezza et al. (2023) J. Phys.: Condens. Matter 35, 335001 \u2014 2D beta-SnSe / Au(111) (Sn 3d, 1001.6 eV, 50/50 0+60 twin)",
+      "edac_parity": {
+        "n_atoms": 167,
+        "l_max": 14,
+        "edac_wall_s": 88.11,
+        "korringa_wall_s": 0.44,
+        "speedup_x": 200.2,
+        "pub_vs_exp_r": 0.7093,
+        "fedac_vs_pub_r": 0.8755,
+        "fedac_vs_exp_r": 0.6663,
+        "kor_vs_pub_r": 0.8457,
+        "kor_vs_fedac_r": 0.969,
+        "kor_vs_exp_audit_r": 0.5925
+      },
+      "boss_mlip": {
+        "dz_opt_A": 1.4232,
+        "dz_lit_A": 1.61,
+        "z_au_opt_A": 2.4166,
+        "z_au_lit_A": 2.4,
+        "theta1_opt_deg": 57.3,
+        "theta1_lit_deg": 54.0,
+        "init_r": 0.5913,
+        "init_rsi": 0.4105,
+        "opt_r": 0.7109,
+        "opt_rsi": 0.291
+      }
+    }
+  },
+  "headline": {
+    "speedup_range_x": [
+      51.7,
+      200.2
+    ],
+    "vram_compression_max_x": 472.5,
+    "fedac_vs_pub_range_r": [
+      0.8755,
+      0.9715
+    ],
+    "kor_vs_fedac_range_r": [
+      0.969,
+      0.9804
+    ]
+  }
+}
