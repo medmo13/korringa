@@ -422,6 +422,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("selftest", help="Run built-in C++/CUDA special-functions self-test")
 
+    p_doc = sub.add_parser("doctor", help="Run full health check (C++/CUDA, Taris, optical theorem, reciprocity, BOSS, smoke test)")
+    p_doc.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
+
     p_tpl = sub.add_parser("template", help="Print or write an example config.json or Job YAML")
     p_tpl.add_argument("-o", "--output", default=None)
     p_tpl.add_argument("--yaml", "--job", action="store_true", dest="yaml_job", help="Emit a unified korringa.job/v1 YAML template")
@@ -919,6 +922,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "tui":
         return _cmd_tui(args)
 
+    if args.command == "doctor":
+        return _cmd_doctor(as_json=bool(args.json))
+
     if args.command == "workflow":
         from .dsl import JOB_SCHEMA_VERSION, Job
 
@@ -973,6 +979,102 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     return 1
+
+
+def _cmd_doctor(*, as_json: bool = False) -> int:
+    """Fast end-to-end health check for C++/CUDA, Taris, physics identities, optional extras, and Job smoke test."""
+    import os
+    import time as _time
+    import korringa as kg
+    from . import dsl, verify, workflow
+
+    checks: list[dict[str, Any]] = []
+
+    def _rec(name: str, ok: bool, detail: str, *, required: bool = True) -> None:
+        checks.append({"name": name, "ok": bool(ok), "required": bool(required), "detail": detail})
+
+    # 1. Compiled extension & threads
+    try:
+        comp = bool(kg.is_compiled())
+        isa = str(kg.cpu_info().get("simd_isa", "unknown")) if hasattr(kg, "cpu_info") else "compiled"
+        _rec("cpp_extension", comp, f"version={kg.version()} isa={isa} nproc={os.cpu_count()}")
+    except Exception as exc:
+        _rec("cpp_extension", False, str(exc))
+
+    # 2. CUDA telemetry
+    try:
+        gi = kg.gpu_info()
+        cuda_ok = bool(gi.get("cuda_available", False))
+        detail = f"compiled={gi.get('cuda_compiled')} avail={cuda_ok} free={gi.get('vram_free_mib', 0):.0f}/{gi.get('vram_total_mib', 0):.0f} MiB"
+        _rec("cuda_gpu", cuda_ok, detail, required=False)
+    except Exception as exc:
+        _rec("cuda_gpu", False, str(exc), required=False)
+
+    # 3. Taris bridge + MT/T-matrix + optical theorem
+    try:
+        import taris
+        cl_t = kg.cu_111(radius=4.0, depth=3.0, l_max=4)
+        tc = taris.Cluster([str(s) for s in cl_t.symbols], np.asarray(cl_t.positions, dtype=np.float64), absorber_index=int(cl_t.emitter_index))
+        mt = taris.build_muffintin(tc, xc="hl", mt_mode="norman")
+        tm = taris.compute_tmatrix(mt, np.array([100.0, 150.0]), relativity="sr", lmax_mode="imposed", imposed_lmax=4)
+        dl = np.asarray(tm.delta_all, dtype=np.complex128)
+        t_vals = np.exp(1j * dl) * np.sin(dl)
+        viol = float(workflow.audit_optical_theorem(t_vals))
+        _rec("taris_bridge", viol < 0.1, f"taris={taris.version()} n_proto={len(mt.prototypes)} opt_thm_viol={viol:.2e}")
+    except Exception as exc:
+        _rec("taris_bridge", False, str(exc), required=False)
+
+    # 4. Exact Forward == Reciprocity identity on small Cu(111) cluster
+    try:
+        cl_r = kg.cu_111(radius=4.0, depth=3.0, l_max=4)
+        th = np.array([0.0, 20.0, 40.0])
+        ph = np.array([0.0, 0.0, 0.0])
+        r_fwd = kg.Simulation(cl_r, solver_config=kg.SolverConfig(method="dense_lu", formulation="forward", device="cpu", precision="fp64")).run([150.0], th, ph)
+        r_rec = kg.Simulation(cl_r, solver_config=kg.SolverConfig(method="dense_lu", formulation="reciprocity", device="cpu", precision="fp64")).run([150.0], th, ph)
+        a_f = np.asarray(r_fwd.intensity, dtype=np.float64).ravel()
+        a_r = np.asarray(r_rec.intensity, dtype=np.float64).ravel()
+        rel = float(np.max(np.abs(a_f - a_r)) / max(float(np.max(np.abs(a_f))), 1e-30))
+        _rec("reciprocity_identity", rel < 1e-8, f"rel_diff={rel:.2e}")
+    except Exception as exc:
+        _rec("reciprocity_identity", False, str(exc))
+
+    # 5. Optional integrations
+    extras = []
+    for mod in ("ase", "h5py", "textual", "matplotlib", "yaml", "boss", "torch"):
+        try:
+            m = __import__(mod)
+            extras.append(f"{mod}={getattr(m, '__version__', 'ok')}")
+        except ImportError:
+            extras.append(f"{mod}=missing")
+    _rec("optional_extras", True, ", ".join(extras), required=False)
+
+    # 6. End-to-end kg.Job + ClusterCertificate smoke test
+    try:
+        t0 = _time.perf_counter()
+        j = dsl.Job(
+            name="doctor_smoke",
+            sample=dsl.StructureSpec.preset("Cu(111)", radius_A=4.0, depth_A=3.0, l_max=4),
+            potential=dsl.PotentialSpec.builtin(),
+            probe=dsl.ProbeSpec.polar(core_level="3p", energy_eV=150.0, theta=(0.0, 40.0, 20.0)),
+            engine=workflow.Engine(method="SingleScattering", device="CPU", precision="FP64"),
+        )
+        vc = j.build_verified_cluster()
+        res, _ = j.run()
+        dt_ms = (_time.perf_counter() - t0) * 1000.0
+        _rec("job_smoke_test", res.intensity.size == 3, f"{vc.summary()} | {dt_ms:.1f} ms")
+    except Exception as exc:
+        _rec("job_smoke_test", False, str(exc))
+
+    all_ok = all(c["ok"] for c in checks if c["required"])
+    if as_json:
+        sys.stdout.write(_json_dumps_safe({"ok": all_ok, "checks": checks}))
+    else:
+        print(f"korringa doctor (v{kg.version()})")
+        for c in checks:
+            mark = "PASS" if c["ok"] else ("WARN" if not c["required"] else "FAIL")
+            print(f"  [{mark}] {c['name']:22s} {c['detail']}")
+        print(f"Overall: {'PASS' if all_ok else 'FAIL'}")
+    return 0 if all_ok else 1
 
 
 __all__ = ["build_cluster_from_config", "run_config", "main"]
