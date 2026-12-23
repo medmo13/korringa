@@ -107,3 +107,45 @@ def test_korringa_doctor_cli() -> None:
     assert payload["ok"] is True
     names = {c["name"] for c in payload["checks"]}
     assert {"cpp_extension", "reciprocity_identity", "job_smoke_test", "optional_extras"}.issubset(names)
+
+
+def test_fit_structure_stereographic_boss() -> None:
+    pytest.importorskip("boss")
+    import korringa as kg
+    from korringa.fit import fit_structure
+
+    cl_true = kg.cu_111(radius=4.0, depth=3.0, l_max=3)
+    th = np.array([15.0, 30.0, 45.0, 60.0])
+    ph = np.linspace(0.0, 300.0, 6)
+    tm, pm = np.meshgrid(th, ph, indexing="ij")
+    solv = kg.SolverConfig(method="single_scattering", device="cpu", precision="fp64")
+    r_true = kg.Simulation(cl_true, solver_config=solv).run([150.0], tm.ravel(), pm.ravel())
+    i_2d = np.asarray(r_true.intensity, dtype=np.float64).reshape(th.size, ph.size)
+    # Inject a NaN masked sector to verify sector-limited stereo handling
+    i_2d[0, -1] = np.nan
+
+    res = fit_structure(
+        cl_true,
+        th,
+        i_2d,
+        {"V0_eV": {"value": 12.5, "bounds": (8.0, 14.0)}},
+        energies_eV=150.0,
+        theta_deg=th,
+        phi_deg=ph,
+        scan="stereographic",
+        solver_config=solv,
+        config=FitConfig(
+            loss_mode="mse",
+            use_boss=True,
+            use_lbfgs=False,
+            boss_initpts=4,
+            boss_iterpts=5,
+            boss_yrange=(0.0, 1.0),
+            verify_prescreen=False,
+            enforce_wavelength_step_cap=False,
+            seed=3,
+        ),
+    )
+    assert res.boss_surrogate is not None
+    assert np.isfinite(res.loss)
+    assert 8.0 <= res.best_params["V0_eV"] <= 14.0

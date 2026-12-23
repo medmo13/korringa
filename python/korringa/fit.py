@@ -2116,29 +2116,66 @@ def fit_structure(
     import korringa as kp
     from . import metrics as kp_metrics
 
-    x_arr = np.ascontiguousarray(x_exp, dtype=np.float64).ravel()
-    y_arr = np.ascontiguousarray(intensity_exp, dtype=np.float64).ravel()
-    if x_arr.shape != y_arr.shape or x_arr.size < 3:
-        raise ValueError("x_exp and intensity_exp must be 1D sequences of equal length >= 3")
-
     scan_tok = str(scan).strip().lower()
-    if scan_tok == "energy":
-        e_arr = x_arr if energies_eV is None else np.atleast_1d(np.ascontiguousarray(energies_eV, dtype=np.float64)).ravel()
-        th_val = 0.0 if theta_deg is None else theta_deg
-        ph_val = 0.0 if phi_deg is None else phi_deg
-        th_arr = np.atleast_1d(np.ascontiguousarray(th_val, dtype=np.float64)).ravel()
-        ph_arr = np.atleast_1d(np.ascontiguousarray(ph_val, dtype=np.float64)).ravel()
-    elif scan_tok in ("azimuthal", "phi"):
+    is_stereo = scan_tok in ("stereographic", "stereo", "2d")
+    grid_shape: Optional[Tuple[int, int]] = None
+    th_1d_stereo: Optional[np.ndarray] = None
+    ph_1d_stereo: Optional[np.ndarray] = None
+
+    if is_stereo:
+        y_2d = np.asarray(intensity_exp, dtype=np.float64)
+        if y_2d.ndim != 2:
+            raise ValueError(f"stereographic fit_structure expects 2D intensity_exp (n_theta, n_phi), got shape {y_2d.shape}")
+        n_th, n_ph = y_2d.shape
+        if n_th < 2 or n_ph < 2:
+            raise ValueError(f"stereographic intensity_exp must be at least (2, 2), got {y_2d.shape}")
+        grid_shape = (n_th, n_ph)
         e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
-        ph_arr = x_arr if phi_deg is None else np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
-        th_in = 45.0 if theta_deg is None else theta_deg
-        th_arr = np.full_like(ph_arr, float(th_in)) if np.ndim(th_in) == 0 else np.ascontiguousarray(th_in, dtype=np.float64).ravel()
+        th_in = x_exp if theta_deg is None else theta_deg
+        th_tmp = np.asarray(th_in, dtype=np.float64)
+        if th_tmp.ndim == 2:
+            th_arr = np.ascontiguousarray(th_tmp, dtype=np.float64).ravel()
+            ph_arr = np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
+            th_1d_stereo = np.asarray(th_tmp[:, 0], dtype=np.float64)
+            ph_1d_stereo = np.asarray(np.asarray(phi_deg, dtype=np.float64)[0, :], dtype=np.float64)
+        else:
+            th_1d_stereo = np.ascontiguousarray(th_tmp, dtype=np.float64).ravel()
+            if phi_deg is None:
+                ph_1d_stereo = np.linspace(0.0, 360.0, n_ph, endpoint=False, dtype=np.float64)
+            else:
+                ph_1d_stereo = np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
+            if th_1d_stereo.size != n_th or ph_1d_stereo.size != n_ph:
+                raise ValueError(
+                    f"theta_deg/phi_deg sizes ({th_1d_stereo.size}, {ph_1d_stereo.size}) do not match intensity_exp {y_2d.shape}"
+                )
+            th_m, ph_m = np.meshgrid(th_1d_stereo, ph_1d_stereo, indexing="ij")
+            th_arr = np.ascontiguousarray(th_m, dtype=np.float64).ravel()
+            ph_arr = np.ascontiguousarray(ph_m, dtype=np.float64).ravel()
+        x_arr = th_1d_stereo
+        y_arr = np.ascontiguousarray(y_2d, dtype=np.float64).ravel()
     else:
-        # "polar" or "custom"
-        e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
-        th_arr = x_arr if theta_deg is None else np.ascontiguousarray(theta_deg, dtype=np.float64).ravel()
-        ph_in = 0.0 if phi_deg is None else phi_deg
-        ph_arr = np.full_like(th_arr, float(ph_in)) if np.ndim(ph_in) == 0 else np.ascontiguousarray(ph_in, dtype=np.float64).ravel()
+        x_arr = np.ascontiguousarray(x_exp, dtype=np.float64).ravel()
+        y_arr = np.ascontiguousarray(intensity_exp, dtype=np.float64).ravel()
+        if x_arr.shape != y_arr.shape or x_arr.size < 3:
+            raise ValueError("x_exp and intensity_exp must be 1D sequences of equal length >= 3")
+
+        if scan_tok == "energy":
+            e_arr = x_arr if energies_eV is None else np.atleast_1d(np.ascontiguousarray(energies_eV, dtype=np.float64)).ravel()
+            th_val = 0.0 if theta_deg is None else theta_deg
+            ph_val = 0.0 if phi_deg is None else phi_deg
+            th_arr = np.atleast_1d(np.ascontiguousarray(th_val, dtype=np.float64)).ravel()
+            ph_arr = np.atleast_1d(np.ascontiguousarray(ph_val, dtype=np.float64)).ravel()
+        elif scan_tok in ("azimuthal", "phi"):
+            e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
+            ph_arr = x_arr if phi_deg is None else np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
+            th_in = 45.0 if theta_deg is None else theta_deg
+            th_arr = np.full_like(ph_arr, float(th_in)) if np.ndim(th_in) == 0 else np.ascontiguousarray(th_in, dtype=np.float64).ravel()
+        else:
+            # "polar" or "custom"
+            e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
+            th_arr = x_arr if theta_deg is None else np.ascontiguousarray(theta_deg, dtype=np.float64).ravel()
+            ph_in = 0.0 if phi_deg is None else phi_deg
+            ph_arr = np.full_like(th_arr, float(ph_in)) if np.ndim(ph_in) == 0 else np.ascontiguousarray(ph_in, dtype=np.float64).ravel()
 
     if th_arr.shape != ph_arr.shape:
         raise ValueError(f"theta_deg and phi_deg shapes must match, got {th_arr.shape} vs {ph_arr.shape}")
@@ -2255,16 +2292,45 @@ def fit_structure(
             i_sim = np.asarray(sim_res.intensity, dtype=np.float64).ravel()
 
         i_eff = s02_val * i_sim
-        ax_str = "energy" if scan_tok == "energy" else "angle"
-        loss_val, dL_dI_eff = _compute_curve_loss_and_dL_dI(
-            cfg.loss_mode,
-            x_arr,
-            i_eff,
-            y_arr,
-            vi=cfg.vi,
-            axis=ax_str,
-            metrics_mod=kp_metrics,
-        )
+        if is_stereo and grid_shape is not None:
+            sim_2d = i_eff.reshape(grid_shape)
+            exp_2d = y_arr.reshape(grid_shape)
+            valid = np.isfinite(sim_2d) & np.isfinite(exp_2d)
+            if not np.any(valid):
+                loss_val = float(cfg.verify_penalty)
+                dL_dI_eff = np.zeros_like(i_eff)
+            elif cfg.loss_mode == "r_chi":
+                # Ring-normalized 2D chi R-factor on finite pixels
+                mean_r = np.nanmean(sim_2d, axis=1, keepdims=True)
+                chi_s = np.where(np.isfinite(mean_r) & (mean_r > 1e-30), (sim_2d - mean_r) / np.maximum(mean_r, 1e-30), np.nan)
+                vm = np.isfinite(chi_s) & np.isfinite(exp_2d)
+                cs, es = chi_s[vm], exp_2d[vm]
+                den = float(np.dot(cs, cs))
+                scale = max(float(np.dot(cs, es) / den) if den > 1e-30 else 1.0, 0.0)
+                ref = max(float(np.sum(es ** 2)), 1e-30)
+                loss_val = float(np.sum((scale * cs - es) ** 2) / ref)
+                dL_dI_eff = np.zeros_like(i_eff)
+            elif cfg.loss_mode == "pendry_rp":
+                # NaN-safe 2D Pendry R_P across rings
+                s_fill = np.where(valid, sim_2d, 0.0)
+                e_fill = np.where(valid, exp_2d, 0.0)
+                loss_val = float(kp_metrics.pendry_rp_2d(th_1d_stereo, ph_1d_stereo, s_fill, e_fill, vi=cfg.vi))
+                dL_dI_eff = np.zeros_like(i_eff)
+            else:
+                sm, em = sim_2d[valid], exp_2d[valid]
+                loss_val = float(np.mean((sm - em) ** 2))
+                dL_dI_eff = np.zeros_like(i_eff)
+        else:
+            ax_str = "energy" if scan_tok == "energy" else "angle"
+            loss_val, dL_dI_eff = _compute_curve_loss_and_dL_dI(
+                cfg.loss_mode,
+                x_arr,
+                i_eff,
+                y_arr,
+                vi=cfg.vi,
+                axis=ax_str,
+                metrics_mod=kp_metrics,
+            )
         if len(eval_cache) > 16:
             eval_cache.clear()
         eval_cache[key] = (loss_val, i_sim, dL_dI_eff)
@@ -2365,11 +2431,18 @@ def fit_structure(
         return np.asarray([grad_map[name] for name in param_tree.names(free_only=True)], dtype=np.float64)
 
     data_span = float(np.ptp(x_arr))
+    _method_name = str(getattr(solv_base.method, "name", solv_base.method)).strip().lower()
+    _no_exact_adj = is_stereo or _method_name in (
+        "single_scattering",
+        "singlescattering",
+        "edgedp",
+        "edgedp_dag",
+    )
     result = run_hybrid_fit(
         _objective,
         param_tree,
         config=cfg,
-        jac_fn=_jac,
+        jac_fn=(None if _no_exact_adj else _jac),
         data_span=data_span,
     )
 
@@ -2377,8 +2450,22 @@ def fit_structure(
     _, i_sim_best, _ = _eval_forward(result.best_vector)
     _, _, s02_best = _materialize_state(result.best_params)
     i_eff_best = s02_best * i_sim_best
-    ax_str = "energy" if scan_tok == "energy" else "angle"
-    rp_best = float(kp_metrics.pendry_rp(x_arr, i_eff_best, y_arr, vi=cfg.vi, axis=ax_str))
+    if is_stereo and grid_shape is not None:
+        s2 = i_eff_best.reshape(grid_shape)
+        e2 = y_arr.reshape(grid_shape)
+        vm = np.isfinite(s2) & np.isfinite(e2)
+        rp_best = float(
+            kp_metrics.pendry_rp_2d(
+                th_1d_stereo,
+                ph_1d_stereo,
+                np.where(vm, s2, 0.0),
+                np.where(vm, e2, 0.0),
+                vi=cfg.vi,
+            )
+        )
+    else:
+        ax_str = "energy" if scan_tok == "energy" else "angle"
+        rp_best = float(kp_metrics.pendry_rp(x_arr, i_eff_best, y_arr, vi=cfg.vi, axis=ax_str))
     result.pendry_rp = rp_best
     result.model_bias_caveat = _build_model_bias_caveat(rp_best)
 
