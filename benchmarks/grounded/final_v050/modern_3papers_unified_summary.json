@@ -1,104 +1,29 @@
 {
-  "title": "Unified Modern 2023-2025 3-Paper XPD Benchmark Summary (Korringa FmmOctree + Fresh EDAC + MF-BOSS + MACE-MP-0+D3)",
+  "title": "Unified Experimental XPD Benchmark Summary \u2014 h-BN/Rh(111) Moir\u00e9, Fe3O4(001), beta-SnSe/Au(111) & BLG/SiC(0001)",
   "papers": {
-    "tricot_2025": {
-      "citation": "Tricot et al. (2025) JESRP / arXiv 2411.05581 \u2014 BLG / tBLG (C 1s, 638.6 eV & 100 eV QC)",
-      "clusters": {
-        "ab_638eV": {
-          "radius_A": 13.0,
-          "n_atoms": 403,
-          "l_max": 13
-        },
-        "trilayer_638eV": {
-          "radius_A": 13.0,
-          "n_atoms": 607,
-          "l_max": 13
-        },
-        "qc_30deg_100eV": {
-          "radius_A": 29.0,
-          "n_atoms": 2016,
-          "l_max": 8
-        },
-        "razado_max_25A": {
-          "radius_A": 25.0,
-          "n_atoms": 1514,
-          "dense_mi_fp64_gib": 500.1,
-          "gpu_vram_gib": 1.058,
-          "compression_x": 472.5,
-          "wall_s": 11.13,
-          "r_37p5": 0.917,
-          "r_5polar": 0.9317
-        }
-      },
-      "ab_13_c150_single_vs_ms_1c_r": 0.7114,
-      "ab_13_c150_twin60_vs_exp_1a_r": 0.4764,
-      "ms_1c_vs_exp_1a_r": 0.4316,
-      "qc_vs_ms_5e_r": 0.7702,
-      "qc_fmm_wall_s_bot": 4.4,
-      "qc_vram_gib": 1.193,
-      "qc_dense_mi_fp64_gib": 397.3,
-      "qc_compression_x": 333.0,
-      "razado_convergence": [
-        {
-          "radius_A": 13.0,
-          "n_atoms": 403,
-          "dense_mi_fp64_gib": 35.4,
-          "gpu_vram_gib": 0.881,
-          "compression_x": 40.2,
-          "wall_s": 2.35,
-          "r_37p5": 0.9157,
-          "r_5polar": 0.9334
-        },
-        {
-          "radius_A": 15.0,
-          "n_atoms": 548,
-          "dense_mi_fp64_gib": 65.5,
-          "gpu_vram_gib": 0.914,
-          "compression_x": 71.7,
-          "wall_s": 2.03,
-          "r_37p5": 0.9246,
-          "r_5polar": 0.9302
-        },
-        {
-          "radius_A": 17.0,
-          "n_atoms": 685,
-          "dense_mi_fp64_gib": 102.4,
-          "gpu_vram_gib": 1.006,
-          "compression_x": 101.8,
-          "wall_s": 4.23,
-          "r_37p5": 0.9209,
-          "r_5polar": 0.9322
-        },
-        {
-          "radius_A": 20.0,
-          "n_atoms": 962,
-          "dense_mi_fp64_gib": 201.9,
-          "gpu_vram_gib": 0.982,
-          "compression_x": 205.6,
-          "wall_s": 4.76,
-          "r_37p5": 0.9184,
-          "r_5polar": 0.9328
-        },
-        {
-          "radius_A": 25.0,
-          "n_atoms": 1514,
-          "dense_mi_fp64_gib": 500.1,
-          "gpu_vram_gib": 1.058,
-          "compression_x": 472.5,
-          "wall_s": 11.13,
-          "r_37p5": 0.917,
-          "r_5polar": 0.9317
-        }
-      ],
+    "delima_2020_hbn_moire": {
+      "citation": "de Lima et al. (2020) \u2014 Corrugated 3.2 nm Moir\u00e9 h-BN/Rh(111) (N 1s XPD + PhD, 1,000 at.)",
+      "n_atoms": 1000,
+      "l_max": 9,
+      "propagator_used": "FmmOctree",
+      "wire_wall_s": 4.53,
+      "gpu_vram_gib": 1.863,
+      "dense_mi_fp64_gib": 149.0,
+      "compression_x": 80.0,
       "boss_mlip": {
-        "dz_init_A": 3.2,
-        "dz_opt_A": 3.4237,
-        "dz_lit_A": 3.46,
-        "dz_mlip_ab_A": 3.4,
-        "phd_init_rsi": 0.8037,
-        "phd_init_r": 0.0764,
-        "phd_opt_rsi": 0.1534,
-        "phd_opt_r": 0.8329
+        "z_pore_opt_A": 2.2117,
+        "z_pore_lit_A": 2.2,
+        "z_wire_opt_A": 2.9272,
+        "z_wire_lit_A": 3.02,
+        "corrug_opt_A": 0.7154,
+        "delta_e_bn_mev": 16.6,
+        "pore_win_rw": 0.7678,
+        "wire_full_rw": 0.7898,
+        "init_4obs_rsi": 0.3992,
+        "opt_4obs_rsi": 0.2773,
+        "init_phd_pore_rsi": 0.4923,
+        "opt_phd_pore_rsi": 0.1851,
+        "opt_phd_pore_r": 0.8135
       }
     },
     "taskin_2023": {
@@ -178,6 +103,61 @@
         "opt_r": 0.7109,
         "opt_rsi": 0.291
       }
+    },
+    "razado_colambo_2018": {
+      "citation": "Razado-Colambo et al. (2018) \u2014 Experimental BLG/SiC(0001) C 1s (326.1 eV, 5-polar azimuthal scans)",
+      "convergence": [
+        {
+          "radius_A": 13.0,
+          "n_atoms": 403,
+          "dense_mi_fp64_gib": 35.4,
+          "gpu_vram_gib": 0.881,
+          "compression_x": 40.2,
+          "wall_s": 2.35,
+          "r_37p5": 0.9157,
+          "r_5polar": 0.9334
+        },
+        {
+          "radius_A": 15.0,
+          "n_atoms": 548,
+          "dense_mi_fp64_gib": 65.5,
+          "gpu_vram_gib": 0.914,
+          "compression_x": 71.7,
+          "wall_s": 2.03,
+          "r_37p5": 0.9246,
+          "r_5polar": 0.9302
+        },
+        {
+          "radius_A": 17.0,
+          "n_atoms": 685,
+          "dense_mi_fp64_gib": 102.4,
+          "gpu_vram_gib": 1.006,
+          "compression_x": 101.8,
+          "wall_s": 4.23,
+          "r_37p5": 0.9209,
+          "r_5polar": 0.9322
+        },
+        {
+          "radius_A": 20.0,
+          "n_atoms": 962,
+          "dense_mi_fp64_gib": 201.9,
+          "gpu_vram_gib": 0.982,
+          "compression_x": 205.6,
+          "wall_s": 4.76,
+          "r_37p5": 0.9184,
+          "r_5polar": 0.9328
+        },
+        {
+          "radius_A": 25.0,
+          "n_atoms": 1514,
+          "dense_mi_fp64_gib": 500.1,
+          "gpu_vram_gib": 1.058,
+          "compression_x": 472.5,
+          "wall_s": 11.13,
+          "r_37p5": 0.917,
+          "r_5polar": 0.9317
+        }
+      ]
     }
   },
   "headline": {
