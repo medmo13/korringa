@@ -718,4 +718,225 @@ def render_cluster_figure(
     return out_p
 
 
-__all__ = ["render_cluster_figure"]
+def draw_vesta_ball_2d(
+    ax: Any,
+    x: float,
+    y: float,
+    radius_A: float,
+    symbol: str,
+    *,
+    z_atomic: int | None = None,
+    is_emitter: bool = False,
+    alpha: float = 1.0,
+    zorder: float = 5.0,
+    edge_alpha: float = 0.85,
+) -> None:
+    """Draw a single VESTA-style shaded sphere in 2D orthographic coordinates."""
+    from matplotlib.patches import Circle
+
+    sym = str(symbol).strip()
+    z_val = 0 if sym.upper() in ("X", "ES", "EMPTY") else (29 if z_atomic is None else int(z_atomic))
+    col = viz._site_color01(sym, z_val)
+    fade = max(0.0, min(0.75, 1.0 - float(alpha)))
+    _draw_shaded_sphere_2d(
+        ax,
+        Circle,
+        float(x),
+        float(y),
+        float(radius_A),
+        col,
+        depth_fade=fade,
+        is_emitter=is_emitter,
+        is_empty_sphere=(z_val == 0),
+        zorder=zorder,
+        edge_alpha=edge_alpha,
+    )
+
+
+def render_vesta_panel(
+    ax: Any,
+    cluster: Any,
+    *,
+    elev_deg: float = 22.0,
+    azim_deg: float = 35.0,
+    width: int = 760,
+    height: int = 560,
+    supersample: int = 2,
+    show_bonds: bool = True,
+    show_emitter: bool = True,
+    show_polyhedra: bool = False,
+    polyhedra_centers: Any = None,
+    polyhedra_alpha: float = 0.28,
+    center: Any = None,
+    half_extent: float | None = None,
+    atom_radius_scale: float = 1.0,
+    bond_radius_scale: float = 1.0,
+    title: str | None = None,
+    title_fontsize: float = 9.0,
+    show_triad: bool = True,
+    show_scalebar: bool = True,
+    show_legend: bool = True,
+    emitter_label: str | None = None,
+    axis_labels: tuple[str, str, str] = ("a", "b", "c"),
+) -> dict[str, Any]:
+    """Render a publication-grade VESTA-style 3D crystal panel into an existing Matplotlib ``ax``.
+
+    Uses pure-NumPy analytical ray-tracing (:func:`korringa.viz.render_cluster_rgb`
+    with ``style="vesta"`` and ``supersample=2``), then overlays crisp vector
+    crystallographic axes (RGB triad), exact ``2 Å`` scale bar, and element swatches.
+    """
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import FancyBboxPatch
+
+    cl, _, _ = _unpack_cluster_and_cert(cluster)
+    rgb = viz.render_cluster_rgb(
+        cl,
+        width=width,
+        height=height,
+        elev_deg=elev_deg,
+        azim_deg=azim_deg,
+        show_emitter=show_emitter,
+        show_bonds=show_bonds,
+        style="vesta",
+        supersample=supersample,
+        center=center,
+        half_extent=half_extent,
+        show_polyhedra=show_polyhedra,
+        polyhedra_centers=polyhedra_centers,
+        polyhedra_alpha=polyhedra_alpha,
+        atom_radius_scale=atom_radius_scale,
+        bond_radius_scale=bond_radius_scale,
+    )
+    c_arr, half_y, px_per_ang = viz.compute_camera_frame(
+        cl,
+        elev_deg=elev_deg,
+        azim_deg=azim_deg,
+        width=width,
+        height=height,
+        style="vesta",
+        atom_radius_scale=atom_radius_scale,
+        show_emitter=show_emitter,
+        center=center,
+        half_extent=half_extent,
+    )
+
+    ax.imshow(rgb, interpolation="bilinear")
+    ax.set_xlim(-0.5, width - 0.5)
+    ax.set_ylim(height - 0.5, -0.5)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for sp in ax.spines.values():
+        sp.set_visible(True)
+        sp.set_color(_SPINE)
+        sp.set_linewidth(0.85)
+    ax.set_facecolor("#FFFFFF")
+    if title:
+        ax.set_title(title, fontsize=title_fontsize, fontweight="bold", color=_TEXT_DARK, pad=5)
+
+    # Crisp RGB crystallographic axis triad (bottom-left, axis-fraction coords)
+    if show_triad:
+        R_cam = viz._camera_basis(elev_deg, azim_deg)
+        x0 = 0.095 * width
+        y0 = 0.875 * height
+        L = 0.088 * min(width, height)
+        cols = ("#DC2626", "#16A34A", "#2563EB")
+        for axis_idx, (col, lbl) in enumerate(zip(cols, axis_labels)):
+            vec = np.zeros(3, dtype=np.float64)
+            vec[axis_idx] = 1.0
+            proj = vec @ R_cam
+            dx = float(proj[0]) * L
+            dy = -float(proj[1]) * L  # image y points downward
+            ax.annotate(
+                "",
+                xy=(x0 + dx, y0 + dy),
+                xytext=(x0, y0),
+                arrowprops=dict(arrowstyle="-|>", color=col, lw=1.45, mutation_scale=7.5, shrinkA=0, shrinkB=0),
+                zorder=10,
+            )
+            norm_2d = max(math.hypot(dx, dy), 1e-6)
+            lx = x0 + dx + (dx / norm_2d) * (0.019 * min(width, height))
+            ly = y0 + dy + (dy / norm_2d) * (0.019 * min(width, height))
+            ax.text(
+                lx,
+                ly,
+                lbl,
+                fontsize=6.8,
+                fontweight="bold",
+                color=col,
+                ha="center",
+                va="center",
+                zorder=11,
+                bbox=dict(boxstyle="round,pad=0.06", fc="white", ec="none", alpha=0.72),
+            )
+        ax.plot([x0], [y0], "o", color="#0F172A", ms=2.6, zorder=11)
+
+    # Exact scale bar (bottom-right)
+    if show_scalebar:
+        scale_A = 2.0 if half_y <= 9.0 else 5.0
+        bar_px = scale_A * px_per_ang
+        xr = 0.94 * width
+        xl = xr - bar_px
+        yb = 0.915 * height
+        tick_h = 0.014 * height
+        ax.plot([xl, xr], [yb, yb], color=_TEXT_DARK, lw=1.9, solid_capstyle="butt", zorder=10)
+        ax.plot([xl, xl], [yb - tick_h, yb + tick_h], color=_TEXT_DARK, lw=1.3, zorder=10)
+        ax.plot([xr, xr], [yb - tick_h, yb + tick_h], color=_TEXT_DARK, lw=1.3, zorder=10)
+        ax.text(
+            0.5 * (xl + xr),
+            yb - 0.032 * height,
+            f"{scale_A:.0f} Å",
+            fontsize=6.9,
+            fontweight="bold",
+            color=_TEXT_DARK,
+            ha="center",
+            va="bottom",
+            zorder=11,
+            bbox=dict(boxstyle="round,pad=0.08", fc="white", ec="none", alpha=0.78),
+        )
+
+    # Compact element swatch legend (top-left)
+    if show_legend:
+        _, symbols, z_arr, em_idx, _ = viz._extract_cluster_arrays(cl)
+        if symbols:
+            em_sym = symbols[em_idx]
+            handles = []
+            seen: set[str] = set()
+            for sym in sorted(set(symbols), key=lambda s: (-symbols.count(s), s)):
+                if sym in seen:
+                    continue
+                seen.add(sym)
+                idx_s = symbols.index(sym)
+                col = viz._site_color01(sym, int(z_arr[idx_s]))
+                is_em_sp = show_emitter and (sym == em_sym)
+                lbl = (emitter_label if (is_em_sp and emitter_label) else f"{sym}*" if is_em_sp else sym)
+                handles.append(
+                    Line2D(
+                        [0],
+                        [0],
+                        marker="o",
+                        color="none",
+                        markerfacecolor=tuple(col),
+                        markeredgecolor=_EMITTER_HALO if is_em_sp else "#334155",
+                        markeredgewidth=1.4 if is_em_sp else 0.75,
+                        markersize=6.6,
+                        label=lbl,
+                    )
+                )
+            ax.legend(
+                handles=handles,
+                loc="upper left",
+                ncol=min(4, len(handles)),
+                fontsize=6.5,
+                frameon=True,
+                facecolor="white",
+                edgecolor="#CBD5E1",
+                framealpha=0.90,
+                handletextpad=0.35,
+                columnspacing=0.75,
+                borderpad=0.32,
+            )
+
+    return {"center": c_arr, "half_extent": half_y, "px_per_ang": px_per_ang}
+
+
+__all__ = ["draw_vesta_ball_2d", "render_cluster_figure", "render_vesta_panel"]

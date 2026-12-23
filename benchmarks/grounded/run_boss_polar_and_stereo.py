@@ -413,45 +413,59 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     ax.text(0.50, 0.14, f"{d['n_evals']} evals in {d['wall_s']:.1f} s\n({d['mean_eval_s']:.2f} s/eval)\nR_P: {d['rp_init']:.2f} → {d['rp_opt']:.2f}",
             transform=ax.transAxes, fontsize=7.6, bbox=dict(boxstyle="round,pad=0.3", fc="#eff6ff", ec="#0284c7"))
 
-    # (d)-(e) 3D Initial upright vs BOSS tilted
+    # (d)-(e) VESTA-grade 3D Initial upright vs BOSS tilted (locked shared camera frame)
+    from korringa import viz as kviz, viz_studio as kvs
     cl_i = _build_cofe001(d["tau_init"], d["zc_init"])
     cl_o = _build_cofe001(d["tau_opt"], d["zc_opt"])
-    col_m = {"Fe": "#64748b", "C": "#0f172a", "O": "#e05a47"}
-    for idx, (cl_u, ttl) in enumerate([(cl_i, f"(d) 3D Initial Upright (τ={d['tau_init']:.0f}°, z_C={d['zc_init']:.2f} Å)"),
-                                       (cl_o, f"(e) 3D BOSS Tilted (τ={d['tau_opt']:.1f}°, z_C={d['zc_opt']:.2f} Å)")], start=4):
-        ax = fig.add_subplot(2, 3, idx, projection="3d")
-        p = np.asarray(cl_u.positions)
-        syms = [str(x) for x in cl_u.symbols]
-        ax.plot([p[0, 0], p[1, 0]], [p[0, 1], p[1, 1]], [p[0, 2], p[1, 2]], color="#b91c1c", lw=2.6)
-        for s_k in ("Fe", "C", "O"):
-            ii = [k for k, v in enumerate(syms) if v == s_k]
-            ax.scatter(p[ii, 0], p[ii, 1], p[ii, 2], s=140 if s_k == "Fe" else 110, c=col_m[s_k], edgecolor="white", lw=0.6, label=s_k)
-        ax.set_xlim(-3.2, 3.2); ax.set_ylim(-3.2, 3.2); ax.set_zlim(-2.2, 1.8)
-        ax.view_init(elev=18, azim=-68)
-        ax.set_xlabel("x (Å)"); ax.set_ylabel("y (Å)"); ax.set_zlabel("z (Å)")
-        ax.set_title(ttl, fontweight="bold", fontsize=9.2)
-        if idx == 4:
-            ax.legend(loc="upper left", fontsize=6.8, frameon=True, markerscale=0.55)
+    elev_a, azim_a = 18.0, -64.0
+    p_all = np.vstack([np.asarray(cl_i.positions, dtype=np.float64), np.asarray(cl_o.positions, dtype=np.float64)])
+    c_shared_a = 0.5 * (p_all.min(axis=0) + p_all.max(axis=0))
+    _, hy_i, _ = kviz.compute_camera_frame(cl_i, elev_deg=elev_a, azim_deg=azim_a, width=760, height=560, style="vesta", center=c_shared_a)
+    _, hy_o, _ = kviz.compute_camera_frame(cl_o, elev_deg=elev_a, azim_deg=azim_a, width=760, height=560, style="vesta", center=c_shared_a)
+    hy_shared_a = max(hy_i, hy_o)
+    for idx, (cl_u, ttl) in enumerate([
+        (cl_i, f"(d) Initial Upright (τ={d['tau_init']:.0f}°, z_C={d['zc_init']:.2f} Å)"),
+        (cl_o, f"(e) BOSS Tilted (τ={d['tau_opt']:.1f}°, z_C={d['zc_opt']:.2f} Å)"),
+    ], start=4):
+        ax = fig.add_subplot(2, 3, idx)
+        kvs.render_vesta_panel(
+            ax, cl_u, elev_deg=elev_a, azim_deg=azim_a, width=760, height=560,
+            supersample=2, show_bonds=True, show_emitter=True,
+            center=c_shared_a, half_extent=hy_shared_a,
+            title=ttl, title_fontsize=9.1, axis_labels=("x", "y", "z"),
+        )
 
-    # (f) Zoomed side-view overlay (Fe plane at z=0)
+    # (f) Zoomed side-view overlay (VESTA-shaded balls + dual-colored bond stick)
     ax = fig.add_subplot(2, 3, 6)
     zi_c, zo_c = d["zc_init"], d["zc_opt"]
     ti, to = math.radians(d["tau_init"]), math.radians(d["tau_opt"])
     xi_o, zi_o = 1.15 * math.sin(ti), zi_c + 1.15 * math.cos(ti)
     xo_o, zo_o = 1.15 * math.sin(to), zo_c + 1.15 * math.cos(to)
     tl = math.radians(d["tau_lit"])
-    ax.axhline(0.0, color="#64748b", lw=2.0, alpha=0.6, label="Top Fe(001) plane (z=0)")
-    ax.plot([0, xi_o], [zi_c, zi_o], "--", color="#64748b", lw=2.0)
-    ax.scatter([0, xi_o], [zi_c, zi_o], s=260, facecolors="none", edgecolors="#64748b", linestyles="--", lw=1.8, label=f"Initial (τ={d['tau_init']:.0f}°)")
-    ax.plot([0, xo_o], [zo_c, zo_o], "-", color="#b91c1c", lw=2.6)
-    ax.scatter([0, xo_o], [zo_c, zo_o], s=200, c=["#0f172a", "#e05a47"], edgecolors="#0f172a", lw=0.9, zorder=5, label=f"BOSS opt (τ={d['tau_opt']:.1f}°)")
-    ax.plot([0, 1.15 * math.sin(tl)], [d["zc_lit"], d["zc_lit"] + 1.15 * math.cos(tl)], ":", color="#0284c7", lw=2.0, label=f"Saiki lit (τ={d['tau_lit']:.1f}°)")
-    ax.annotate("", xy=(xo_o, zo_o), xytext=(xi_o, zi_o), arrowprops=dict(arrowstyle="->", color="#ef4444", lw=2.0))
-    ax.text(0.5 * (xi_o + xo_o) + 0.08, 0.5 * (zi_o + zo_o) + 0.08, f"Δτ={d['tau_opt'] - d['tau_init']:+.1f}°", color="#991b1b", fontsize=8.0, fontweight="bold")
-    ax.set_xlim(-0.4, 1.6); ax.set_ylim(-0.2, 1.9); ax.set_aspect("equal")
+    ax.axhline(0.0, color="#64748b", lw=1.6, ls="-", alpha=0.65, zorder=1)
+    kvs.draw_vesta_ball_2d(ax, 0.0, 0.0, 0.12, "Fe", z_atomic=26, alpha=0.22, zorder=1.2)
+    # Dashed ghost initial CO
+    ax.plot([0, xi_o], [zi_c, zi_o], "--", color="#64748b", lw=1.9, zorder=2)
+    ax.scatter([0, xi_o], [zi_c, zi_o], s=260, facecolors="none", edgecolors="#64748b", linestyles="--", lw=1.7, zorder=3, label=f"Initial (τ={d['tau_init']:.0f}°)")
+    # Dual-colored BOSS CO bond stick
+    xm_b, zm_b = 0.5 * xo_o, 0.5 * (zo_c + zo_o)
+    c_col = kviz._site_color01("C", 6)
+    o_col = kviz._site_color01("O", 8)
+    ax.plot([0, xm_b], [zo_c, zm_b], "-", color=tuple(c_col), lw=5.2, solid_capstyle="round", zorder=3.5)
+    ax.plot([xm_b, xo_o], [zm_b, zo_o], "-", color=tuple(o_col), lw=5.2, solid_capstyle="round", zorder=3.5)
+    kvs.draw_vesta_ball_2d(ax, 0.0, zo_c, 0.145, "C", z_atomic=6, is_emitter=True, zorder=5)
+    kvs.draw_vesta_ball_2d(ax, xo_o, zo_o, 0.130, "O", z_atomic=8, zorder=5)
+    # Legend proxies
+    ax.plot([], [], "-", color="#334155", lw=2.2, label=f"BOSS opt (τ={d['tau_opt']:.1f}°)")
+    ax.plot([0, 1.15 * math.sin(tl)], [d["zc_lit"], d["zc_lit"] + 1.15 * math.cos(tl)], ":", color="#0284c7", lw=2.2, zorder=4, label=f"Saiki lit (τ={d['tau_lit']:.1f}°)")
+    ax.plot([], [], "-", color="#64748b", lw=1.6, label="Top Fe(001) plane (z=0)")
+    ax.annotate("", xy=(xo_o, zo_o + 0.14), xytext=(xi_o, zi_o - 0.14), arrowprops=dict(arrowstyle="->", color="#dc2626", lw=2.0), zorder=6)
+    ax.text(0.5 * (xi_o + xo_o) + 0.11, 0.5 * (zi_o + zo_o) + 0.07, f"Δτ={d['tau_opt'] - d['tau_init']:+.1f}°", color="#991b1b", fontsize=8.0, fontweight="bold",
+            bbox=dict(boxstyle="round,pad=0.16", fc="#fef2f2", ec="#ef4444", lw=0.7))
+    ax.set_xlim(-0.42, 1.58); ax.set_ylim(-0.22, 1.92); ax.set_aspect("equal")
     ax.set_xlabel("x (Å) [100]"); ax.set_ylabel("Height above Fe(001) (Å)")
-    ax.set_title("(f) CO Tilt Shift Overlay (Initial → BOSS)", fontweight="bold", fontsize=9.5)
-    ax.legend(loc="lower right", fontsize=7.0, frameon=True, markerscale=0.55); ax.grid(alpha=0.22)
+    ax.set_title("(f) CO Tilt Shift Overlay (Initial → BOSS)", fontweight="bold", fontsize=9.3)
+    ax.legend(loc="lower right", fontsize=6.9, frameon=True, framealpha=0.94, markerscale=0.55); ax.grid(alpha=0.22)
 
     plt.tight_layout(rect=[0, 0, 1, 0.955])
     for p in (OUT_DIR / "fig_boss_polar_cofe001.png", ART_DIR / "fig_boss_polar_cofe001.png"):
@@ -534,43 +548,57 @@ def plot_demo_b_stereo(d: dict[str, Any]) -> None:
     ax5.set_title("(e) BOSS 2D GP R_χ(a, z_S)", fontweight="bold", fontsize=9.2, pad=8)
     ax5.legend(loc="upper left", fontsize=6.6, frameon=True, framealpha=0.92); ax5.grid(alpha=0.22)
 
-    # (f)-(g) 3D Initial vs BOSS MoS2 trilayer (clear of Panel (e)'s GP colorbar)
+    # (f)-(g) VESTA-grade 3D Initial vs BOSS MoS2 trilayer with translucent MoS6 polyhedra (locked camera frame)
+    from korringa import viz as kviz, viz_studio as kvs
     cl_i = _build_mos2(d["a_init"], d["zs_init"], radius_A=5.8)
     cl_o = _build_mos2(d["a_opt"], d["zs_opt"], radius_A=5.8)
-    cm = {"Mo": "#0284c7", "S": "#eab308"}
+    elev_b, azim_b = 26.0, 32.0
+    p_all_b = np.vstack([np.asarray(cl_i.positions, dtype=np.float64), np.asarray(cl_o.positions, dtype=np.float64)])
+    c_shared_b = 0.5 * (p_all_b.min(axis=0) + p_all_b.max(axis=0))
+    _, hy_bi, _ = kviz.compute_camera_frame(cl_i, elev_deg=elev_b, azim_deg=azim_b, width=760, height=580, style="vesta", center=c_shared_b)
+    _, hy_bo, _ = kviz.compute_camera_frame(cl_o, elev_deg=elev_b, azim_deg=azim_b, width=760, height=580, style="vesta", center=c_shared_b)
+    hy_shared_b = max(hy_bi, hy_bo)
     for idx, (ax_x, cl_u, ttl) in enumerate([
-        (0.302, cl_i, f"(f) 3D Initial Strained\n(a={d['a_init']:.2f}, z_S={d['zs_init']:.2f} Å)"),
-        (0.530, cl_o, f"(g) 3D BOSS-Optimized\n(a={d['a_opt']:.3f}, z_S={d['zs_opt']:.3f} Å)"),
+        (0.288, cl_i, f"(f) Initial Strained\n(a={d['a_init']:.2f}, z_S={d['zs_init']:.2f} Å)"),
+        (0.520, cl_o, f"(g) BOSS-Optimized\n(a={d['a_opt']:.3f}, z_S={d['zs_opt']:.3f} Å)"),
     ]):
-        ax = fig.add_axes([ax_x, y2 - 0.015, 0.190, h2 + 0.025], projection="3d")
-        p = np.asarray(cl_u.positions); syms = [str(x) for x in cl_u.symbols]
-        for s_k in ("Mo", "S"):
-            ii = [k for k, v in enumerate(syms) if v == s_k]
-            ax.scatter(p[ii, 0], p[ii, 1], p[ii, 2], s=110 if s_k == "Mo" else 70, c=cm[s_k], edgecolor="#1e293b", lw=0.45, label=s_k)
-        em = p[cl_u.emitter_index]
-        ax.scatter([em[0]], [em[1]], [em[2]], s=240, facecolors="none", edgecolors="#ef4444", lw=1.8)
-        ax.set_xlim(-6, 6); ax.set_ylim(-6, 6); ax.set_zlim(-2.3, 2.3)
-        ax.view_init(elev=20, azim=35)
-        ax.set_xlabel("x (Å)", fontsize=7.6, labelpad=1); ax.set_ylabel("y (Å)", fontsize=7.6, labelpad=1); ax.set_zlabel("z (Å)", fontsize=7.6, labelpad=1)
-        ax.tick_params(labelsize=6.8, pad=0)
-        ax.set_title(ttl, fontweight="bold", fontsize=8.8, pad=6)
-        if idx == 0:
-            ax.legend(loc="upper left", fontsize=6.6, frameon=True, markerscale=0.6)
+        ax = fig.add_axes([ax_x, y2, 0.214, h2])
+        kvs.render_vesta_panel(
+            ax, cl_u, elev_deg=elev_b, azim_deg=azim_b, width=760, height=580,
+            supersample=2, show_bonds=True, show_emitter=True,
+            show_polyhedra=True, polyhedra_centers=["Mo"], polyhedra_alpha=0.26,
+            center=c_shared_b, half_extent=hy_shared_b,
+            title=ttl, title_fontsize=8.7, axis_labels=("a", "b", "c"),
+        )
 
-    # (h) Side-view overlay (dashed initial vs solid optimized) — legend completely clear of atoms
-    ax8 = fig.add_axes([0.768, y2, 0.195, h2])
+    # (h) Side-view overlay (dashed initial vs VESTA-shaded optimized + Mo-S bonds)
+    ax8 = fig.add_axes([0.772, y2, 0.192, h2])
     pi, po = np.asarray(cl_i.positions), np.asarray(cl_o.positions)
     syms = [str(x) for x in cl_o.symbols]
-    ax8.scatter(pi[:, 0], pi[:, 2], s=120, facecolors="none", edgecolors="#64748b", linestyles="--", lw=1.1, label="Initial strained")
-    for s_k in ("Mo", "S"):
-        ii = [k for k, v in enumerate(syms) if v == s_k]
-        ax8.scatter(po[ii, 0], po[ii, 2], s=85 if s_k == "Mo" else 65, c=cm[s_k], edgecolor="#1e293b", lw=0.6, label=f"BOSS {s_k}")
-    ax8.axhline(d["zs_lit"], color="#0284c7", ls=":", lw=1.2, label=f"Lit z_S=±{d['zs_lit']:.3f} Å")
-    ax8.axhline(-d["zs_lit"], color="#0284c7", ls=":", lw=1.2)
-    ax8.set_xlim(-6.2, 6.2); ax8.set_ylim(-2.95, 2.25)
+    z_arr_o = np.asarray(cl_o.z_atomic, dtype=np.int32)
+    bonds_o = kviz._compute_bonds(po, z_arr_o, symbols=syms)
+    for a_i, b_i in bonds_o:
+        ax8.plot([po[a_i, 0], po[b_i, 0]], [po[a_i, 2], po[b_i, 2]], "-", color="#94a3b8", lw=1.3, alpha=0.80, zorder=2)
+    ax8.scatter(pi[:, 0], pi[:, 2], s=140, facecolors="none", edgecolors="#64748b", linestyles="--", lw=1.05, zorder=3, label="Initial strained")
+    y_order = np.argsort(po[:, 1])
+    for atom_i in y_order:
+        sk = syms[int(atom_i)]
+        r_b = 0.40 if sk == "Mo" else 0.28
+        kvs.draw_vesta_ball_2d(
+            ax8, po[atom_i, 0], po[atom_i, 2], r_b, sk,
+            z_atomic=(42 if sk == "Mo" else 16),
+            is_emitter=(int(atom_i) == int(cl_o.emitter_index)),
+            zorder=4.0 + 0.01 * float(po[atom_i, 1]),
+        )
+    ax8.plot([], [], "o", color=tuple(kviz._site_color01("Mo", 42)), markeredgecolor="#334155", ms=7.2, label="BOSS Mo")
+    ax8.plot([], [], "o", color=tuple(kviz._site_color01("S", 16)), markeredgecolor="#334155", ms=6.2, label="BOSS S")
+    ax8.axhline(d["zs_lit"], color="#0284c7", ls=":", lw=1.3, zorder=1.5, label=f"Lit z_S=±{d['zs_lit']:.3f} Å")
+    ax8.axhline(-d["zs_lit"], color="#0284c7", ls=":", lw=1.3, zorder=1.5)
+    ax8.set_xlim(-6.2, 6.2); ax8.set_ylim(-3.1, 2.35)
+    ax8.set_aspect("equal", adjustable="box")
     ax8.set_xlabel("x (Å)", fontsize=8.6); ax8.set_ylabel("z (Å)", fontsize=8.6)
-    ax8.set_title(f"(h) Side Overlay (Δa={d['a_opt']-d['a_init']:+.2f}, Δz_S={d['zs_opt']-d['zs_init']:+.2f} Å)", fontweight="bold", fontsize=8.5, pad=8)
-    ax8.legend(loc="lower center", ncol=2, fontsize=6.4, frameon=True, markerscale=0.62, columnspacing=0.9); ax8.grid(alpha=0.22)
+    ax8.set_title(f"(h) Side Overlay (Δa={d['a_opt']-d['a_init']:+.2f}, Δz_S={d['zs_opt']-d['zs_init']:+.2f} Å)", fontweight="bold", fontsize=8.4, pad=8)
+    ax8.legend(loc="lower center", ncol=2, fontsize=6.2, frameon=True, framealpha=0.94, markerscale=0.72, columnspacing=0.85); ax8.grid(alpha=0.22)
 
     for p in (OUT_DIR / "fig_boss_stereo_mos2.png", ART_DIR / "fig_boss_stereo_mos2.png"):
         fig.savefig(p, dpi=200)

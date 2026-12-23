@@ -66,6 +66,69 @@ def test_render_cluster_rgb_shading_emitter_and_bonds() -> None:
     assert tuple(img_empty[0, 0]) == (10, 20, 30)
 
 
+def test_render_cluster_vesta_polyhedra_and_panel(tmp_path: Path) -> None:
+    import math
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from korringa import viz_studio
+
+    # Build a single MoS6 trigonal prism around origin
+    a = 3.16
+    z_s = 1.59
+    r_xy = a / math.sqrt(3.0)
+    pos = [[0.0, 0.0, 0.0]]
+    syms = ["Mo"]
+    zs = [42]
+    for z_sign in (-1.0, 1.0):
+        for k in range(3):
+            ang = math.radians(120.0 * k)
+            pos.append([r_xy * math.cos(ang), r_xy * math.sin(ang), z_sign * z_s])
+            syms.append("S")
+            zs.append(16)
+    cl = {"positions": np.array(pos), "symbols": syms, "z_atomic": np.array(zs), "emitter_index": 0}
+
+    rgb_vesta = viz.render_cluster_rgb(
+        cl, width=160, height=120, style="vesta", supersample=2, show_bonds=True, show_polyhedra=False
+    )
+    assert rgb_vesta.shape == (120, 160, 3)
+    assert rgb_vesta.dtype == np.uint8
+    assert tuple(rgb_vesta[0, 0]) == (255, 255, 255)
+
+    rgb_poly = viz.render_cluster_rgb(
+        cl,
+        width=160,
+        height=120,
+        style="vesta",
+        supersample=2,
+        show_bonds=True,
+        show_polyhedra=True,
+        polyhedra_centers=["Mo"],
+        polyhedra_alpha=0.30,
+    )
+    assert rgb_poly.shape == (120, 160, 3)
+    assert not np.array_equal(rgb_vesta, rgb_poly)
+
+    # Locked camera framing produces identical frame metadata
+    c, hy, px_a = viz.compute_camera_frame(cl, width=160, height=120, style="vesta", center=[0.0, 0.0, 0.0], half_extent=3.2)
+    assert np.allclose(c, 0.0)
+    assert math.isclose(hy, 3.2)
+    assert px_a > 0.0
+
+    # VESTA panel helper + shaded 2D ball helper render cleanly without error
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.0, 3.0))
+    info = viz_studio.render_vesta_panel(
+        ax1, cl, width=180, height=140, supersample=2, show_polyhedra=True, polyhedra_centers=["Mo"], title="MoS6"
+    )
+    assert info["half_extent"] > 0.0
+    viz_studio.draw_vesta_ball_2d(ax2, 0.0, 0.0, 0.4, "Mo", z_atomic=42, is_emitter=True)
+    ax2.set_xlim(-1.0, 1.0); ax2.set_ylim(-1.0, 1.0); ax2.set_aspect("equal")
+    out_png = tmp_path / "vesta_panel_test.png"
+    fig.savefig(out_png, dpi=100)
+    plt.close(fig)
+    assert out_png.exists() and out_png.stat().st_size > 1000
+
+
 def test_render_stereographic_rgb_2d_1d_and_nans() -> None:
     th1 = np.linspace(0.0, 70.0, 10)
     ph1 = np.linspace(0.0, 355.0, 16)

@@ -524,131 +524,148 @@ def render_before_after_structures(data: dict[str, Any]) -> None:
     col_map = {"Ni": "#4ea898", "C": "#64748b", "O": "#e05a47", "Ag": "#94a3b8", "B": "#d97745"}
     sz_map = {"Ni": 240, "C": 165, "O": 165, "Ag": 240, "B": 135}
 
+    from korringa import viz as kviz, viz_studio as kvs
+
     plt.rcParams.update({
-        "font.size": 8.8,
-        "axes.titlesize": 9.6,
+        "font.size": 8.6,
+        "axes.titlesize": 9.4,
         "axes.titleweight": "bold",
         "axes.grid": True,
         "grid.alpha": 0.22,
     })
-    fig, axes = plt.subplots(2, 3, figsize=(14.4, 8.2), dpi=200)
+    fig, axes = plt.subplots(2, 3, figsize=(15.0, 8.6), dpi=200)
     fig.suptitle(
-        "Before vs. After Structure Optimization: Initial Trial Geometry vs. BOSS-Optimized Cluster",
-        fontsize=12.8, fontweight="bold", y=0.985,
+        "Before vs. After Structure Optimization: Initial Trial Geometry vs. BOSS-Optimized Cluster (VESTA View)",
+        fontsize=12.6, fontweight="bold", y=0.982,
     )
 
-    def _draw_side(ax, pos, syms, em_idx, z_surf, title, d_labels):
-        for s in ("Ni", "Ag", "C", "O", "B"):
-            idx = [i for i, sym in enumerate(syms) if sym == s]
-            if not idx:
-                continue
-            p = pos[idx]
-            ax.scatter(p[:, 0], p[:, 2], s=sz_map[s], c=col_map[s], edgecolor="#1e293b", lw=0.75, zorder=3, label=s)
-        em = pos[em_idx]
-        ax.scatter([em[0]], [em[2]], s=sz_map[syms[em_idx]] * 1.65, facecolors="none", edgecolors="#ef4444", lw=2.0, zorder=5)
-        ax.axhline(z_surf, color="#2563eb", ls="--", lw=1.1, alpha=0.8)
-        ax.text(ax.get_xlim()[1], z_surf, "", fontsize=6)
-        for txt_str, x_ann, z0, z1, x_off, col in d_labels:
-            ax.annotate("", xy=(x_ann, z1), xytext=(x_ann, z0),
-                        arrowprops=dict(arrowstyle="<->", color=col, lw=1.5), zorder=6)
-            ax.text(x_ann + x_off, 0.5 * (z0 + z1), txt_str, color=col, fontsize=7.5, fontweight="bold",
-                    va="center", ha="left" if x_off > 0 else "right",
-                    bbox=dict(boxstyle="round,pad=0.16", fc="white", ec=col, alpha=0.9))
-        ax.set_xlabel("x (Å)")
-        ax.set_ylabel("z (Å)")
-        ax.set_title(title)
+    def _shared_frame(cl_a, cl_b, elev, azim, w=760, h=540):
+        pa = np.asarray(cl_a.positions, dtype=np.float64)
+        pb = np.asarray(cl_b.positions, dtype=np.float64)
+        p_all = np.vstack([pa, pb])
+        c_sh = 0.5 * (p_all.min(axis=0) + p_all.max(axis=0))
+        _, ha, _ = kviz.compute_camera_frame(cl_a, elev_deg=elev, azim_deg=azim, width=w, height=h, style="vesta", center=c_sh)
+        _, hb, _ = kviz.compute_camera_frame(cl_b, elev_deg=elev, azim_deg=azim, width=w, height=h, style="vesta", center=c_sh)
+        return c_sh, max(ha, hb)
 
-    # Row 1: c(2x2)-CO/Ni(100)
+    # Row 1: c(2x2)-CO/Ni(100) — VESTA 3D bonded crystal views + shaded shift overlay
     z_o_i = d1_init + d2_init
     z_o_o = d1_opt + d2_opt
-    _draw_side(
-        axes[0, 0], pos_i, sym_co, 0, z_o_i,
-        f"(a) CO/Ni(100) Initial Trial (R_P={rp_init:.3f})",
-        [
-            (f"d(C–Ni)={d1_init:.2f} Å", 0.55, 0.0, d1_init, 0.18, "#0f766e"),
-            (f"d(C–O)={d2_init:.2f} Å", -0.55, d1_init, z_o_i, -0.18, "#b91c1c"),
-        ],
+    elev_co, azim_co = 14.0, -68.0
+    c_co, hy_co = _shared_frame(cl_co_i, cl_co_o, elev_co, azim_co)
+    kvs.render_vesta_panel(
+        axes[0, 0], cl_co_i, elev_deg=elev_co, azim_deg=azim_co, width=760, height=540,
+        supersample=2, show_bonds=True, show_emitter=True, center=c_co, half_extent=hy_co,
+        title=f"(a) CO/Ni(100) Initial Trial (R_P={rp_init:.3f})", title_fontsize=9.3,
+        axis_labels=("x", "y", "z"),
     )
-    axes[0, 0].set_xlim(-4.8, 4.8); axes[0, 0].set_ylim(-4.2, 3.6); axes[0, 0].set_aspect("equal")
-    axes[0, 0].text(-4.55, z_o_i + 0.16, f"z_surf={z_o_i:.2f} Å", color="#2563eb", fontsize=7.2, va="bottom",
-                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85))
-
-    _draw_side(
-        axes[0, 1], pos_o, sym_co, 0, z_o_o,
-        f"(b) CO/Ni(100) BOSS-Optimized (R_P={rp_opt:.3f})",
-        [
-            (f"d(C–Ni)={d1_opt:.3f} Å", 0.55, 0.0, d1_opt, 0.18, "#0f766e"),
-            (f"d(C–O)={d2_opt:.3f} Å", -0.55, d1_opt, z_o_o, -0.18, "#b91c1c"),
-        ],
+    axes[0, 0].text(
+        0.97, 0.06, f"d(C–Ni)={d1_init:.2f} Å\nd(C–O)={d2_init:.2f} Å",
+        transform=axes[0, 0].transAxes, ha="right", va="bottom", fontsize=7.0,
+        color="#0f172a", bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#64748b", alpha=0.92),
+        zorder=12,
     )
-    axes[0, 1].set_xlim(-4.8, 4.8); axes[0, 1].set_ylim(-4.2, 3.6); axes[0, 1].set_aspect("equal")
-    axes[0, 1].text(-4.55, z_o_o + 0.16, f"z_surf={z_o_o:.2f} Å", color="#2563eb", fontsize=7.2, va="bottom",
-                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85))
+    # Shift bottom-right badge slightly above scale bar
+    axes[0, 0].texts[-1].set_position((0.97, 0.21))
 
-    # Panel (c): Zoomed Overlay & Structural Shift
+    kvs.render_vesta_panel(
+        axes[0, 1], cl_co_o, elev_deg=elev_co, azim_deg=azim_co, width=760, height=540,
+        supersample=2, show_bonds=True, show_emitter=True, center=c_co, half_extent=hy_co,
+        title=f"(b) CO/Ni(100) BOSS-Optimized (R_P={rp_opt:.3f})", title_fontsize=9.3,
+        axis_labels=("x", "y", "z"),
+    )
+    axes[0, 1].text(
+        0.97, 0.21, f"d(C–Ni)={d1_opt:.3f} Å\nd(C–O)={d2_opt:.3f} Å",
+        transform=axes[0, 1].transAxes, ha="right", va="bottom", fontsize=7.0,
+        color="#065f46", bbox=dict(boxstyle="round,pad=0.22", fc="#ecfdf5", ec="#10b981", alpha=0.94),
+        zorder=12,
+    )
+
+    # Panel (c): Zoomed Overlay with VESTA-shaded balls & dual-colored Ni–C–O bond sticks
     ax = axes[0, 2]
-    ax.plot([0, 0], [0, z_o_o], color="#475569", lw=1.6, zorder=1)
+    ni_c = kviz._site_color01("Ni", 28)
+    c_c = kviz._site_color01("C", 6)
+    o_c = kviz._site_color01("O", 8)
+    ax.plot([0, 0], [0, 0.5 * d1_opt], color=tuple(ni_c), lw=4.5, solid_capstyle="round", zorder=1.5)
+    ax.plot([0, 0], [0.5 * d1_opt, d1_opt], color=tuple(c_c), lw=4.5, solid_capstyle="round", zorder=1.5)
+    ax.plot([0, 0], [d1_opt, d1_opt + 0.5 * d2_opt], color=tuple(c_c), lw=4.5, solid_capstyle="round", zorder=1.5)
+    ax.plot([0, 0], [d1_opt + 0.5 * d2_opt, z_o_o], color=tuple(o_c), lw=4.5, solid_capstyle="round", zorder=1.5)
+    ax.axhline(0.0, color="#64748b", lw=1.2, ls="-", alpha=0.45, zorder=1)
     # Initial ghost circles
-    ax.scatter([0, 0, 0], [0.0, d1_init, z_o_i], s=520, facecolors="none", edgecolors="#64748b",
+    ax.scatter([0, 0, 0], [0.0, d1_init, z_o_i], s=560, facecolors="none", edgecolors="#64748b",
                linestyles="--", lw=1.8, zorder=4, label="Initial (1.800, 1.180 Å)")
-    # Optimized solid circles
-    ax.scatter([0, 0, 0], [0.0, d1_opt, z_o_o], s=360, c=[col_map["Ni"], col_map["C"], col_map["O"]],
-               edgecolors="#0f172a", lw=1.1, zorder=5, label=f"BOSS opt ({d1_opt:.3f}, {d2_opt:.3f} Å)")
+    # Optimized VESTA-shaded spheres
+    kvs.draw_vesta_ball_2d(ax, 0.0, 0.0, 0.22, "Ni", z_atomic=28, zorder=5)
+    kvs.draw_vesta_ball_2d(ax, 0.0, d1_opt, 0.17, "C", z_atomic=6, is_emitter=True, zorder=5)
+    kvs.draw_vesta_ball_2d(ax, 0.0, z_o_o, 0.155, "O", z_atomic=8, zorder=5)
+    ax.plot([], [], "o", color=tuple(c_c), markeredgecolor="#e11d48", markeredgewidth=1.3, ms=7.2, label=f"BOSS opt ({d1_opt:.3f}, {d2_opt:.3f} Å)")
     # Hoeft 2003 lit ticks
-    ax.axhline(d1_lit, color="#0284c7", ls=":", lw=1.4, label=f"Hoeft 2003 lit ({d1_lit:.2f}, {d2_lit:.2f} Å)")
-    ax.axhline(d1_lit + d2_lit, color="#0284c7", ls=":", lw=1.4)
-    # Displacement arrows (exaggerated lateral offset for readability)
-    ax.annotate("", xy=(0.32, d1_opt), xytext=(0.32, d1_init),
-                arrowprops=dict(arrowstyle="->", color="#ef4444", lw=2.0), zorder=6)
-    ax.text(0.42, 0.5 * (d1_init + d1_opt), f"Δd(C–Ni)={d1_opt - d1_init:+.3f} Å\n(vs lit {d1_opt - d1_lit:+.3f} Å)",
-            color="#991b1b", fontsize=7.6, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
-    ax.annotate("", xy=(0.32, z_o_o), xytext=(0.32, z_o_i),
-                arrowprops=dict(arrowstyle="->", color="#ef4444", lw=2.0), zorder=6)
-    ax.text(0.42, 0.5 * (z_o_i + z_o_o), f"Δz(O)={z_o_o - z_o_i:+.3f} Å\nΔd(C–O)={d2_opt - d2_init:+.3f} Å",
-            color="#991b1b", fontsize=7.6, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
-    ax.text(-0.22, 0.0, "Ni", ha="right", va="center", fontweight="bold", color="#0f766e")
-    ax.text(-0.22, d1_opt, "C*", ha="right", va="center", fontweight="bold", color="#334155")
-    ax.text(-0.22, z_o_o, "O", ha="right", va="center", fontweight="bold", color="#b91c1c")
-    ax.set_xlim(-0.8, 1.8); ax.set_ylim(-0.45, 3.45)
+    ax.axhline(d1_lit, color="#0284c7", ls=":", lw=1.5, label=f"Hoeft 2003 lit ({d1_lit:.2f}, {d2_lit:.2f} Å)")
+    ax.axhline(d1_lit + d2_lit, color="#0284c7", ls=":", lw=1.5)
+    # Displacement arrows
+    ax.annotate("", xy=(0.34, d1_opt), xytext=(0.34, d1_init),
+                arrowprops=dict(arrowstyle="->", color="#dc2626", lw=2.0), zorder=6)
+    ax.text(0.44, 0.5 * (d1_init + d1_opt), f"Δd(C–Ni)={d1_opt - d1_init:+.3f} Å\n(vs lit {d1_opt - d1_lit:+.3f} Å)",
+            color="#991b1b", fontsize=7.3, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
+    ax.annotate("", xy=(0.34, z_o_o), xytext=(0.34, z_o_i),
+                arrowprops=dict(arrowstyle="->", color="#dc2626", lw=2.0), zorder=6)
+    ax.text(0.44, 0.5 * (z_o_i + z_o_o), f"Δz(O)={z_o_o - z_o_i:+.3f} Å\nΔd(C–O)={d2_opt - d2_init:+.3f} Å",
+            color="#991b1b", fontsize=7.3, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
+    ax.text(-0.28, 0.0, "Ni", ha="right", va="center", fontweight="bold", color="#0f766e")
+    ax.text(-0.28, d1_opt, "C*", ha="right", va="center", fontweight="bold", color="#334155")
+    ax.text(-0.28, z_o_o, "O", ha="right", va="center", fontweight="bold", color="#b91c1c")
+    ax.set_xlim(-0.85, 1.95); ax.set_ylim(-1.12, 3.45)
+    ax.set_aspect("equal", adjustable="box")
     ax.set_xlabel("Lateral offset (Å)")
     ax.set_ylabel("Height above top Ni(100) (Å)")
     ax.set_title("(c) CO/Ni(100) Shift Overlay (Initial → BOSS)")
-    ax.legend(loc="lower right", fontsize=7.0, frameon=True, markerscale=0.38, labelspacing=0.6, handletextpad=0.7)
+    ax.legend(loc="lower center", fontsize=6.6, frameon=True, framealpha=0.95, markerscale=0.45, labelspacing=0.42)
 
-    # Row 2: beta12-Borophene/Ag(111)
-    _draw_side(
-        axes[1, 0], bpos_i, bsym, int(cl_bo_i.emitter_index), 0.30,
-        f"(d) β₁₂-Borophene Initial Buckled (Δz={dz_init:.3f} Å, R_I={ri_init:.4f})",
-        [("2.35 Å", -5.2, -2.35, 0.0, 0.18, "#0f766e")],
+    # Row 2: beta12-Borophene/Ag(111) — VESTA 3D bonded views + shaded buckling overlay
+    elev_bo, azim_bo = 16.0, -60.0
+    c_bo, hy_bo = _shared_frame(cl_bo_i, cl_bo_o, elev_bo, azim_bo)
+    kvs.render_vesta_panel(
+        axes[1, 0], cl_bo_i, elev_deg=elev_bo, azim_deg=azim_bo, width=760, height=540,
+        supersample=2, show_bonds=True, show_emitter=True, center=c_bo, half_extent=hy_bo,
+        title=f"(d) β₁₂-Borophene Initial (Δz={dz_init:.3f} Å, R_I={ri_init:.4f})", title_fontsize=9.1,
+        axis_labels=("x", "y", "z"),
     )
-    axes[1, 0].set_xlim(-6.2, 6.2); axes[1, 0].set_ylim(-5.8, 1.3); axes[1, 0].set_aspect("equal")
-
-    _draw_side(
-        axes[1, 1], bpos_o, bsym, int(cl_bo_o.emitter_index), 0.30,
-        f"(e) β₁₂-Borophene BOSS-Optimized (Δz={dz_opt:.4f} Å, R_I={ri_opt:.5f})",
-        [("2.35 Å", -5.2, -2.35, 0.0, 0.18, "#0f766e")],
+    kvs.render_vesta_panel(
+        axes[1, 1], cl_bo_o, elev_deg=elev_bo, azim_deg=azim_bo, width=760, height=540,
+        supersample=2, show_bonds=True, show_emitter=True, center=c_bo, half_extent=hy_bo,
+        title=f"(e) β₁₂-Borophene BOSS Opt (Δz={dz_opt:.4f} Å, R_I={ri_opt:.5f})", title_fontsize=9.1,
+        axis_labels=("x", "y", "z"),
     )
-    axes[1, 1].set_xlim(-6.2, 6.2); axes[1, 1].set_ylim(-5.8, 1.3); axes[1, 1].set_aspect("equal")
 
-    # Panel (f): Zoomed Borophene-Plane Overlay (Initial buckled vs BOSS flat)
+    # Panel (f): Zoomed Borophene-Plane Overlay with VESTA-shaded B balls & B–B bonds
     ax = axes[1, 2]
     b_idx = [i for i, sym in enumerate(bsym) if sym == "B"]
     pi_b = bpos_i[b_idx]
     po_b = bpos_o[b_idx]
-    ax.axhline(0.0, color="#10b981", ls="--", lw=1.4, label="Flat ref / BOSS opt (z=0.0000 Å)")
-    ax.scatter(pi_b[:, 0], pi_b[:, 2], s=140, facecolors="none", edgecolors="#64748b",
-               linestyles="--", lw=1.4, zorder=4, label=f"Initial buckled (Δz={dz_init:.3f} Å)")
-    ax.scatter(po_b[:, 0], po_b[:, 2], s=90, c=col_map["B"], edgecolors="#1e293b", lw=0.8,
-               zorder=5, label=f"BOSS opt (Δz={dz_opt:.4f} Å)")
+    b_col = kviz._site_color01("B", 5)
+    # Connect neighboring B atoms horizontally for crisp monolayer visualization
+    b_ord = np.argsort(po_b[:, 0])
+    ax.plot(po_b[b_ord, 0], po_b[b_ord, 2], "-", color=tuple(b_col), lw=2.2, alpha=0.55, zorder=2)
+    ax.axhline(0.0, color="#10b981", ls="--", lw=1.35, zorder=1.5, label="Flat ref / BOSS opt (z=0.0000 Å)")
+    ax.scatter(pi_b[:, 0], pi_b[:, 2], s=155, facecolors="none", edgecolors="#64748b",
+               linestyles="--", lw=1.35, zorder=4, label=f"Initial buckled (Δz={dz_init:.3f} Å)")
+    # Anisotropic 34:1 zoom -> draw crisp layered shaded circles via scatter so atoms stay perfectly round
+    em_bo = int(cl_bo_o.emitter_index)
+    is_em_b = np.array([g_i == em_bo for g_i in b_idx])
+    b_edge = np.clip(b_col * 0.45, 0.0, 1.0)
+    b_spec = np.clip(0.45 * b_col + 0.55, 0.0, 1.0)
+    ax.scatter(po_b[is_em_b, 0], po_b[is_em_b, 2], s=260, facecolors="none", edgecolors="#e11d48", lw=1.8, zorder=4.8)
+    ax.scatter(po_b[:, 0], po_b[:, 2], s=115, c=[tuple(b_col)], edgecolors=[tuple(b_edge)], lw=0.9, zorder=5.0, label=f"BOSS opt (Δz={dz_opt:.4f} Å)")
+    ax.scatter(po_b[:, 0] - 0.05, po_b[:, 2] + 0.0025, s=26, c=[tuple(b_spec)], edgecolors="none", alpha=0.85, zorder=5.2)
     for xi, zi, zo in zip(pi_b[:, 0], pi_b[:, 2], po_b[:, 2]):
         if abs(zi - zo) > 0.005:
             ax.annotate("", xy=(xi, zo), xytext=(xi, zi),
-                        arrowprops=dict(arrowstyle="->", color="#ef4444", lw=1.2, alpha=0.8), zorder=3)
+                        arrowprops=dict(arrowstyle="->", color="#dc2626", lw=1.25, alpha=0.85), zorder=3)
     ax.set_xlim(-5.2, 5.2); ax.set_ylim(-0.14, 0.16)
     ax.set_xlabel("x (Å)")
     ax.set_ylabel("z − ⟨z_B⟩ (Å) [zoomed ×10]")
     ax.set_title("(f) Borophene Buckling Relaxation Overlay (Zoom)")
-    ax.legend(loc="upper right", fontsize=7.2, frameon=True, markerscale=0.65)
+    ax.legend(loc="upper right", fontsize=7.0, frameon=True, framealpha=0.94, markerscale=0.65)
 
     plt.tight_layout(rect=[0, 0, 1, 0.955])
     out_p = OUT_DIR / "boss_before_after_structures.png"
@@ -660,6 +677,11 @@ def render_before_after_structures(data: dict[str, Any]) -> None:
 
 
 def main() -> None:
+    import sys
+    if "--replot" in sys.argv:
+        data = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+        render_before_after_structures(data)
+        return
     print("=== Phase 2: BOSS-Coupled Structure Determination Benchmarks ===", flush=True)
     data = {
         "demo1_co_ni100": run_demo1_coni_boss(),

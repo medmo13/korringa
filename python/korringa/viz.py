@@ -312,6 +312,189 @@ def _compute_bonds(
     return bonds
 
 
+def _radii_for_style(
+    z_arr: np.ndarray,
+    symbols: list[str],
+    rmt: np.ndarray | None,
+    style: str,
+    atom_radius_scale: float,
+) -> np.ndarray:
+    if str(style).strip().lower() == "vesta":
+        r_cov = np.array(
+            [0.32 if int(z_arr[i]) == 0 else _COV_RADII_VIZ.get(symbols[i].strip(), 1.30) for i in range(z_arr.size)],
+            dtype=np.float64,
+        )
+        radii = np.where(z_arr == 0, 0.24, np.clip(0.42 * r_cov, 0.28, 0.66))
+    elif rmt is not None:
+        radii = np.clip(0.46 * rmt, 0.32, 0.72)
+    else:
+        radii = np.where(
+            z_arr == 0,
+            0.34,
+            np.clip(0.32 + 0.0046 * np.clip(z_arr, 1, 92), 0.36, 0.62),
+        )
+    return radii * max(0.1, float(atom_radius_scale))
+
+
+def compute_camera_frame(
+    cluster: Any,
+    *,
+    elev_deg: float = 22.0,
+    azim_deg: float = 35.0,
+    width: int = 640,
+    height: int = 480,
+    style: str = "vesta",
+    atom_radius_scale: float = 1.0,
+    show_emitter: bool = True,
+    center: Sequence[float] | None = None,
+    half_extent: float | None = None,
+) -> tuple[np.ndarray, float, float]:
+    """Compute ``(center_A, half_y_A, px_per_ang)`` for locked camera framing and scale bars."""
+    w = max(1, int(width))
+    h = max(1, int(height))
+    aspect = float(w) / float(h)
+    pos, symbols, z_arr, em_idx, rmt = _extract_cluster_arrays(cluster)
+    if pos.shape[0] == 0:
+        c = np.zeros(3, dtype=np.float64) if center is None else np.asarray(center, dtype=np.float64).reshape(3)
+        hy = 2.0 if half_extent is None else float(half_extent)
+        return c, hy, 0.5 * h / max(hy, 1e-6)
+    radii = _radii_for_style(z_arr, symbols, rmt, style, atom_radius_scale)
+    if show_emitter:
+        radii = radii.copy()
+        radii[em_idx] *= 1.08 if str(style).strip().lower() == "vesta" else 1.14
+    R_cam = _camera_basis(elev_deg, azim_deg)
+    c_arr = (
+        0.5 * (pos.min(axis=0) + pos.max(axis=0))
+        if center is None
+        else np.asarray(center, dtype=np.float64).reshape(3)
+    )
+    if half_extent is not None:
+        hy = max(0.5, float(half_extent))
+    else:
+        pos_cam = (pos - c_arr[None, :]) @ R_cam
+        ext_x = float(np.max(np.abs(pos_cam[:, 0]) + radii))
+        ext_y = float(np.max(np.abs(pos_cam[:, 1]) + radii))
+        pad_r = float(np.max(radii)) * 0.65 + 0.55
+        hy = max(ext_y, ext_x / max(aspect, 1e-6), 1.6) + pad_r
+    hx = hy * aspect
+    px_per_ang = 0.5 * w / max(hx, 1e-6)
+    return c_arr, hy, px_per_ang
+
+
+def _build_polyhedron_faces(
+    center_pos: np.ndarray,
+    ligand_positions: np.ndarray,
+) -> tuple[list[tuple[int, int, int, np.ndarray]], list[tuple[int, int]]]:
+    """Build outward convex-hull triangles (no coplanar double-count) and crisp silhouette edges."""
+    m = ligand_positions.shape[0]
+    if m < 4 or m > 14:
+        return [], []
+    pts = ligand_positions
+    centroid = pts.mean(axis=0)
+    planes: list[tuple[np.ndarray, float]] = []
+    # Deduplicate supporting half-space planes so coplanar quads (e.g. trigonal prism sides) share one plane
+    for i in range(m - 2):
+        for j in range(i + 1, m - 1):
+            for k in range(j + 1, m):
+                n = np.cross(pts[j] - pts[i], pts[k] - pts[i])
+                nlen = float(np.linalg.norm(n))
+                if nlen < 1e-6:
+                    continue
+                n = n / nlen
+                d_val = float(np.dot(n, pts[i]))
+                if float(np.dot(n, centroid)) - d_val > 0.0:
+                    n = -n
+                    d_val = -d_val
+                dists = pts @ n - d_val
+                if float(np.max(dists)) > 1e-3:
+                    continue
+                if float(np.dot(n, center_pos) - d_val) > 1e-3:
+                    continue
+                is_dup = False
+                for pn, pd in planes:
+                    if abs(float(np.dot(n, pn)) - 1.0) < 1e-3 and abs(d_val - pd) < 1e-2:
+                        is_dup = True
+                        break
+                if not is_dup:
+                    planes.append((n, d_val))
+
+    triangles: list[tuple[int, int, int, np.ndarray]] = []
+    edge_planes: dict[tuple[int, int], list[np.ndarray]] = {}
+    for n, d_val in planes:
+        on_plane = np.where(np.abs(pts @ n - d_val) <= 2e-2)[0]
+        if on_plane.size < 3:
+            continue
+        # Order coplanar face vertices CCW around normal n
+        fpts = pts[on_plane]
+        fc = fpts.mean(axis=0)
+        ref = fpts[0] - fc
+        ref_n = float(np.linalg.norm(ref))
+        if ref_n < 1e-8:
+            continue
+        u = ref / ref_n
+        v = np.cross(n, u)
+        ang = np.arctan2((fpts - fc) @ v, (fpts - fc) @ u)
+        ord_idx = on_plane[np.argsort(ang)]
+        # Fan triangulate (exact single cover -> zero coplanar double-alpha)
+        v0 = int(ord_idx[0])
+        for t in range(1, ord_idx.size - 1):
+            triangles.append((v0, int(ord_idx[t]), int(ord_idx[t + 1]), n))
+        # Record true polygon boundary edges
+        for t in range(ord_idx.size):
+            ea = int(ord_idx[t])
+            eb = int(ord_idx[(t + 1) % ord_idx.size])
+            key = (ea, eb) if ea < eb else (eb, ea)
+            edge_planes.setdefault(key, []).append(n)
+
+    edges = [k for k, ns in edge_planes.items() if len(ns) < 2 or float(np.dot(ns[0], ns[1])) < 0.995]
+    return triangles, edges
+
+
+def _rasterize_segment_2d(
+    img: np.ndarray,
+    z_buf: np.ndarray,
+    xs: np.ndarray,
+    ys: np.ndarray,
+    half_x: float,
+    half_y: float,
+    px_per_ang: float,
+    pa: np.ndarray,
+    pb: np.ndarray,
+    color: np.ndarray,
+    alpha: float,
+    thickness_px: float,
+) -> None:
+    """Anti-aliased depth-tested 3D line segment in camera space."""
+    h, w = z_buf.shape
+    pad = (thickness_px + 1.5) / max(px_per_ang, 1e-6)
+    ix0 = max(0, int(math.floor((min(pa[0], pb[0]) - pad + half_x) * px_per_ang)))
+    ix1 = min(w, int(math.ceil((max(pa[0], pb[0]) + pad + half_x) * px_per_ang)) + 1)
+    iy0 = max(0, int(math.floor((half_y - (max(pa[1], pb[1]) + pad)) * px_per_ang)))
+    iy1 = min(h, int(math.ceil((half_y - (min(pa[1], pb[1]) - pad)) * px_per_ang)) + 1)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return
+    dx_ab = float(pb[0] - pa[0])
+    dy_ab = float(pb[1] - pa[1])
+    len2 = dx_ab * dx_ab + dy_ab * dy_ab
+    if len2 < 1e-12:
+        return
+    px_g, py_g = np.broadcast_arrays(xs[ix0:ix1][None, :], ys[iy0:iy1][:, None])
+    t = np.clip(((px_g - pa[0]) * dx_ab + (py_g - pa[1]) * dy_ab) / len2, 0.0, 1.0)
+    cx = pa[0] + t * dx_ab
+    cy = pa[1] + t * dy_ab
+    dist_px = np.sqrt((px_g - cx) ** 2 + (py_g - cy) ** 2) * px_per_ang
+    mask = dist_px <= thickness_px + 0.65
+    if not np.any(mask):
+        return
+    z_seg = pa[2] + t * float(pb[2] - pa[2])
+    vis = mask & (z_seg >= z_buf[iy0:iy1, ix0:ix1] - 0.04)
+    if not np.any(vis):
+        return
+    cov = np.clip(thickness_px + 0.65 - dist_px[vis], 0.0, 1.0) * alpha
+    sub = img[iy0:iy1, ix0:ix1]
+    sub[vis] = sub[vis] * (1.0 - cov[:, None]) + color[None, :] * cov[:, None]
+
+
 def render_cluster_rgb(
     cluster: Any,
     *,
@@ -321,7 +504,16 @@ def render_cluster_rgb(
     azim_deg: float = 35.0,
     show_emitter: bool = True,
     show_bonds: bool = True,
-    background: Tuple[int, int, int] = (15, 19, 28),
+    background: Tuple[int, int, int] | None = None,
+    style: str = "studio_dark",
+    supersample: int = 1,
+    center: Sequence[float] | None = None,
+    half_extent: float | None = None,
+    show_polyhedra: bool = False,
+    polyhedra_centers: Sequence[str] | None = None,
+    polyhedra_alpha: float = 0.28,
+    atom_radius_scale: float = 1.0,
+    bond_radius_scale: float = 1.0,
 ) -> np.ndarray:
     """Render an analytical ray-cast 3D image of a ``korringa`` cluster.
 
@@ -335,20 +527,47 @@ def render_cluster_rgb(
     elev_deg, azim_deg:
         Camera elevation and azimuth angles in degrees.
     show_emitter:
-        If True, highlight the photoemitter with a warm gold tint and crisp halo ring.
+        If True, highlight the photoemitter with a crisp halo ring.
     show_bonds:
         If True, render dual-colored analytical cylinders between nearest neighbors.
     background:
-        Background RGB color tuple in ``0..255``.
+        Background RGB color tuple in ``0..255``. Defaults to ``(15, 19, 28)`` in
+        ``"studio_dark"`` mode and ``(255, 255, 255)`` in ``"vesta"`` mode.
+    style:
+        ``"studio_dark"`` (default, backward compatible) or ``"vesta"`` (white
+        publication background, covalent-radius spheres, crisp silhouette outlines,
+        bright studio lighting, and non-destructive crimson emitter ring).
+    supersample:
+        Integer anti-aliasing factor (e.g. ``2`` renders at ``2x`` and box-averages).
+    center, half_extent:
+        Optional locked camera framing ``(center_A, half_y_A)`` across before/after pairs.
+    show_polyhedra:
+        If True, render translucent VESTA-style coordination polyhedra with crisp edges.
+    polyhedra_centers:
+        Optional list of element symbols to build polyhedra around (defaults to
+        bonded centers with ``4 <= CN <= 12`` excluding light H/C/N/O/S/Se/Te/F/Cl).
+    polyhedra_alpha:
+        Face opacity for coordination polyhedra (``0..1``).
+    atom_radius_scale, bond_radius_scale:
+        Multiplicative scaling factors for sphere and bond cylinder radii.
 
     Returns
     -------
     np.ndarray
         Contiguous ``(height, width, 3)`` ``uint8`` RGB array.
     """
-    w = max(1, int(width))
-    h = max(1, int(height))
-    bg = np.clip(np.asarray(background, dtype=np.float64).reshape(3), 0.0, 255.0) / 255.0
+    style_tok = str(style).strip().lower()
+    is_vesta = style_tok == "vesta"
+    ss = max(1, min(3, int(supersample)))
+    w_out = max(1, int(width))
+    h_out = max(1, int(height))
+    w = w_out * ss
+    h = h_out * ss
+    if background is None:
+        bg_rgb = (255, 255, 255) if is_vesta else (15, 19, 28)
+    else:
+        bg_rgb = background
+    bg = np.clip(np.asarray(bg_rgb, dtype=np.float64).reshape(3), 0.0, 255.0) / 255.0
 
     img = np.empty((h, w, 3), dtype=np.float64)
     img[:, :, :] = bg[None, None, :]
@@ -356,39 +575,41 @@ def render_cluster_rgb(
     pos, symbols, z_arr, em_idx, rmt = _extract_cluster_arrays(cluster)
     n = pos.shape[0]
     if n == 0:
-        return np.ascontiguousarray(np.round(img * 255.0).astype(np.uint8))
+        return np.ascontiguousarray(np.round(img[:h_out, :w_out] * 255.0).astype(np.uint8))
 
-    # Subtle vertical studio gradient on background for visual depth
-    gy = np.linspace(0.0, 1.0, h, dtype=np.float64)[:, None, None]
-    grad = np.clip(bg[None, None, :] * (1.18 - 0.30 * gy), 0.0, 1.0)
-    img[:, :, :] = grad
+    if not is_vesta:
+        # Subtle vertical studio gradient on dark background for visual depth
+        gy = np.linspace(0.0, 1.0, h, dtype=np.float64)[:, None, None]
+        img[:, :, :] = np.clip(bg[None, None, :] * (1.18 - 0.30 * gy), 0.0, 1.0)
 
     # Per-atom colors and radii
     albedos = np.vstack([_site_color01(symbols[i], int(z_arr[i])) for i in range(n)])
-    if rmt is not None:
-        radii = np.clip(0.46 * rmt, 0.32, 0.72)
-    else:
-        radii = np.where(
-            z_arr == 0,
-            0.34,
-            np.clip(0.32 + 0.0046 * np.clip(z_arr, 1, 92), 0.36, 0.62),
-        )
+    radii = _radii_for_style(z_arr, symbols, rmt, style_tok, atom_radius_scale)
     if show_emitter:
-        albedos[em_idx] = 0.22 * albedos[em_idx] + 0.78 * _EMITTER_GOLD
-        radii[em_idx] *= 1.14
+        if is_vesta:
+            # Preserve true element color (VESTA style) with crisp crimson halo
+            radii[em_idx] *= 1.08
+        else:
+            albedos[em_idx] = 0.22 * albedos[em_idx] + 0.78 * _EMITTER_GOLD
+            radii[em_idx] *= 1.14
 
     R_cam = _camera_basis(elev_deg, azim_deg)
-    center = 0.5 * (pos.min(axis=0) + pos.max(axis=0))
-    pos_cam = (pos - center[None, :]) @ R_cam
+    c_arr, half_y, px_per_ang = compute_camera_frame(
+        cluster,
+        elev_deg=elev_deg,
+        azim_deg=azim_deg,
+        width=w,
+        height=h,
+        style=style_tok,
+        atom_radius_scale=atom_radius_scale,
+        show_emitter=show_emitter,
+        center=center,
+        half_extent=half_extent,
+    )
+    pos_cam = (pos - c_arr[None, :]) @ R_cam
 
-    # Framing scaled so cluster fits comfortably in both dimensions
     aspect = float(w) / float(h)
-    ext_x = float(np.max(np.abs(pos_cam[:, 0]) + radii))
-    ext_y = float(np.max(np.abs(pos_cam[:, 1]) + radii))
-    pad_r = float(np.max(radii)) * 0.65 + 0.55
-    half_y = max(ext_y, ext_x / max(aspect, 1e-6), 1.6) + pad_r
     half_x = half_y * aspect
-    px_per_ang = 0.5 * w / half_x
 
     xs = np.linspace(-half_x, half_x, w, dtype=np.float64)
     ys = np.linspace(half_y, -half_y, h, dtype=np.float64)  # top row = +y_up
@@ -399,6 +620,7 @@ def render_cluster_rgb(
     sp_buf = np.full((h, w), 42.0, dtype=np.float64)
     ss_buf = np.full((h, w), 0.36, dtype=np.float64)
     hit_mask = np.zeros((h, w), dtype=bool)
+    is_bond_buf = np.zeros((h, w), dtype=bool)
 
     # 1. Exact analytical ray-sphere intersection
     for i in range(n):
@@ -427,20 +649,26 @@ def render_cluster_rgb(
 
         sub_z[upd] = z_hit[upd]
         hit_mask[iy0:iy1, ix0:ix1][upd] = True
+        is_bond_buf[iy0:iy1, ix0:ix1][upd] = False
         c_buf[iy0:iy1, ix0:ix1][upd] = albedos[i]
         is_em = show_emitter and (i == em_idx)
-        sp_buf[iy0:iy1, ix0:ix1][upd] = 64.0 if is_em else 40.0
-        ss_buf[iy0:iy1, ix0:ix1][upd] = 0.62 if is_em else 0.34
+        if is_vesta:
+            sp_buf[iy0:iy1, ix0:ix1][upd] = 88.0 if is_em else 78.0
+            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.34 if is_em else 0.28
+        else:
+            sp_buf[iy0:iy1, ix0:ix1][upd] = 64.0 if is_em else 40.0
+            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.62 if is_em else 0.34
 
         n_sub = n_buf[iy0:iy1, ix0:ix1]
         n_sub[upd, 0] = dx[upd] / r
         n_sub[upd, 1] = dy[upd] / r
         n_sub[upd, 2] = dz[upd] / r
 
+    bonds = _compute_bonds(pos, z_arr, symbols=symbols) if ((show_bonds or show_polyhedra) and n >= 2) else []
+
     # 2. Analytical ray-cylinder intersection for dual-colored nearest-neighbor bonds
-    if show_bonds and n >= 2:
-        bonds = _compute_bonds(pos, z_arr, symbols=symbols)
-        r_bond = 0.115
+    if show_bonds and bonds:
+        r_bond = (0.105 if is_vesta else 0.115) * max(0.1, float(bond_radius_scale))
         rb2 = r_bond * r_bond
         for a, b in bonds:
             pa = pos_cam[a]
@@ -495,12 +723,13 @@ def render_cluster_rgb(
 
             sub_z[upd] = t_hit[upd]
             hit_mask[iy0:iy1, ix0:ix1][upd] = True
+            is_bond_buf[iy0:iy1, ix0:ix1][upd] = True
             s_u = s_proj[upd]
             first_half = (s_u <= 0.5 * blen)[:, None]
-            c_hit = np.where(first_half, albedos[a][None, :], albedos[b][None, :]) * 0.88
+            c_hit = np.where(first_half, albedos[a][None, :], albedos[b][None, :]) * (0.90 if is_vesta else 0.88)
             c_buf[iy0:iy1, ix0:ix1][upd] = c_hit
-            sp_buf[iy0:iy1, ix0:ix1][upd] = 24.0
-            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.22
+            sp_buf[iy0:iy1, ix0:ix1][upd] = 52.0 if is_vesta else 24.0
+            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.16 if is_vesta else 0.22
 
             qx = rx[upd] - s_u * ax_u[0]
             qy = ry[upd] - s_u * ax_u[1]
@@ -511,7 +740,12 @@ def render_cluster_rgb(
             n_sub[upd, 1] = qy / qn
             n_sub[upd, 2] = qz / qn
 
-    # 3. Three-point Phong shading + subtle atmospheric depth cue
+    # 3. Three-point Phong shading + subtle atmospheric depth cue (+ crisp VESTA silhouette outlines)
+    L_key = np.array([-0.46, 0.62, 0.64], dtype=np.float64)
+    L_key /= np.linalg.norm(L_key)
+    L_fill = np.array([0.70, 0.18, 0.48], dtype=np.float64)
+    L_fill /= np.linalg.norm(L_fill)
+    V_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
     if np.any(hit_mask):
         hy, hx = np.where(hit_mask)
         pz = z_buf[hy, hx]
@@ -520,42 +754,123 @@ def render_cluster_rgb(
         spow = sp_buf[hy, hx]
         sstr = ss_buf[hy, hx]
 
-        L_key = np.array([-0.46, 0.62, 0.64], dtype=np.float64)
-        L_key /= np.linalg.norm(L_key)
-        L_fill = np.array([0.70, 0.18, 0.48], dtype=np.float64)
-        L_fill /= np.linalg.norm(L_fill)
-        V_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
         H_key = (L_key + V_dir) / np.linalg.norm(L_key + V_dir)
-        H_fill = (L_fill + V_dir) / np.linalg.norm(L_fill)
+        H_fill = (L_fill + V_dir) / np.linalg.norm(L_fill + V_dir)
 
         diff_key = np.maximum(0.0, N @ L_key)
         diff_fill = np.maximum(0.0, N @ L_fill)
         spec_key = (np.maximum(0.0, N @ H_key) ** spow) * sstr
         spec_fill = (np.maximum(0.0, N @ H_fill) ** (0.5 * spow)) * (0.30 * sstr)
-        rim = (np.maximum(0.0, 1.0 - np.abs(N @ V_dir)) ** 2.4) * 0.24
 
-        lit = (
-            albedo * (0.24 + 0.78 * diff_key[:, None] + 0.24 * diff_fill[:, None])
-            + spec_key[:, None] * np.array([1.0, 0.98, 0.94])
-            + spec_fill[:, None] * np.array([0.82, 0.90, 1.0])
-            + rim[:, None] * (0.35 + 0.65 * albedo)
-        )
+        if is_vesta:
+            lit = (
+                albedo * (0.28 + 0.56 * diff_key[:, None] + 0.16 * diff_fill[:, None])
+                + spec_key[:, None] * np.array([1.0, 1.0, 1.0])
+                + spec_fill[:, None] * np.array([0.92, 0.96, 1.0])
+            )
+            # Crisp dark VESTA-style Fresnel silhouette outline on spheres & bond cylinders
+            nz = np.maximum(0.0, N[:, 2])
+            is_b = is_bond_buf[hy, hx]
+            edge_thr = np.where(is_b, 0.34, 0.42)
+            edge_t = np.clip((edge_thr - nz) / 0.16, 0.0, 1.0)
+            outline_col = np.array([0.08, 0.11, 0.16], dtype=np.float64)
+            edge_mix = np.where(is_b, 0.62, 0.78) * edge_t
+            lit = lit * (1.0 - edge_mix[:, None]) + outline_col[None, :] * edge_mix[:, None]
+            fog_max = 0.10
+        else:
+            rim = (np.maximum(0.0, 1.0 - np.abs(N @ V_dir)) ** 2.4) * 0.24
+            lit = (
+                albedo * (0.24 + 0.78 * diff_key[:, None] + 0.24 * diff_fill[:, None])
+                + spec_key[:, None] * np.array([1.0, 0.98, 0.94])
+                + spec_fill[:, None] * np.array([0.82, 0.90, 1.0])
+                + rim[:, None] * (0.35 + 0.65 * albedo)
+            )
+            fog_max = 0.28
 
-        # Depth cue fades far atoms gently toward background
         z_min = float(pos_cam[:, 2].min())
         z_max = float(pos_cam[:, 2].max())
         depth_t = np.clip((z_max - pz) / max(z_max - z_min, 1.0), 0.0, 1.0)
-        fog = 0.28 * depth_t[:, None]
+        fog = fog_max * depth_t[:, None]
         lit = lit * (1.0 - fog) + bg[None, :] * fog
         img[hy, hx] = np.clip(lit, 0.0, 1.0)
+
+    # 3b. Optional translucent VESTA-style coordination polyhedra (respects z_buf)
+    if show_polyhedra and bonds and polyhedra_alpha > 1e-3:
+        adj: list[list[int]] = [[] for _ in range(n)]
+        for a, b in bonds:
+            adj[a].append(b)
+            adj[b].append(a)
+        non_centers = {"H", "B", "C", "N", "O", "F", "S", "Cl", "Se", "Br", "Te", "I", "X"}
+        allow_set = None if polyhedra_centers is None else {str(s).strip() for s in polyhedra_centers}
+        tri_items: list[tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+        edge_items: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+        p_alpha = max(0.0, min(0.85, float(polyhedra_alpha)))
+        for idx in range(n):
+            sym = symbols[idx].strip()
+            if allow_set is not None:
+                if sym not in allow_set:
+                    continue
+            elif sym in non_centers or int(z_arr[idx]) <= 0:
+                continue
+            nbs = adj[idx]
+            if len(nbs) < 4 or len(nbs) > 12:
+                continue
+            lig_cam = pos_cam[nbs]
+            tris, edges = _build_polyhedron_faces(pos_cam[idx], lig_cam)
+            if not tris:
+                continue
+            base_c = albedos[idx]
+            edge_c = np.clip(base_c * 0.48, 0.0, 1.0)
+            for i0, i1, i2, n_f in tris:
+                v0, v1, v2 = lig_cam[i0], lig_cam[i1], lig_cam[i2]
+                # Orient normal toward viewer for double-sided translucent shading
+                nf_use = n_f if n_f[2] >= 0.0 else -n_f
+                shade = 0.45 + 0.50 * max(0.0, float(np.dot(nf_use, L_key))) + 0.16 * max(0.0, float(np.dot(nf_use, L_fill)))
+                col_f = np.clip(base_c * shade * 1.12, 0.0, 1.0)
+                zc = float((v0[2] + v1[2] + v2[2]) / 3.0)
+                tri_items.append((zc, v0, v1, v2, col_f, nf_use))
+            for ea, eb in edges:
+                edge_items.append((lig_cam[ea], lig_cam[eb], edge_c))
+
+        # Back-to-front painter order respecting solid sphere/bond z_buf
+        tri_items.sort(key=lambda item: item[0])
+        for _, v0, v1, v2, col_f, _ in tri_items:
+            ix0 = max(0, int(math.floor((min(v0[0], v1[0], v2[0]) + half_x) * px_per_ang)))
+            ix1 = min(w, int(math.ceil((max(v0[0], v1[0], v2[0]) + half_x) * px_per_ang)) + 1)
+            iy0 = max(0, int(math.floor((half_y - max(v0[1], v1[1], v2[1])) * px_per_ang)))
+            iy1 = min(h, int(math.ceil((half_y - min(v0[1], v1[1], v2[1])) * px_per_ang)) + 1)
+            if ix1 <= ix0 or iy1 <= iy0:
+                continue
+            denom = (v1[1] - v2[1]) * (v0[0] - v2[0]) + (v2[0] - v1[0]) * (v0[1] - v2[1])
+            if abs(float(denom)) < 1e-10:
+                continue
+            px_g, py_g = np.broadcast_arrays(xs[ix0:ix1][None, :], ys[iy0:iy1][:, None])
+            l0 = ((v1[1] - v2[1]) * (px_g - v2[0]) + (v2[0] - v1[0]) * (py_g - v2[1])) / denom
+            l1 = ((v2[1] - v0[1]) * (px_g - v2[0]) + (v0[0] - v2[0]) * (py_g - v2[1])) / denom
+            l2 = 1.0 - l0 - l1
+            inside_t = (l0 >= -1e-4) & (l1 >= -1e-4) & (l2 >= -1e-4)
+            if not np.any(inside_t):
+                continue
+            zt = l0 * v0[2] + l1 * v1[2] + l2 * v2[2]
+            vis = inside_t & (zt > z_buf[iy0:iy1, ix0:ix1])
+            if not np.any(vis):
+                continue
+            sub = img[iy0:iy1, ix0:ix1]
+            sub[vis] = sub[vis] * (1.0 - p_alpha) + col_f[None, :] * p_alpha
+
+        # Crisp polyhedron edges
+        ethick = 0.85 * ss
+        for ea, eb, ec in edge_items:
+            _rasterize_segment_2d(img, z_buf, xs, ys, half_x, half_y, px_per_ang, ea, eb, ec, 0.78, ethick)
 
     # 4. Highlighted emitter halo ring (always visible so emitter identity is clear)
     if show_emitter:
         ex, ey = float(pos_cam[em_idx, 0]), float(pos_cam[em_idx, 1])
         r_em = float(radii[em_idx])
-        r_inner = r_em * 1.30
-        r_outer = r_em * 1.62
-        r_glow = r_em * 2.05
+        ring_col = np.array([225.0, 29.0, 72.0], dtype=np.float64) / 255.0 if is_vesta else _EMITTER_RING
+        r_inner = r_em * (1.16 if is_vesta else 1.30)
+        r_outer = r_em * (1.42 if is_vesta else 1.62)
+        r_glow = r_em * (1.72 if is_vesta else 2.05)
         ix0 = max(0, int(math.floor((ex - r_glow + half_x) * px_per_ang)) - 2)
         ix1 = min(w, int(math.ceil((ex + r_glow + half_x) * px_per_ang)) + 2)
         iy0 = max(0, int(math.floor((half_y - (ey + r_glow)) * px_per_ang)) - 2)
@@ -564,13 +879,15 @@ def render_cluster_rgb(
             dx, dy = np.broadcast_arrays(xs[ix0:ix1][None, :] - ex, ys[iy0:iy1][:, None] - ey)
             dist = np.sqrt(dx * dx + dy * dy)
             r_mid = 0.5 * (r_inner + r_outer)
-            half_band = min(0.32 * r_mid, max(0.5 * (r_outer - r_inner), 1.6 / max(px_per_ang, 1.0)))
+            half_band = min(0.32 * r_mid, max(0.5 * (r_outer - r_inner), (1.8 * ss) / max(px_per_ang, 1.0)))
             ring_alpha = np.clip(1.0 - np.abs(dist - r_mid) / half_band, 0.0, 1.0) ** 1.4
-            glow_alpha = 0.30 * np.exp(-((dist - r_mid) / max(0.32 * r_em, 1e-6)) ** 2)
-            alpha = np.clip(np.maximum(ring_alpha * 0.92, glow_alpha), 0.0, 0.95)
+            glow_alpha = (0.16 if is_vesta else 0.30) * np.exp(-((dist - r_mid) / max(0.28 * r_em, 1e-6)) ** 2)
+            alpha = np.clip(np.maximum(ring_alpha * 0.94, glow_alpha), 0.0, 0.95)
             sub = img[iy0:iy1, ix0:ix1]
-            sub[:, :, :] = sub * (1.0 - alpha[:, :, None]) + _EMITTER_RING[None, None, :] * alpha[:, :, None]
+            sub[:, :, :] = sub * (1.0 - alpha[:, :, None]) + ring_col[None, None, :] * alpha[:, :, None]
 
+    if ss > 1:
+        img = img.reshape(h_out, ss, w_out, ss, 3).mean(axis=(1, 3))
     return np.ascontiguousarray(np.round(np.clip(img, 0.0, 1.0) * 255.0).astype(np.uint8))
 
 
@@ -815,6 +1132,7 @@ def save_png(rgb: np.ndarray, path: Union[str, Path]) -> Path:
 
 
 __all__ = [
+    "compute_camera_frame",
     "render_cluster_rgb",
     "render_stereographic_rgb",
     "save_png",
