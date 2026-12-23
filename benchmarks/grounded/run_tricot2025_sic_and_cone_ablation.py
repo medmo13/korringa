@@ -3,7 +3,8 @@
 
 Tests the exact three physical fixes matching Tricot et al. (2025), Section 2 (p. 2),
 plus the Step #1 SiC(0001) substrate bilayer test on top of GPU FmmOctree:
-  1. 1.5 deg spherical detector acceptance cone (PostConfig(cone_sigma_deg=1.5), full 360 deg grid)
+  1. Detector acceptance cone sweep: 0.0 deg, 0.60 deg, 0.75 deg (half-angle of 1.5 deg aperture),
+     and 1.50 deg Gaussian (PostConfig(cone_sigma_deg=...), full 360 deg grid)
   2. Exact isotropic 1D MSD <u^2>_1D = 5e-3 A^2 (sp.u2_3d_A2 = 0.015 A^2)
   3. 60 deg AB + BA twin domain average (evaluated alongside single domain for every case)
   4. Step #1: ABA Trilayer (AB + carbon buffer) on a Si-terminated SiC(0001) top bilayer
@@ -11,10 +12,12 @@ plus the Step #1 SiC(0001) substrate bilayer test on top of GPU FmmOctree:
 
 Cases at E_k = 638.6 eV (l_max = 13, THLUM = -45 deg, V_0 = 12.5 eV, FmmOctree + fgmres_p3_ord2):
   - ab_13_before    : R=13 A Bernal AB (403 at.), cone=0.0 deg, T_D=1050 K (<u^2>_1D=4.30e-3 A^2)
-  - ab_13_fixed     : R=13 A Bernal AB (403 at.), cone=1.5 deg, u2_3d=0.015 (<u^2>_1D=5.00e-3 A^2)
-  - ab_25_fixed     : R=25 A Bernal AB (1,514 at.), cone=1.5 deg, u2_3d=0.015
-  - tri_13_fixed    : R=13 A ABA Trilayer AB+buf (607 at.), cone=1.5 deg, u2_3d=0.015
-  - tri_sic_13_fixed: R=13 A ABA Trilayer + SiC(0001) bilayer (6 C emitters), cone=1.5 deg, u2_3d=0.015
+  - ab_13_c060      : R=13 A Bernal AB (403 at.), cone=0.60 deg, u2_3d=0.015 (<u^2>_1D=5.00e-3 A^2)
+  - ab_13_fixed     : R=13 A Bernal AB (403 at.), cone=0.75 deg, u2_3d=0.015
+  - ab_13_c150      : R=13 A Bernal AB (403 at.), cone=1.50 deg, u2_3d=0.015
+  - ab_25_fixed     : R=25 A Bernal AB (1,513 at.), cone=0.75 deg, u2_3d=0.015
+  - tri_13_fixed    : R=13 A ABA Trilayer AB+buf (597 at.), cone=0.75 deg, u2_3d=0.015
+  - tri_sic_13_fixed: R=13 A ABA Trilayer + SiC(0001) bilayer (725 at., 6 C emitters), cone=0.75 deg, u2_3d=0.015
 
 Usage:
   python3 benchmarks/grounded/run_tricot2025_sic_and_cone_ablation.py
@@ -289,7 +292,7 @@ def _score_case(th_f: np.ndarray, g: np.ndarray, exp_1a: np.ndarray, ms_1c: np.n
 
 
 def run_ablation() -> dict[str, Any]:
-    print("=== Tricot 2025 Physical Fixes (1.5° cone + <u²>_1D=5e-3 Å² + AB/BA twin) & SiC(0001) Ablation ===", flush=True)
+    print("=== Tricot 2025 Cone Sweep (0.0°/0.60°/0.75°/1.50° + <u²>_1D=5e-3 Å² + AB/BA twin) & SiC(0001) Ablation ===", flush=True)
     th_f = np.arange(0.0, 61.0, 1.0)
     ph_f = np.arange(360.0, dtype=np.float64)
     im3 = np.asarray(Image.open(m.BIB_FIGS / "tricot_p3-03.png").convert("RGB"))
@@ -298,12 +301,15 @@ def run_ablation() -> dict[str, Any]:
     sc_ms_1a = m._score_raw_maps(th_f, ms_1c, exp_1a, th_min=6.0, th_max=58.0, allow_rot=True, rot_step=1)
     print(f"Baseline digitized MsSpec 1(c) vs Exp 1(a): r = {sc_ms_1a['r']:+.4f}", flush=True)
 
+    ab13_cl = _build_ab_clusters(13.0)
     case_specs = [
-        ("ab_13_before", _build_ab_clusters(13.0), 0.0, -1.0, True),
-        ("ab_13_fixed", _build_ab_clusters(13.0), 1.5, U2_3D_TRICOT, False),
-        ("ab_25_fixed", _build_ab_clusters(25.0), 1.5, U2_3D_TRICOT, False),
-        ("tri_13_fixed", _build_trilayer_clusters(13.0, with_sic=False), 1.5, U2_3D_TRICOT, False),
-        ("tri_sic_13_fixed", _build_trilayer_clusters(13.0, with_sic=True), 1.5, U2_3D_TRICOT, False),
+        ("ab_13_before", ab13_cl, 0.0, -1.0, True),
+        ("ab_13_c060", ab13_cl, 0.60, U2_3D_TRICOT, False),
+        ("ab_13_fixed", ab13_cl, 0.75, U2_3D_TRICOT, False),
+        ("ab_13_c150", ab13_cl, 1.50, U2_3D_TRICOT, False),
+        ("ab_25_fixed", _build_ab_clusters(25.0), 0.75, U2_3D_TRICOT, False),
+        ("tri_13_fixed", _build_trilayer_clusters(13.0, with_sic=False), 0.75, U2_3D_TRICOT, False),
+        ("tri_sic_13_fixed", _build_trilayer_clusters(13.0, with_sic=True), 0.75, U2_3D_TRICOT, False),
     ]
 
     maps_single: dict[str, np.ndarray] = {}
@@ -362,8 +368,8 @@ def plot_ablation(d: dict[str, Any]) -> None:
 
     fig = plt.figure(figsize=(17.6, 9.8), dpi=200)
     fig.suptitle(
-        "Tricot et al. (2025) BLG (638.6 eV) — Exact 1.5° Detector Cone, ⟨u²⟩₁D = 5×10⁻³ Å² & SiC(0001) Substrate Ablation",
-        fontsize=12.8, fontweight="bold", y=0.972,
+        "Tricot et al. (2025) BLG (638.6 eV) — Tightened Cone Aperture (σ = 0.60° / 0.75° / 1.50°), ⟨u²⟩₁D = 5×10⁻³ Å² & SiC(0001)",
+        fontsize=12.6, fontweight="bold", y=0.972,
     )
 
     xs_pol = [0.025, 0.255, 0.485, 0.715]
@@ -379,8 +385,8 @@ def plot_ablation(d: dict[str, Any]) -> None:
     row1 = [
         (xs_pol[0], exp_1a, "(a) Exp Fig. 1(a) (638.6 eV)\n[Razado-Colambo 2018, 17.6° ring]"),
         (xs_pol[1], ms_1c, f"(b) MsSpec Fig. 1(c) (AB)\n[Paper ref, r vs 1(a)={d['ms_1c_vs_exp_1a_r']:+.3f}]"),
-        (xs_pol[2], mp["ab_13_before_al1c"], f"(c) Before Fix: AB R=13 Å\n[cone=0°, r(1c)={c_bef['single']['r_vs_1c']:+.3f}, r(1a)={c_bef['single']['r_vs_1a']:+.3f}]"),
-        (xs_pol[3], mp["ab_13_fixed_al1c"], f"(d) After Fix: AB R=13 Å\n[1.5° cone, r(1c)={c_f13['single']['r_vs_1c']:+.3f}, r(1a)={c_f13['single']['r_vs_1a']:+.3f}]"),
+        (xs_pol[2], mp["ab_13_before_al1c"], f"(c) Before Fix: AB R=13 Å\n[σ=0°, r(1c)={c_bef['single']['r_vs_1c']:+.3f}, r(1a)={c_bef['single']['r_vs_1a']:+.3f}]"),
+        (xs_pol[3], mp["ab_13_fixed_al1c"], f"(d) After Fix: AB R=13 Å\n[σ={c_f13['cone_sigma_deg']:.2f}°, r(1c)={c_f13['single']['r_vs_1c']:+.3f}, r(1a)={c_f13['single']['r_vs_1a']:+.3f}]"),
     ]
     pcm = None
     ax_row1 = []
@@ -390,9 +396,9 @@ def plot_ablation(d: dict[str, Any]) -> None:
         ax_row1.append(ax)
 
     row2 = [
-        (xs_pol[0], mp["ab_25_fixed_al1c"], f"(e) After Fix: AB R=25 Å ({c_f25['n_atoms']:,} at.)\n[r(1c)={c_f25['single']['r_vs_1c']:+.3f}, r(1a)={c_f25['single']['r_vs_1a']:+.3f}]"),
-        (xs_pol[1], mp["tri_13_fixed_al1a"], f"(f) Trilayer AB+buf R=13 Å ({c_tri['n_atoms']} at.)\n[r(1a)={c_tri['single']['r_vs_1a']:+.3f}, 17.6°={c_tri['single']['r_17p6_vs_1a']:+.3f}]"),
-        (xs_pol[2], mp["tri_sic_13_fixed_al1a"], f"(g) Trilayer+SiC(0001) R=13 Å ({c_sic['n_atoms']} at.)\n[r(1a)={c_sic['single']['r_vs_1a']:+.3f}, ΔL₂={d['sic_vs_tri_rel_l2_pct']:.1f}%]"),
+        (xs_pol[0], mp["ab_25_fixed_al1c"], f"(e) After Fix: AB R=25 Å ({c_f25['n_atoms']:,} at.)\n[σ={c_f25['cone_sigma_deg']:.2f}°, r(1c)={c_f25['single']['r_vs_1c']:+.3f}, r(1a)={c_f25['single']['r_vs_1a']:+.3f}]"),
+        (xs_pol[1], mp["tri_13_fixed_al1a"], f"(f) Trilayer AB+buf R=13 Å ({c_tri['n_atoms']} at.)\n[σ={c_tri['cone_sigma_deg']:.2f}°, r(1a)={c_tri['single']['r_vs_1a']:+.3f}, 17.6°={c_tri['single']['r_17p6_vs_1a']:+.3f}]"),
+        (xs_pol[2], mp["tri_sic_13_fixed_al1a"], f"(g) Trilayer+SiC(0001) R=13 Å ({c_sic['n_atoms']} at.)\n[σ={c_sic['cone_sigma_deg']:.2f}°, r(1a)={c_sic['single']['r_vs_1a']:+.3f}, ΔL₂={d['sic_vs_tri_rel_l2_pct']:.1f}%]"),
     ]
     ax_row2 = []
     for xi, g, ttl in row2:
@@ -414,8 +420,17 @@ def plot_ablation(d: dict[str, Any]) -> None:
 
     # Panel (h) stacked in Row 2 col 4: top grouped bar chart, bottom 17.6 deg cut
     ax_h1 = fig.add_axes([0.735, y2 + 0.195, 0.235, 0.155])
-    keys = ["ab_13_before", "ab_13_fixed", "ab_25_fixed", "tri_13_fixed", "tri_sic_13_fixed"]
-    labels = ["AB13\n(bef)", "AB13\n(fix)", "AB25\n(fix)", "Tri13\n(fix)", "Tri+SiC\n(13Å)"]
+    keys = [k for k in ("ab_13_before", "ab_13_c060", "ab_13_fixed", "ab_13_c150", "ab_25_fixed", "tri_13_fixed", "tri_sic_13_fixed") if k in cs]
+    label_map = {
+        "ab_13_before": "0.0°\n(bef)",
+        "ab_13_c060": "0.60°\nAB13",
+        "ab_13_fixed": "0.75°\nAB13",
+        "ab_13_c150": "1.50°\nAB13",
+        "ab_25_fixed": "0.75°\nAB25",
+        "tri_13_fixed": "0.75°\nTri13",
+        "tri_sic_13_fixed": "0.75°\n+SiC",
+    }
+    labels = [label_map[k] for k in keys]
     x = np.arange(len(keys))
     bw = 0.26
     r1c_vals = [cs[k]["single"]["r_vs_1c"] for k in keys]
@@ -426,7 +441,7 @@ def plot_ablation(d: dict[str, Any]) -> None:
     ax_h1.bar(x + bw, r1a_t, width=bw, color="#0f766e", label="vs Exp 1(a) AB+BA")
     ax_h1.axhline(d["ms_1c_vs_exp_1a_r"], color="#0f172a", ls="--", lw=1.0, label=f"MsSpec vs 1(a) ({d['ms_1c_vs_exp_1a_r']:+.2f})")
     ax_h1.set_xticks(x)
-    ax_h1.set_xticklabels(labels, fontsize=6.6)
+    ax_h1.set_xticklabels(labels, fontsize=5.8)
     ax_h1.set_ylim(0.25, 0.90)
     ax_h1.set_ylabel("Pearson r", fontsize=7.8)
     ax_h1.set_title("(h) Summary & θ = 17.6° Ring Cut", fontweight="bold", fontsize=8.8, pad=5)
