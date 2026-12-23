@@ -461,6 +461,7 @@ class FitConfig:
     boss_acqf: str = "elcb"
     verify_prescreen: bool = True
     verify_penalty: float = 2.0
+    mlip_prior: Optional[Any] = None
 
     def __post_init__(self) -> None:
         mode = str(self.loss_mode).strip().lower()
@@ -597,6 +598,7 @@ class FitResult:
     history: List[Dict[str, Any]] = field(default_factory=list)
     boss_minima: Optional[List[Dict[str, Any]]] = None
     boss_surrogate: Optional[Dict[str, Any]] = None
+    mlip_summary: Optional[Dict[str, Any]] = None
 
     def write_errors_csv(self, path: Union[str, Path]) -> Path:
         """Write ``errors.csv`` with ``name,value,stderr,lower,upper`` and ``Corr_ij`` matrix."""
@@ -1681,6 +1683,7 @@ def run_hybrid_fit(
     converged = x0.size == 0
     boss_minima: Optional[List[Dict[str, Any]]] = None
     boss_surrogate: Optional[Dict[str, Any]] = None
+    mlip_summary: Optional[Dict[str, Any]] = None
 
     if x0.size > 0:
         x_stage1 = x0_exec
@@ -2336,17 +2339,31 @@ def fit_structure(
         eval_cache[key] = (loss_val, i_sim, dL_dI_eff)
         return loss_val, i_sim, dL_dI_eff
 
+    mlip_history: List[Dict[str, Any]] = []
+
     def _objective(x_vec: np.ndarray) -> float:
+        p_dict = param_tree.unpack(x_vec)
+        cl_chk: Optional[Any] = None
         if cfg.verify_prescreen:
             from .verify import verify_cluster
 
-            p_dict = param_tree.unpack(x_vec)
             cl_chk, _, _ = _materialize_state(p_dict)
             try:
                 verify_cluster(cl_chk, allow_above_surface=True)
             except Exception:
                 return float(cfg.verify_penalty)
         loss_val, _, _ = _eval_forward(x_vec)
+        if cfg.mlip_prior is not None:
+            cl_ml = cl_chk if cl_chk is not None else _materialize_state(p_dict)[0]
+            pen_ml, ev_ml = cfg.mlip_prior.penalty(cl_ml)
+            rec = {
+                "r_exp": float(loss_val),
+                "penalty": float(pen_ml),
+                "loss_total": float(loss_val + pen_ml),
+                **ev_ml.as_dict(),
+            }
+            mlip_history.append(rec)
+            loss_val = float(loss_val + pen_ml)
         return loss_val
 
     def _jac(x_vec: np.ndarray) -> np.ndarray:
@@ -2468,6 +2485,8 @@ def fit_structure(
         rp_best = float(kp_metrics.pendry_rp(x_arr, i_eff_best, y_arr, vi=cfg.vi, axis=ax_str))
     result.pendry_rp = rp_best
     result.model_bias_caveat = _build_model_bias_caveat(rp_best)
+    if cfg.mlip_prior is not None:
+        result.mlip_summary = cfg.mlip_prior.summary(mlip_history)
 
     if output_dir is not None:
         out_dir = Path(output_dir)

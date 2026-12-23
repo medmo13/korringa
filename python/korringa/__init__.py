@@ -3184,6 +3184,12 @@ __all__ = [
     "load_result_hdf5",
     "build_nomad_archive",
     "bundle_nomad_zip",
+    # Native MLIP physics priors (pure NumPy top-level)
+    "mlip",
+    "MLIPConfig",
+    "MLIPEval",
+    "MLIPPrior",
+    "load_mlip_calculator",
 ]
 
 
@@ -3244,4 +3250,11 @@ from .io import (  # noqa: E402
     bundle_nomad_zip,
     load_result_hdf5,
     save_result_hdf5,
+)
+from . import mlip  # noqa: E402
+from .mlip import (  # noqa: E402
+    MLIPConfig,
+    MLIPEval,
+    MLIPPrior,
+    load_mlip_calculator,
 )
