@@ -771,6 +771,7 @@ def render_vesta_panel(
     half_extent: float | None = None,
     atom_radius_scale: float = 1.0,
     bond_radius_scale: float = 1.0,
+    atom_colors: Any = None,
     title: str | None = None,
     title_fontsize: float = 9.0,
     show_triad: bool = True,
@@ -806,6 +807,7 @@ def render_vesta_panel(
         polyhedra_alpha=polyhedra_alpha,
         atom_radius_scale=atom_radius_scale,
         bond_radius_scale=bond_radius_scale,
+        atom_colors=atom_colors,
     )
     c_arr, half_y, px_per_ang = viz.compute_camera_frame(
         cl,

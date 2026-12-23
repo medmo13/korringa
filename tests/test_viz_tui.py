@@ -363,3 +363,16 @@ def test_textual_pilot_end_to_end(tmp_path: Path) -> None:
             await pilot.pause(0.05)
 
     asyncio.run(_exercise())
+
+
+def test_render_cluster_vesta_atom_colors() -> None:
+    cl = korringa.cu_111(radius=4.2, depth=3.2, l_max=4)
+    rgb_default = viz.render_cluster_rgb(cl, width=96, height=72, style="vesta")
+    custom = np.tile(np.array([[0.12, 0.38, 0.88]], dtype=np.float64), (cl.n_atoms, 1))
+    rgb_custom = viz.render_cluster_rgb(cl, width=96, height=72, style="vesta", atom_colors=custom)
+    assert rgb_custom.shape == (72, 96, 3)
+    assert rgb_custom.dtype == np.uint8
+    assert np.isfinite(rgb_custom).all()
+    assert not np.array_equal(rgb_custom, rgb_default)
+    with pytest.raises(ValueError, match="atom_colors"):
+        viz.render_cluster_rgb(cl, width=48, height=36, style="vesta", atom_colors=np.zeros((1, 3)))

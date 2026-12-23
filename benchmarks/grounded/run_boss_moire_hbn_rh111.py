@@ -484,6 +484,66 @@ def _trim_for_moire_vesta(cl: kg.Cluster, max_r_xy: float = 17.5) -> dict[str, A
     }
 
 
+def _height_colors_for_moire(
+    v_cl: dict[str, Any],
+    z_rh_ref: float,
+    vmin: float = 2.15,
+    vmax: float = 3.05,
+    z_orig: np.ndarray | None = None,
+) -> np.ndarray:
+    """Color h-BN atoms by height z - z_Rh (coolwarm: blue=Pore, red=Wire); Rh muted slate."""
+    pos = np.asarray(v_cl["positions"], dtype=np.float64)
+    syms = list(v_cl["symbols"])
+    z_vals = np.asarray(z_orig, dtype=np.float64) if z_orig is not None else pos[:, 2]
+    cmap = matplotlib.colormaps["coolwarm"]
+    cols = np.empty((len(syms), 3), dtype=np.float64)
+    rh_rgb = np.array([0.62, 0.67, 0.71], dtype=np.float64)
+    for i, sym in enumerate(syms):
+        if sym in ("N", "B"):
+            t = float(np.clip((z_vals[i] - z_rh_ref - vmin) / max(vmax - vmin, 1e-6), 0.0, 1.0))
+            cols[i] = cmap(t)[:3]
+        else:
+            cols[i] = rh_rgb
+    return cols
+
+
+def _make_edge_cutaway(
+    cl: kg.Cluster,
+    z_rh_ref: float,
+    y_half: float = 3.6,
+    max_x: float = 17.2,
+    z_exag: float = 2.5,
+) -> tuple[dict[str, Any], np.ndarray]:
+    """Extract a central 3.2 nm strip and vertically exaggerate ONLY h-BN corrugation."""
+    pos = np.asarray(cl.positions, dtype=np.float64)
+    syms = list(cl.symbols)
+    z_at = np.asarray(cl.z_atomic, dtype=np.int32)
+    z_rh_uniq = sorted({round(float(p[2]), 2) for p, s in zip(pos, syms) if s == "Rh"}, reverse=True)
+    z_rh_cut = z_rh_uniq[1] - 0.35 if len(z_rh_uniq) >= 2 else -5.0
+    keep = [
+        i for i in range(len(syms))
+        if abs(float(pos[i, 1])) <= y_half
+        and abs(float(pos[i, 0])) <= max_x
+        and (syms[i] in ("N", "B") or float(pos[i, 2]) >= z_rh_cut)
+    ]
+    p_sub = pos[keep].copy()
+    s_sub = [syms[i] for i in keep]
+    z_orig = p_sub[:, 2].copy()
+    for i, sym in enumerate(s_sub):
+        if sym in ("N", "B"):
+            p_sub[i, 2] = z_rh_ref + 1.8 + z_exag * (z_orig[i] - z_rh_ref - 2.2)
+    em_new = keep.index(0) if 0 in keep else 0
+    return (
+        {
+            "positions": p_sub,
+            "symbols": s_sub,
+            "z_atomic": z_at[keep],
+            "emitter_index": em_new,
+        },
+        z_orig,
+    )
+
+
 def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = None) -> None:
     _, _, _, _, p_exp_1, th_f = _load_pearl_etpi(PEARL_PORE_ETPI)
     _, _, _, _, w_exp_1, _ = _load_pearl_etpi(PEARL_WIRE_ETPI)
@@ -631,27 +691,133 @@ def plot_moire_figure(d: dict[str, Any], maps: dict[str, np.ndarray] | None = No
     ax12.grid(alpha=0.22)
     ax12.tick_params(labelsize=7.2)
 
-    # Row 4 (m)-(n): Wide side-by-side VESTA 3.2 nm 3D renders (locked shared camera frame)
+    # Row 4 (m)-(o): Height-colored 3D VESTA topography + edge-on exaggerated cutaway slab
+    h_r4 = 0.178
+    z_rh_ref_i = max(float(p[2]) for p, s_k in zip(pi, syms) if s_k == "Rh") - RH_RUMPLE
+    z_rh_ref_o = z_rh_ref
     vi = _trim_for_moire_vesta(cl_full_i, max_r_xy=17.2)
     vo = _trim_for_moire_vesta(cl_full_o, max_r_xy=17.2)
-    elev_m, azim_m = 13.0, -58.0
+    vmin_h, vmax_h = 2.15, 3.05
+    cols_i = _height_colors_for_moire(vi, z_rh_ref_i, vmin=vmin_h, vmax=vmax_h)
+    cols_o = _height_colors_for_moire(vo, z_rh_ref_o, vmin=vmin_h, vmax=vmax_h)
+
+    elev_h, azim_h = 40.0, -58.0
     p_all = np.vstack([vi["positions"], vo["positions"]])
     c_sh = 0.5 * (p_all.min(axis=0) + p_all.max(axis=0))
-    _, hi_y, _ = kviz.compute_camera_frame(vi, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480, style="vesta", atom_radius_scale=0.86, center=c_sh)
-    _, ho_y, _ = kviz.compute_camera_frame(vo, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480, style="vesta", atom_radius_scale=0.86, center=c_sh)
+    _, hi_y, _ = kviz.compute_camera_frame(vi, elev_deg=elev_h, azim_deg=azim_h, width=760, height=500, style="vesta", atom_radius_scale=0.86, center=c_sh)
+    _, ho_y, _ = kviz.compute_camera_frame(vo, elev_deg=elev_h, azim_deg=azim_h, width=760, height=500, style="vesta", atom_radius_scale=0.86, center=c_sh)
     hy_sh = max(hi_y, ho_y)
-    for ax_x, v_cl, ttl in (
-        (0.052, vi, f"(m) VESTA 3.2 nm Flat Init (z_P={d['z_pore_init']:.2f}, z_W={d['z_wire_init']:.2f} Å, Δz={d['corrug_init_A']:.2f} Å)"),
-        (0.528, vo, f"(n) VESTA 3.2 nm Moiré BOSS (z_P={d['z_pore_opt']:.2f}, z_W={d['z_wire_opt']:.2f} Å, Δz={d['corrug_opt_A']:.2f} Å, N={d['n_verify_pore']:,})"),
-    ):
-        axv = fig.add_axes([ax_x, y_r4, 0.438, h_r4])
-        kvs.render_vesta_panel(
-            axv, v_cl, elev_deg=elev_m, azim_deg=azim_m, width=1100, height=480,
-            supersample=2, show_bonds=True, show_emitter=True,
-            atom_radius_scale=0.86, bond_radius_scale=0.78,
-            center=c_sh, half_extent=hy_sh,
-            title=ttl, title_fontsize=8.9, axis_labels=("a", "b", "c"),
-        )
+
+    def _proj_px(pt3: np.ndarray, c_v: np.ndarray, px_a: float, elev_d: float, azim_d: float, w_px: int, h_px: int) -> tuple[float, float]:
+        Rc = kviz._camera_basis(elev_d, azim_d)
+        pc_v = (np.asarray(pt3, dtype=np.float64) - c_v) @ Rc
+        return 0.5 * w_px + float(pc_v[0]) * px_a, 0.5 * h_px - float(pc_v[1]) * px_a
+
+    # (m) Flat Init height-colored oblique VESTA
+    ax_m = fig.add_axes([0.052, y_r4, 0.275, h_r4])
+    kvs.render_vesta_panel(
+        ax_m, vi, elev_deg=elev_h, azim_deg=azim_h, width=760, height=500,
+        supersample=2, show_bonds=True, show_emitter=True, show_legend=False,
+        atom_radius_scale=0.86, bond_radius_scale=0.78, atom_colors=cols_i,
+        center=c_sh, half_extent=hy_sh,
+        title=f"(m) Flat Init — Height Map\n(z_P={d['z_pore_init']:.2f}, z_W={d['z_wire_init']:.2f} Å, Δz={d['corrug_init_A']:.2f} Å)",
+        title_fontsize=8.2, axis_labels=("a", "b", "c"),
+    )
+
+    # (n) Moire BOSS height-colored oblique VESTA with explicit PORE/WIRE callouts
+    ax_n = fig.add_axes([0.345, y_r4, 0.275, h_r4])
+    fr_n = kvs.render_vesta_panel(
+        ax_n, vo, elev_deg=elev_h, azim_deg=azim_h, width=760, height=500,
+        supersample=2, show_bonds=True, show_emitter=True, show_legend=False,
+        atom_radius_scale=0.86, bond_radius_scale=0.78, atom_colors=cols_o,
+        center=c_sh, half_extent=hy_sh,
+        title=f"(n) Moiré BOSS — Height Map (N={d['n_verify_pore']:,})\n(z_P={d['z_pore_opt']:.2f}, z_W={d['z_wire_opt']:.2f} Å, Δz={d['corrug_opt_A']:.2f} Å)",
+        title_fontsize=8.2, axis_labels=("a", "b", "c"),
+    )
+    bn_o = [i for i, sym in enumerate(vo["symbols"]) if sym in ("N", "B")]
+    i_pore = min(bn_o, key=lambda i: math.hypot(float(vo["positions"][i, 0]), float(vo["positions"][i, 1])))
+    # Pick a high red Wire atom on the right side of the projected image so callouts never cross
+    wire_cands = [i for i in bn_o if float(vo["positions"][i, 2] - z_rh_ref_o) >= d["z_wire_opt"] - 0.12]
+    i_wire = max(
+        wire_cands or bn_o,
+        key=lambda i: _proj_px(vo["positions"][i], fr_n["center"], fr_n["px_per_ang"], elev_h, azim_h, 760, 500)[0]
+        - 0.35 * _proj_px(vo["positions"][i], fr_n["center"], fr_n["px_per_ang"], elev_h, azim_h, 760, 500)[1],
+    )
+    px_p, py_p = _proj_px(vo["positions"][i_pore], fr_n["center"], fr_n["px_per_ang"], elev_h, azim_h, 760, 500)
+    px_w, py_w = _proj_px(vo["positions"][i_wire], fr_n["center"], fr_n["px_per_ang"], elev_h, azim_h, 760, 500)
+    ax_n.annotate(
+        f"PORE ({d['z_pore_opt']:.2f} Å)",
+        xy=(px_p, py_p), xytext=(175.0, 36.0),
+        ha="center", va="center", fontsize=6.5, fontweight="bold", color="#1e3a8a",
+        bbox=dict(boxstyle="round,pad=0.18", fc="#eff6ff", ec="#3b82f6", lw=0.85, alpha=0.95),
+        arrowprops=dict(arrowstyle="-|>", color="#1d4ed8", lw=1.25, shrinkA=2, shrinkB=4),
+        zorder=15,
+    )
+    ax_n.annotate(
+        f"WIRE ({d['z_wire_opt']:.2f} Å)",
+        xy=(px_w, py_w), xytext=(595.0, 36.0),
+        ha="center", va="center", fontsize=6.5, fontweight="bold", color="#991b1b",
+        bbox=dict(boxstyle="round,pad=0.18", fc="#fef2f2", ec="#ef4444", lw=0.85, alpha=0.95),
+        arrowprops=dict(arrowstyle="-|>", color="#dc2626", lw=1.25, shrinkA=2, shrinkB=4),
+        zorder=15,
+    )
+
+    # Shared vertical height colorbar for (m), (n), (o)
+    cax_h = fig.add_axes([0.626, y_r4, 0.009, h_r4])
+    sm_h = matplotlib.cm.ScalarMappable(
+        norm=matplotlib.colors.Normalize(vmin=vmin_h, vmax=vmax_h),
+        cmap=matplotlib.colormaps["coolwarm"],
+    )
+    cb_h = fig.colorbar(sm_h, cax=cax_h, ticks=[2.2, 2.4, 2.6, 2.8, 3.0])
+    cb_h.set_label("h-BN height z − z_Rh (Å)", fontsize=7.6, labelpad=4)
+    cb_h.ax.tick_params(labelsize=6.9)
+
+    # (o) Edge-on 3D VESTA cutaway slab (2.5x h-BN z-exaggeration)
+    z_exag = 2.5
+    v_cut, z_orig_cut = _make_edge_cutaway(cl_full_o, z_rh_ref_o, y_half=3.6, max_x=17.2, z_exag=z_exag)
+    cols_cut = _height_colors_for_moire(v_cut, z_rh_ref_o, vmin=vmin_h, vmax=vmax_h, z_orig=z_orig_cut)
+    elev_e, azim_e = 4.0, -90.0
+    ax_o = fig.add_axes([0.685, y_r4, 0.282, h_r4])
+    fr_o = kvs.render_vesta_panel(
+        ax_o, v_cut, elev_deg=elev_e, azim_deg=azim_e, width=780, height=500,
+        supersample=2, show_bonds=True, show_emitter=True, show_legend=False,
+        show_triad=True, show_scalebar=True,
+        atom_radius_scale=0.88, bond_radius_scale=0.80, atom_colors=cols_cut,
+        title=f"(o) Edge-On 3D Cutaway (BOSS, {z_exag:.1f}× h-BN z-scale)\n(3.2 nm strip |y| ≤ 3.6 Å, Δz = {d['corrug_opt_A']:.2f} Å)",
+        title_fontsize=8.2, axis_labels=("a", "b", "c"),
+    )
+    bn_c = [i for i, sym in enumerate(v_cut["symbols"]) if sym in ("N", "B")]
+    ic_p = min(bn_c, key=lambda i: abs(float(v_cut["positions"][i, 0])))
+    ic_wl = max(bn_c, key=lambda i: float(v_cut["positions"][i, 2]) if float(v_cut["positions"][i, 0]) < -8.0 else -1e9)
+    ic_wr = max(bn_c, key=lambda i: float(v_cut["positions"][i, 2]) if float(v_cut["positions"][i, 0]) > 8.0 else -1e9)
+    cx_p, cy_p = _proj_px(v_cut["positions"][ic_p], fr_o["center"], fr_o["px_per_ang"], elev_e, azim_e, 780, 500)
+    cx_wl, cy_wl = _proj_px(v_cut["positions"][ic_wl], fr_o["center"], fr_o["px_per_ang"], elev_e, azim_e, 780, 500)
+    cx_wr, cy_wr = _proj_px(v_cut["positions"][ic_wr], fr_o["center"], fr_o["px_per_ang"], elev_e, azim_e, 780, 500)
+    ax_o.plot([cx_wl, cx_wr], [cy_wr, cy_wr], ls=":", color="#dc2626", lw=0.85, alpha=0.55, zorder=13)
+    ax_o.text(cx_p - 55, cy_p - 52, "PORE", ha="center", va="center", fontsize=6.6, fontweight="bold", color="#1e3a8a",
+              bbox=dict(boxstyle="round,pad=0.15", fc="#eff6ff", ec="#3b82f6", lw=0.75, alpha=0.94), zorder=15)
+    ax_o.text(cx_wl, max(28.0, cy_wl - 34), "WIRE", ha="center", va="center", fontsize=6.3, fontweight="bold", color="#991b1b",
+              bbox=dict(boxstyle="round,pad=0.14", fc="#fef2f2", ec="#ef4444", lw=0.75, alpha=0.92), zorder=15)
+    ax_o.text(cx_wr, max(28.0, cy_wr - 34), "WIRE", ha="center", va="center", fontsize=6.3, fontweight="bold", color="#991b1b",
+              bbox=dict(boxstyle="round,pad=0.14", fc="#fef2f2", ec="#ef4444", lw=0.75, alpha=0.92), zorder=15)
+    # Vertical Δz double arrow cleanly in open white basin between Wire level and Pore floor
+    x_arr = cx_p + 18
+    ax_o.annotate(
+        "", xy=(x_arr, cy_wr), xytext=(x_arr, cy_p - 6),
+        arrowprops=dict(arrowstyle="<->", color="#0f172a", lw=1.25), zorder=14,
+    )
+    ax_o.text(
+        x_arr + 9, 0.5 * (cy_wr + cy_p) - 18, f"Δz = {d['corrug_opt_A']:.2f} Å",
+        ha="left", va="center", fontsize=6.1, fontweight="bold", color="#0f172a",
+        bbox=dict(boxstyle="round,pad=0.13", fc="white", ec="#94a3b8", lw=0.65, alpha=0.94), zorder=15,
+    )
+    ax_o.text(
+        0.025, 0.94, f"{z_exag:.1f}× h-BN z-scale",
+        transform=ax_o.transAxes, ha="left", va="top",
+        fontsize=6.1, fontweight="bold", color="#334155",
+        bbox=dict(boxstyle="round,pad=0.18", fc="#f8fafc", ec="#cbd5e1", lw=0.75, alpha=0.94),
+        zorder=15,
+    )
 
     for p in (OUT_DIR / "fig_boss_moire_hbn_rh111.png", ART_DIR / "fig_boss_moire_hbn_rh111.png"):
         fig.savefig(p, dpi=200)

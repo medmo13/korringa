@@ -514,6 +514,7 @@ def render_cluster_rgb(
     polyhedra_alpha: float = 0.28,
     atom_radius_scale: float = 1.0,
     bond_radius_scale: float = 1.0,
+    atom_colors: np.ndarray | None = None,
 ) -> np.ndarray:
     """Render an analytical ray-cast 3D image of a ``korringa`` cluster.
 
@@ -550,6 +551,9 @@ def render_cluster_rgb(
         Face opacity for coordination polyhedra (``0..1``).
     atom_radius_scale, bond_radius_scale:
         Multiplicative scaling factors for sphere and bond cylinder radii.
+    atom_colors:
+        Optional ``(N, 3)`` array of RGB albedos in ``0..1`` overriding default
+        element colors (useful for height/property coloring in VESTA mode).
 
     Returns
     -------
@@ -583,7 +587,13 @@ def render_cluster_rgb(
         img[:, :, :] = np.clip(bg[None, None, :] * (1.18 - 0.30 * gy), 0.0, 1.0)
 
     # Per-atom colors and radii
-    albedos = np.vstack([_site_color01(symbols[i], int(z_arr[i])) for i in range(n)])
+    if atom_colors is not None:
+        ac = np.asarray(atom_colors, dtype=np.float64)
+        if ac.shape != (n, 3):
+            raise ValueError(f"atom_colors must have shape ({n}, 3), got {ac.shape}")
+        albedos = np.clip(ac, 0.0, 1.0)
+    else:
+        albedos = np.vstack([_site_color01(symbols[i], int(z_arr[i])) for i in range(n)])
     radii = _radii_for_style(z_arr, symbols, rmt, style_tok, atom_radius_scale)
     if show_emitter:
         if is_vesta:
