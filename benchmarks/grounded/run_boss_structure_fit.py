@@ -127,12 +127,12 @@ def _build_coni100_geom(d_c_ni: float, d_c_o: float, *, radius_A: float = 5.4, l
 
 def _eval_coni_phd(d_c_ni: float, d_c_o: float, e_sim: np.ndarray, imfp_co: np.ndarray) -> tuple[float, float, float, np.ndarray, bool]:
     """Run Korringa (builtin MT for rapid BO screening) with verify_cluster pre-screen."""
-    cl = _build_coni100_geom(d_c_ni, d_c_o, radius_A=5.0, l_max=5)
+    cl = _build_coni100_geom(d_c_ni, d_c_o, radius_A=5.8, l_max=6)
     try:
         verify.verify_cluster(cl, allow_above_surface=True)
     except Exception:
         return 2.0, 0.0, -1.0, np.zeros_like(e_sim), False
-    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_model="tpp2m", l_max=5)
+    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_model="tpp2m", l_max=6)
     solv = kg.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="mixed", tol=1e-3, thermal_tmatrix=True)
     post = kg.PostConfig(pol_mode="fixed_linear", pol_theta_deg=30.0, pol_phi_deg=0.0)
     sim = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post)
@@ -450,7 +450,7 @@ def render_optimized_clusters(data: dict[str, Any]) -> None:
     # 1. Optimized c(2x2)-CO/Ni(100)
     d1_opt = float(d1["d_C_Ni_opt"])
     d2_opt = float(d1["d_C_O_opt"])
-    cl_co = _build_coni100_geom(d1_opt, d2_opt, radius_A=5.0, l_max=5)
+    cl_co = _build_coni100_geom(d1_opt, d2_opt, radius_A=5.8, l_max=6)
     vc_co = verify.verify_cluster(cl_co, allow_above_surface=True)
     co_title = (
         f"BOSS-Optimized c(2×2)-CO/Ni(100)  |  d(C–Ni)={d1_opt:.3f} Å (init 1.80, lit 1.73), "
