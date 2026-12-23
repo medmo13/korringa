@@ -55,6 +55,8 @@ ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e
 
 DATA_WS2_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_ws2/ws2_exp_luma.npz")
 DATA_DELIMA_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/delima2020_published_exp.npz")
+PEARL_PORE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P1_oct16.etpi")
+PEARL_WIRE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P2_oct16.etpi")
 EXP_GROUNDED_JSON = OUT_DIR / "experimental_grounded.json"
 
 
@@ -266,93 +268,188 @@ def run_suite_c_ws2() -> dict[str, Any]:
     }
 
 
-def _build_hbn_pore(d_n_rh: float, d_nb: float, n_atoms: int = 100, l_max: int = 9) -> kg.Cluster:
+def _set_debye_temps(cl: kg.Cluster, overrides: dict[str, float]) -> None:
+    for sp in cl.species:
+        if sp.symbol in overrides:
+            sp.debye_temp_K = float(overrides[sp.symbol])
+
+
+def _load_pearl_etpi(path: Path) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load raw PEARL .etpi file (E_kin, theta, phi, intensity) -> ring chi + smooth 1x1 deg grid."""
+    arr = np.loadtxt(path, dtype=np.float64)
+    ek = float(arr[0, 0])
+    th_raw = arr[:, 1]
+    ph_raw = np.mod(arr[:, 2], 360.0)
+    inten = arr[:, 3]
+    chi_raw = np.zeros_like(inten, dtype=np.float64)
+    uth = np.unique(np.round(th_raw, 4))
+    for tv in uth:
+        m = np.abs(th_raw - tv) < 1e-3
+        mu = float(np.mean(inten[m]))
+        if abs(mu) > 1e-30:
+            chi_raw[m] = (inten[m] - mu) / mu
+    # Smooth 1x1 deg display grid (0..84 deg, zero PDF text artifacts!)
+    ph_u = np.arange(360.0, dtype=np.float64)
+    ring_grid = np.zeros((uth.size, 360), dtype=np.float64)
+    for i, tv in enumerate(uth):
+        idx = np.where(np.abs(th_raw - tv) < 1e-3)[0]
+        if idx.size == 1:
+            ring_grid[i, :] = chi_raw[idx[0]]
+        else:
+            oi = np.argsort(ph_raw[idx])
+            ps, vs = ph_raw[idx][oi], chi_raw[idx][oi]
+            ring_grid[i, :] = np.interp(
+                ph_u,
+                np.concatenate([ps - 360.0, ps, ps + 360.0]),
+                np.concatenate([vs, vs, vs]),
+            )
+    th_f = np.arange(0.0, float(uth[-1]) + 0.5, 1.0)
+    rgi = _wrap_interp(uth, ph_u, ring_grid, method="linear", fill_value=0.0)
+    TG, PG = np.meshgrid(th_f, ph_u, indexing="ij")
+    exp_1deg = gaussian_filter(rgi(np.stack([TG, PG], axis=-1)), sigma=(0.8, 0.8), mode=("reflect", "wrap"))
+    return ek, th_raw, ph_raw, chi_raw, exp_1deg, th_f
+
+
+def _r_si_weighted(chi_s: np.ndarray, chi_e: np.ndarray, th_deg: np.ndarray) -> tuple[float, float, float]:
+    """Exact de Lima 2020 SI Eq. (1) solid-angle-weighted R_SI, optimal scale alpha, and weighted r."""
+    m = (th_deg > 1e-3) & np.isfinite(chi_s) & np.isfinite(chi_e)
+    if int(np.sum(m)) < 10:
+        return 1.5, 0.0, 0.0
+    w = np.sin(np.radians(th_deg[m]))
+    sm, em = chi_s[m], chi_e[m]
+    den_s = float(np.sum(w * sm * sm))
+    den_e = float(np.sum(w * em * em))
+    if den_s < 1e-30 or den_e < 1e-30:
+        return 1.5, 0.0, 0.0
+    alpha = max(0.0, float(np.sum(w * sm * em) / den_s))
+    rsi = float(np.sum(w * (alpha * sm - em) ** 2) / den_e)
+    ws = float(np.sum(w))
+    ms, me = float(np.sum(w * sm) / ws), float(np.sum(w * em) / ws)
+    ds, de = sm - ms, em - me
+    denom = math.sqrt(float(np.sum(w * ds * ds)) * float(np.sum(w * de * de)))
+    rw = float(np.sum(w * ds * de) / denom) if denom > 1e-30 else 0.0
+    return rsi, alpha, rw
+
+
+def _build_hbn_site(site: str, d_n_rh: float, d_nb: float, *, v0_eV: float, z_surf: float, td_overrides: dict[str, float], n_atoms: int = 160, l_max: int = 9) -> kg.Cluster:
     ase_cl = rve.build_hbn_rh111_cluster(
-        n_atoms=n_atoms, site="pore", d_n_rh=float(d_n_rh),
+        n_atoms=n_atoms, site=site, d_n_rh=float(d_n_rh),
         corrugated=False, d_nb_override=float(d_nb), matched_abn=True,
     )
     pos = np.asarray(ase_cl.get_positions(), dtype=np.float64)
     pos -= pos[0]
     syms = list(ase_cl.get_chemical_symbols())
-    return kg.Cluster(
+    cl = kg.Cluster(
         pos, syms, emitter_index=0, l_max=l_max,
-        z_surf=0.7325, V0_eV=14.046, temperature_K=300.0, core_level="1s",
+        z_surf=float(z_surf), V0_eV=float(v0_eV), temperature_K=300.0, core_level="1s",
     )
+    _set_debye_temps(cl, td_overrides)
+    return cl
 
 
-def _sim_hbn_pore_chi(d_n_rh: float, d_nb: float, th_src: np.ndarray, ph_w: np.ndarray, th_p: np.ndarray, n_atoms: int = 100, l_max: int = 9) -> tuple[np.ndarray, bool]:
-    cl = _build_hbn_pore(d_n_rh, d_nb, n_atoms=n_atoms, l_max=l_max)
+def _sim_hbn_pearl_chi(
+    site: str,
+    ek_eV: float,
+    d_n_rh: float,
+    d_nb: float,
+    *,
+    v0_eV: float,
+    z_surf: float,
+    imfp_A: float,
+    td_overrides: dict[str, float],
+    twin_frac: float,
+    sigma_deg: float = 3.0,
+    n_atoms: int = 160,
+    l_max: int = 9,
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    th_src = np.arange(2.0, 86.0, 4.0)
+    ph_w = np.arange(0.0, 120.0, 4.0)
+    th_f = np.arange(0.0, 85.0, 1.0)
+    cl = _build_hbn_site(site, d_n_rh, d_nb, v0_eV=v0_eV, z_surf=z_surf, td_overrides=td_overrides, n_atoms=n_atoms, l_max=l_max)
     try:
         verify.verify_cluster(cl, allow_above_surface=True)
     except Exception:
-        return np.zeros((th_p.size, 360)), False
-    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=4.8825, l_max=l_max, device="cuda")
+        return th_f, np.zeros((th_f.size, 360)), False
+    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=float(imfp_A), l_max=l_max, thermal_model="brouder", include_zpm=True, device="cuda")
     solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="mixed", tol=1e-3, thermal_tmatrix=True, device="cuda")
-    post = kg.PostConfig(pol_mode="goniometer_linear", light_theta_deg=-60.0, light_phi_deg=0.0, fixed_crystal=False, device="cuda")
+    post = kg.PostConfig(pol_mode="goniometer_linear", light_theta_deg=-60.0, light_phi_deg=0.0, fixed_crystal=False, apply_snell_jacobian=False, device="cuda")
     tg, pg = np.meshgrid(th_src, ph_w, indexing="ij")
-    res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run([167.22], tg.ravel(), pg.ravel())
+    res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run([float(ek_eV)], tg.ravel(), pg.ravel())
     w_ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_w.size)
     full_ig = np.tile(w_ig, (1, 3))
-    ig_tw = 0.70 * full_ig + 0.30 * np.roll(full_ig, int(round(60.0 / 4.0)), axis=1)
+    ig_tw = (1.0 - twin_frac) * full_ig + twin_frac * np.roll(full_ig, int(round(60.0 / 4.0)), axis=1)
     rgi = _wrap_interp(th_src, np.arange(0.0, 360.0, 4.0), ig_tw, method="linear", fill_value=None)
-    TG, PG = np.meshgrid(th_p, np.arange(360.0), indexing="ij")
-    ig_1 = rgi(np.stack([TG, PG], axis=-1))
-    ig_sm = gaussian_filter(ig_1, sigma=(2.0, 2.0), mode=("reflect", "wrap"))
-    mr = np.mean(ig_sm, axis=1, keepdims=True)
-    chi = (ig_sm - mr) / np.maximum(mr, 1e-30)
-    return _sym_mirror_1deg(chi, 90.0), True
+    TG, PG = np.meshgrid(th_f, np.arange(360.0), indexing="ij")
+    ig_1 = gaussian_filter(rgi(np.stack([TG, PG], axis=-1)), sigma=(sigma_deg, sigma_deg), mode=("reflect", "wrap"))
+    mr = np.mean(ig_1, axis=1, keepdims=True)
+    chi = (ig_1 - mr) / np.maximum(mr, 1e-30)
+    return th_f, _sym_mirror_1deg(chi, 90.0), True
 
 
-def run_suite_d_hbn_rh111() -> dict[str, Any]:
-    print("[Suite D — 2D Stereo Interface BOSS] h-BN/Rh(111) Pore N 1s (de Lima 2020, 167.2 eV)...", flush=True)
-    z = np.load(DATA_DELIMA_NPZ)
-    th_p = np.asarray(z["th_pore"], dtype=np.float64)
-    pore_exp = np.asarray(z["pore_exp_chi_ring"], dtype=np.float64)
-    mp = np.asarray(z["pore_exp_mask"], dtype=bool)
-    th_src = np.arange(4.0, 72.0, 4.0)
-    ph_w = np.arange(0.0, 120.0, 4.0)
+def _run_hbn_pearl_boss(
+    *,
+    tag: str,
+    etpi_path: Path,
+    site: str,
+    v0_eV: float,
+    z_surf: float,
+    imfp_A: float,
+    td_overrides: dict[str, float],
+    twin_frac: float,
+    d_lit: float,
+    nb_lit: float,
+    d_init: float,
+    nb_init: float,
+    d_bounds: tuple[float, float],
+    nb_bounds: tuple[float, float],
+    score_th_range: tuple[float, float],
+) -> dict[str, Any]:
+    ek, th_e, ph_e, chi_e, _, _ = _load_pearl_etpi(etpi_path)
+    print(f"[{tag}] Raw PEARL {etpi_path.name} (E_kin={ek:.1f} eV, {th_e.size} pts, score th={score_th_range[0]:.0f}..{score_th_range[1]:.0f} deg)...", flush=True)
+    m_sc = (th_e >= score_th_range[0]) & (th_e <= score_th_range[1])
 
-    chi_lit, _ = _sim_hbn_pore_chi(2.1675, 0.1162, th_src, ph_w, th_p)
-    best_al = (-2.0, 0, False)
+    def _eval_pts(th_f: np.ndarray, chi_map: np.ndarray, sh: int, mir: bool) -> np.ndarray:
+        rgi = _wrap_interp(th_f, np.arange(360.0), chi_map, method="linear", fill_value=0.0)
+        pe = (-ph_e) % 360.0 if mir else ph_e
+        return rgi(np.column_stack([th_e, (pe + sh) % 360.0]))
+
+    # Calibrate azimuthal alignment once at literature geometry
+    th_f, chi_lit, _ = _sim_hbn_pearl_chi(site, ek, d_lit, nb_lit, v0_eV=v0_eV, z_surf=z_surf, imfp_A=imfp_A, td_overrides=td_overrides, twin_frac=twin_frac)
+    best_al = (9.0, 0, False, 0.0)
     for mir in (False, True):
-        c_u = chi_lit[:, ::-1] if mir else chi_lit
         for sh in range(0, 120, 2):
-            rp = _pearson(np.roll(c_u, sh, axis=1)[mp], pore_exp[mp])
-            if rp > best_al[0]:
-                best_al = (rp, sh, mir)
-    _, sh_opt, mir_opt = best_al
+            ys = _eval_pts(th_f, chi_lit, sh, mir)
+            rsi, _, rw = _r_si_weighted(ys[m_sc], chi_e[m_sc], th_e[m_sc])
+            if rsi < best_al[0]:
+                best_al = (rsi, sh, mir, rw)
+    _, sh_opt, mir_opt, _ = best_al
 
-    def _align(cm: np.ndarray) -> np.ndarray:
-        c_u = cm[:, ::-1] if mir_opt else cm
-        return np.roll(c_u, sh_opt, axis=1)
+    th_f, chi_i, _ = _sim_hbn_pearl_chi(site, ek, d_init, nb_init, v0_eV=v0_eV, z_surf=z_surf, imfp_A=imfp_A, td_overrides=td_overrides, twin_frac=twin_frac)
+    ys_i = _eval_pts(th_f, chi_i, sh_opt, mir_opt)
+    rsi_i, _, rw_i = _r_si_weighted(ys_i[m_sc], chi_e[m_sc], th_e[m_sc])
+    print(f"  Initial (d_NRh={d_init:.2f}, d_NB={nb_init:+.2f}): R_SI={rsi_i:.3f}, r_w={rw_i:+.3f} (align sh={sh_opt}, mir={mir_opt})", flush=True)
 
-    d_init, nb_init = 3.00, -0.05
-    chi_i, _ = _sim_hbn_pore_chi(d_init, nb_init, th_src, ph_w, th_p)
-    map_i = _align(chi_i)
-    rchi_i, r_i = _rchi(map_i[mp], pore_exp[mp]), _pearson(map_i[mp], pore_exp[mp])
-    print(f"  Initial detached (d_NRh={d_init:.2f}, d_NB={nb_init:+.2f}): R_chi={rchi_i:.3f}, r={r_i:.3f} (align sh={sh_opt}, mir={mir_opt})", flush=True)
-
-    trace_rchi: list[float] = []
+    trace_rsi: list[float] = []
     times: list[float] = []
 
     def _obj(x: np.ndarray) -> float:
         dn, nb = float(x[0]), float(x[1])
         t0 = time.perf_counter()
-        cm, ok = _sim_hbn_pore_chi(dn, nb, th_src, ph_w, th_p)
+        tf, cm, ok = _sim_hbn_pearl_chi(site, ek, dn, nb, v0_eV=v0_eV, z_surf=z_surf, imfp_A=imfp_A, td_overrides=td_overrides, twin_frac=twin_frac)
         dt = time.perf_counter() - t0
         times.append(dt)
         if not ok:
-            trace_rchi.append(1.5)
+            trace_rsi.append(1.5)
             return 1.5
-        ma = _align(cm)
-        rc, rp = _rchi(ma[mp], pore_exp[mp]), _pearson(ma[mp], pore_exp[mp])
-        trace_rchi.append(rc)
-        print(f"  eval {len(trace_rchi):2d}: d_NRh={dn:.3f} A, d_NB={nb:+.3f} A -> R_chi={rc:.3f} r={rp:.3f} ({dt:.2f}s)", flush=True)
-        return rc
+        ys = _eval_pts(tf, cm, sh_opt, mir_opt)
+        rsi, _, rw = _r_si_weighted(ys[m_sc], chi_e[m_sc], th_e[m_sc])
+        trace_rsi.append(rsi)
+        print(f"  eval {len(trace_rsi):2d}: d_NRh={dn:.3f} A, d_NB={nb:+.3f} A -> R_SI={rsi:.3f} r_w={rw:+.3f} ({dt:.2f}s)", flush=True)
+        return rsi
 
     tree = FitParameterTree([
-        FitParameter("d_N_Rh_A", value=d_init, bounds=(1.85, 3.30), is_spatial=True),
-        FitParameter("d_NB_A", value=nb_init, bounds=(-0.15, 0.25), is_spatial=True),
+        FitParameter("d_N_Rh_A", value=d_init, bounds=d_bounds, is_spatial=True),
+        FitParameter("d_NB_A", value=nb_init, bounds=nb_bounds, is_spatial=True),
     ])
     cfg = FitConfig(
         loss_mode="r_chi", use_boss=True, use_lbfgs=False,
@@ -364,23 +461,64 @@ def run_suite_d_hbn_rh111() -> dict[str, Any]:
     wall_s = time.perf_counter() - t0
 
     d_opt, nb_opt = float(res.best_params["d_N_Rh_A"]), float(res.best_params["d_NB_A"])
-    chi_o, _ = _sim_hbn_pore_chi(d_opt, nb_opt, th_src, ph_w, th_p)
-    map_o = _align(chi_o)
-    rchi_o, r_o = _rchi(map_o[mp], pore_exp[mp]), _pearson(map_o[mp], pore_exp[mp])
-    print(f"[Suite D DONE] d_NRh={d_opt:.3f} A (lit 2.17-2.20), d_NB={nb_opt:+.3f} A (lit +0.07..0.12) | R_chi: {rchi_i:.3f}->{rchi_o:.3f} | r: {r_i:.3f}->{r_o:.3f} | {len(trace_rchi)} evals in {wall_s:.1f}s", flush=True)
+    th_f, chi_o, _ = _sim_hbn_pearl_chi(site, ek, d_opt, nb_opt, v0_eV=v0_eV, z_surf=z_surf, imfp_A=imfp_A, td_overrides=td_overrides, twin_frac=twin_frac)
+    ys_o = _eval_pts(th_f, chi_o, sh_opt, mir_opt)
+    rsi_o, _, rw_o = _r_si_weighted(ys_o[m_sc], chi_e[m_sc], th_e[m_sc])
+    rsi_full, _, rw_full = _r_si_weighted(ys_o, chi_e, th_e)
+    print(f"[{tag} DONE] d_NRh={d_opt:.3f} A (lit {d_lit:.2f}), d_NB={nb_opt:+.3f} A (lit {nb_lit:+.2f}) | R_SI: {rsi_i:.3f}->{rsi_o:.3f} | r_w: {rw_i:+.3f}->{rw_o:+.3f} (full r_w={rw_full:+.3f}) | {len(trace_rsi)} evals in {wall_s:.1f}s", flush=True)
     return {
-        "system": "h-BN/Rh(111) Pore N 1s (de Lima 2020, 167.22 eV)",
+        "system": tag,
+        "etpi_file": etpi_path.name,
+        "site": site,
+        "ek_eV": round(ek, 2),
+        "v0_eV": v0_eV,
+        "z_surf": z_surf,
+        "imfp_A": imfp_A,
+        "td_overrides": td_overrides,
+        "twin_frac": twin_frac,
+        "score_th_range": list(score_th_range),
         "d_init": d_init, "nb_init": nb_init,
         "d_opt": round(d_opt, 4), "nb_opt": round(nb_opt, 4),
-        "d_lit": 2.17, "nb_lit": 0.12,
-        "rchi_init": round(rchi_i, 4), "r_init": round(r_i, 4),
-        "rchi_opt": round(rchi_o, 4), "r_opt": round(r_o, 4),
+        "d_lit": d_lit, "nb_lit": nb_lit,
+        "rsi_init": round(rsi_i, 4), "rw_init": round(rw_i, 4),
+        "rsi_opt": round(rsi_o, 4), "rw_opt": round(rw_o, 4),
+        "rsi_full_opt": round(rsi_full, 4), "rw_full_opt": round(rw_full, 4),
         "align_shift_deg": int(sh_opt), "align_mirror": bool(mir_opt),
-        "n_evals": len(trace_rchi), "wall_s": round(wall_s, 2),
+        "n_evals": len(trace_rsi), "wall_s": round(wall_s, 2),
         "mean_eval_s": round(float(np.mean(times)), 3),
-        "trace_rchi": [round(float(v), 5) for v in trace_rchi],
+        "trace_rsi": [round(float(v), 5) for v in trace_rsi],
         "boss_surrogate": res.boss_surrogate,
     }
+
+
+def run_suite_d1_hbn_pore() -> dict[str, Any]:
+    return _run_hbn_pearl_boss(
+        tag="Suite D1 — h-BN/Rh(111) Pore N 1s (Raw PEARL P1)",
+        etpi_path=PEARL_PORE_ETPI,
+        site="pore",
+        v0_eV=14.046, z_surf=0.7325, imfp_A=4.8825,
+        td_overrides={"N": 500.0, "B": 500.0, "Rh": 480.0},
+        twin_frac=0.50,
+        d_lit=2.1675, nb_lit=0.1162,
+        d_init=2.02, nb_init=-0.06,
+        d_bounds=(2.00, 2.38), nb_bounds=(-0.08, 0.22),
+        score_th_range=(10.0, 76.0),
+    )
+
+
+def run_suite_d2_hbn_wire() -> dict[str, Any]:
+    return _run_hbn_pearl_boss(
+        tag="Suite D2 — h-BN/Rh(111) Wire N 1s (Raw PEARL P2)",
+        etpi_path=PEARL_WIRE_ETPI,
+        site="wire_hcp",
+        v0_eV=18.68, z_surf=0.90, imfp_A=4.88,
+        td_overrides={"N": 248.0, "B": 248.0, "Rh": 480.0},
+        twin_frac=0.50,
+        d_lit=3.0835, nb_lit=-0.167,
+        d_init=2.72, nb_init=0.12,
+        d_bounds=(2.70, 3.30), nb_bounds=(-0.22, 0.15),
+        score_th_range=(2.0, 84.0),
+    )
 
 
 def _build_sbag111(dz_sb: float, v0_eV: float, radius_A: float = 6.5, l_max: int = 6) -> kg.Cluster:
@@ -512,6 +650,7 @@ def _plot_stereo_vesta_2x4(
     overlay_fn: Any,
     out_name: str,
     th_max: float = 70.0,
+    gp_cbar_label: str = "GP R_χ",
 ) -> None:
     fig = plt.figure(figsize=(16.2, 8.8), dpi=200)
     fig.suptitle(suptitle, fontsize=12.6, fontweight="bold", y=0.975)
@@ -548,7 +687,7 @@ def _plot_stereo_vesta_2x4(
     cf = ax5.contourf(G0, G1, mu2, levels=20, cmap="viridis_r")
     cax_gp = fig.add_axes([0.236, y2, 0.010, h2])
     cb_gp = fig.colorbar(cf, cax=cax_gp)
-    cb_gp.set_label("GP R_χ", fontsize=8.0, labelpad=3)
+    cb_gp.set_label(gp_cbar_label, fontsize=8.0, labelpad=3)
     cb_gp.ax.tick_params(labelsize=7.2)
     ax5.scatter(Xo[:, 0], Xo[:, 1], s=26, c="white", edgecolor="#0f172a", lw=0.6)
     ax5.scatter([gp_x[1]], [gp_y[1]], s=70, c="#94a3b8", marker="s", edgecolor="#0f172a", label=f"Init ({gp_x[1]:.2f}, {gp_y[1]:.2f})")
@@ -625,72 +764,91 @@ def plot_suite_c_ws2(d: dict[str, Any]) -> None:
         ttl_i=f"(f) Initial Strained\n(a={d['a_init']:.2f}, z_S={d['zs_init']:.2f} Å)",
         ttl_o=f"(g) BOSS-Optimized\n(a={d['a_opt']:.3f}, z_S={d['zs_opt']:.3f} Å)",
         elev=26.0, azim=32.0, poly_centers=["W"], overlay_fn=_ov,
-        out_name="fig_boss_stereo_ws2.png", th_max=71.0,
+        out_name="fig_boss_stereo_ws2.png", th_max=71.0, gp_cbar_label="GP Loss",
     )
 
 
-def plot_suite_d_hbn_rh111(d: dict[str, Any]) -> None:
-    z = np.load(DATA_DELIMA_NPZ)
-    th_p = np.asarray(z["th_pore"], dtype=np.float64)
-    exp_m = np.asarray(z["pore_exp_chi_ring"], dtype=np.float64)
+def _plot_hbn_pearl_suite(d: dict[str, Any], *, etpi_path: Path, suptitle: str, exp_ttl: str, init_tag: str, opt_tag: str, ov_title: str, out_name: str) -> None:
+    ek, _, _, _, exp_1, th_f = _load_pearl_etpi(etpi_path)
     ph_f = np.arange(360.0, dtype=np.float64)
-    th_src, ph_w = np.arange(4.0, 72.0, 4.0), np.arange(0.0, 120.0, 4.0)
     sh, mir = int(d["align_shift_deg"]), bool(d["align_mirror"])
+    td_ov = d["td_overrides"]
 
     def _al(cm: np.ndarray) -> np.ndarray:
         return np.roll(cm[:, ::-1] if mir else cm, sh, axis=1)
 
-    init_m = _al(_sim_hbn_pore_chi(d["d_init"], d["nb_init"], th_src, ph_w, th_p)[0])
-    opt_m = _al(_sim_hbn_pore_chi(d["d_opt"], d["nb_opt"], th_src, ph_w, th_p)[0])
-    cl_i = _build_hbn_pore(d["d_init"], d["nb_init"])
-    cl_o = _build_hbn_pore(d["d_opt"], d["nb_opt"])
+    _, ci, _ = _sim_hbn_pearl_chi(d["site"], ek, d["d_init"], d["nb_init"], v0_eV=d["v0_eV"], z_surf=d["z_surf"], imfp_A=d["imfp_A"], td_overrides=td_ov, twin_frac=d["twin_frac"])
+    _, co, _ = _sim_hbn_pearl_chi(d["site"], ek, d["d_opt"], d["nb_opt"], v0_eV=d["v0_eV"], z_surf=d["z_surf"], imfp_A=d["imfp_A"], td_overrides=td_ov, twin_frac=d["twin_frac"])
+    init_m, opt_m = _al(ci), _al(co)
+    cl_i = _build_hbn_site(d["site"], d["d_init"], d["nb_init"], v0_eV=d["v0_eV"], z_surf=d["z_surf"], td_overrides=td_ov, n_atoms=100)
+    cl_o = _build_hbn_site(d["site"], d["d_opt"], d["nb_opt"], v0_eV=d["v0_eV"], z_surf=d["z_surf"], td_overrides=td_ov, n_atoms=100)
 
     def _ov(ax: Any) -> None:
-        # Shift coordinates so top Rh(111) plane sits at z = 0
         pi = np.asarray(cl_i.positions, dtype=np.float64).copy()
         po = np.asarray(cl_o.positions, dtype=np.float64).copy()
         syms = [str(x) for x in cl_o.symbols]
-        rh_top_i = max(p[2] for p, s in zip(pi, syms) if s == "Rh")
-        rh_top_o = max(p[2] for p, s in zip(po, syms) if s == "Rh")
-        pi[:, 2] -= rh_top_i
-        po[:, 2] -= rh_top_o
+        pi[:, 2] -= max(p[2] for p, s in zip(pi, syms) if s == "Rh")
+        po[:, 2] -= max(p[2] for p, s in zip(po, syms) if s == "Rh")
         ax.axhline(0.0, color="#64748b", lw=1.3, alpha=0.55, zorder=1)
-        ax.axhline(d["d_lit"], color="#0284c7", ls=":", lw=1.3, zorder=1.5, label=f"Lit d(N–Rh)={d['d_lit']:.2f} Å")
-        # Initial ghost h-BN layer
+        ax.axhline(d["d_lit"], color="#0284c7", ls=":", lw=1.3, zorder=1.5, label=f"Ref d(N–Rh)={d['d_lit']:.2f} Å")
         bn_i = [k for k, s in enumerate(syms) if s in ("N", "B") and abs(pi[k, 0]) <= 5.2]
         ax.scatter(pi[bn_i, 0], pi[bn_i, 2], s=110, facecolors="none", edgecolors="#64748b", linestyles="--", lw=1.0, zorder=3, label=f"Initial ({d['d_init']:.2f} Å)")
-        # Draw top Rh + h-BN optimized VESTA balls
         keep = [k for k in range(len(syms)) if abs(po[k, 0]) <= 5.2 and po[k, 2] >= -0.4]
         for k in sorted(keep, key=lambda idx: po[idx, 1]):
             sk = syms[k]
             r_b = 0.36 if sk == "Rh" else 0.25
             z_at = 45 if sk == "Rh" else (7 if sk == "N" else 5)
             kvs.draw_vesta_ball_2d(ax, po[k, 0], po[k, 2], r_b, sk, z_atomic=z_at, is_emitter=(k == 0), zorder=4.0 + 0.01 * po[k, 1])
-        ax.annotate("", xy=(0.0, po[0, 2] + 0.26), xytext=(0.0, pi[0, 2] - 0.14), arrowprops=dict(arrowstyle="->", color="#dc2626", lw=1.9), zorder=6)
-        ax.text(0.45, 0.5 * (po[0, 2] + pi[0, 2]), f"Δz={po[0,2]-pi[0,2]:+.2f} Å", color="#991b1b", fontsize=7.0, fontweight="bold",
-                bbox=dict(boxstyle="round,pad=0.14", fc="#fef2f2", ec="#ef4444", lw=0.7))
+        dz = po[0, 2] - pi[0, 2]
+        y_top = max(float(po[0, 2]), float(pi[0, 2]))
+        ax.annotate("", xy=(0.0, po[0, 2]), xytext=(0.0, pi[0, 2]),
+                    arrowprops=dict(arrowstyle="->", color="#dc2626", lw=1.9), zorder=6)
+        ax.text(0.0, y_top + 0.68, f"Δz(N*)={dz:+.2f} Å, d_NB={d['nb_opt']:+.2f} Å", color="#991b1b", fontsize=6.6, fontweight="bold",
+                ha="center", va="center", bbox=dict(boxstyle="round,pad=0.18", fc="#fef2f2", ec="#ef4444", lw=0.7), zorder=7)
         for sk, zat in (("N", 7), ("B", 5), ("Rh", 45)):
             ax.plot([], [], "o", color=tuple(kviz._site_color01(sk, zat)), markeredgecolor="#334155", ms=6.2, label=f"BOSS {sk}")
-        ax.set_xlim(-5.2, 5.2); ax.set_ylim(-1.1, 3.85); ax.set_aspect("equal", adjustable="box")
+        ax.set_xlim(-5.2, 5.2); ax.set_ylim(-1.15, 4.35); ax.set_aspect("equal", adjustable="box")
         ax.set_xlabel("x (Å)", fontsize=8.6); ax.set_ylabel("Height above Rh(111) (Å)", fontsize=8.2)
-        ax.set_title("(h) Chemisorption Shift Overlay", fontweight="bold", fontsize=8.6, pad=8)
+        ax.set_title(ov_title, fontweight="bold", fontsize=8.6, pad=8)
         ax.legend(loc="lower center", ncol=2, fontsize=5.9, frameon=True, framealpha=0.94, markerscale=0.72, columnspacing=0.7); ax.grid(alpha=0.22)
 
     _plot_stereo_vesta_2x4(
-        suptitle="2D Stereographic Interface BOSS: h-BN/Rh(111) Pore N 1s (de Lima 2020, 167.22 eV)",
-        th=th_p, ph=ph_f, exp_m=exp_m, init_m=init_m, opt_m=opt_m,
-        exp_ttl="(a) Experiment\n(de Lima 2020 Fig. 2a)",
-        init_ttl=f"(b) Initial Detached ({d['d_init']:.2f}, {d['nb_init']:+.2f} Å)\n[r={d['r_init']:.3f}, Rχ={d['rchi_init']:.3f}]",
-        opt_ttl=f"(c) BOSS Opt ({d['d_opt']:.3f}, {d['nb_opt']:+.3f} Å)\n[r={d['r_opt']:.3f}, Rχ={d['rchi_opt']:.3f}]",
+        suptitle=suptitle,
+        th=th_f, ph=ph_f, exp_m=exp_1, init_m=init_m, opt_m=opt_m,
+        exp_ttl=exp_ttl,
+        init_ttl=f"(b) {init_tag} ({d['d_init']:.2f}, {d['nb_init']:+.2f} Å)\n[r_w={d['rw_init']:.3f}, R_SI={d['rsi_init']:.3f}]",
+        opt_ttl=f"(c) {opt_tag} ({d['d_opt']:.3f}, {d['nb_opt']:+.3f} Å)\n[r_w={d['rw_opt']:.3f}, R_SI={d['rsi_opt']:.3f}]",
         gp_d=d["boss_surrogate"],
         gp_x=("d(N–Rh) (Å)", d["d_init"], d["d_opt"], d["d_lit"]),
         gp_y=("Buckling d_NB (Å)", d["nb_init"], d["nb_opt"], d["nb_lit"]),
-        gp_title="(e) BOSS 2D GP R_χ(d_NRh, d_NB)",
+        gp_title="(e) BOSS 2D GP R_SI(d_NRh, d_NB)",
         cl_i=cl_i, cl_o=cl_o,
-        ttl_i=f"(f) Initial Detached\n(d_NRh={d['d_init']:.2f} Å)",
-        ttl_o=f"(g) BOSS Chemisorbed\n(d_NRh={d['d_opt']:.3f} Å)",
+        ttl_i=f"(f) {init_tag}\n(d_NRh={d['d_init']:.2f} Å)",
+        ttl_o=f"(g) {opt_tag}\n(d_NRh={d['d_opt']:.3f} Å)",
         elev=15.0, azim=-62.0, poly_centers=None, overlay_fn=_ov,
-        out_name="fig_boss_stereo_hbn_rh111.png", th_max=float(th_p[-1]),
+        out_name=out_name, th_max=float(th_f[-1]), gp_cbar_label="GP R_SI",
+    )
+
+
+def plot_suite_d1_hbn_pore(d: dict[str, Any]) -> None:
+    _plot_hbn_pearl_suite(
+        d, etpi_path=PEARL_PORE_ETPI,
+        suptitle="Raw PEARL h-BN/Rh(111) PORE N 1s BOSS (de Lima 2020, E_kin=161.9 eV, 0°–84°)",
+        exp_ttl="(a) Raw PEARL P1 (Pore)\n(3,611 pts, 161.9 eV)",
+        init_tag="Low Flat Init", opt_tag="Chemisorbed BOSS",
+        ov_title="(h) Pore Chemisorption Shift",
+        out_name="fig_boss_stereo_hbn_pore.png",
+    )
+
+
+def plot_suite_d2_hbn_wire(d: dict[str, Any]) -> None:
+    _plot_hbn_pearl_suite(
+        d, etpi_path=PEARL_WIRE_ETPI,
+        suptitle="Raw PEARL h-BN/Rh(111) WIRE N 1s BOSS (de Lima 2020, E_kin=162.6 eV, 0°–84°)",
+        exp_ttl="(a) Raw PEARL P2 (Wire)\n(3,611 pts, 162.6 eV)",
+        init_tag="Low Buckled Init", opt_tag="Physisorbed BOSS",
+        ov_title="(h) Wire Detachment Shift",
+        out_name="fig_boss_stereo_hbn_wire.png",
     )
 
 
@@ -785,18 +943,42 @@ def plot_suite_e_sbag111(d: dict[str, Any]) -> None:
 def main() -> None:
     if "--replot" in sys.argv:
         data = json.loads(OUT_JSON.read_text(encoding="utf-8"))
-        plot_suite_c_ws2(data["suite_c_ws2"])
-        plot_suite_d_hbn_rh111(data["suite_d_hbn_rh111"])
-        plot_suite_e_sbag111(data["suite_e_sbag111"])
+        if "suite_c_ws2" in data:
+            plot_suite_c_ws2(data["suite_c_ws2"])
+        if "suite_d1_hbn_pore" in data:
+            plot_suite_d1_hbn_pore(data["suite_d1_hbn_pore"])
+        if "suite_d2_hbn_wire" in data:
+            plot_suite_d2_hbn_wire(data["suite_d2_hbn_wire"])
+        if "suite_e_sbag111" in data:
+            plot_suite_e_sbag111(data["suite_e_sbag111"])
         return
-    print("=== Extended BOSS + VESTA Suite (WS2, h-BN/Rh(111), Sb/Ag(111)) ===", flush=True)
+    if "--hbn-only" in sys.argv:
+        data = json.loads(OUT_JSON.read_text(encoding="utf-8")) if OUT_JSON.exists() else {}
+        data.pop("suite_d_hbn_rh111", None)
+        d1 = run_suite_d1_hbn_pore()
+        d2 = run_suite_d2_hbn_wire()
+        data["suite_d1_hbn_pore"] = d1
+        data["suite_d2_hbn_wire"] = d2
+        OUT_JSON.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        print(f"Updated JSON: {OUT_JSON}", flush=True)
+        plot_suite_d1_hbn_pore(d1)
+        plot_suite_d2_hbn_wire(d2)
+        return
+    print("=== Extended BOSS + VESTA Suite (WS2, h-BN/Rh(111) Pore & Wire, Sb/Ag(111)) ===", flush=True)
     dc = run_suite_c_ws2()
-    dd = run_suite_d_hbn_rh111()
+    d1 = run_suite_d1_hbn_pore()
+    d2 = run_suite_d2_hbn_wire()
     de = run_suite_e_sbag111()
-    OUT_JSON.write_text(json.dumps({"suite_c_ws2": dc, "suite_d_hbn_rh111": dd, "suite_e_sbag111": de}, indent=2), encoding="utf-8")
+    OUT_JSON.write_text(json.dumps({
+        "suite_c_ws2": dc,
+        "suite_d1_hbn_pore": d1,
+        "suite_d2_hbn_wire": d2,
+        "suite_e_sbag111": de,
+    }, indent=2), encoding="utf-8")
     print(f"Saved JSON: {OUT_JSON}", flush=True)
     plot_suite_c_ws2(dc)
-    plot_suite_d_hbn_rh111(dd)
+    plot_suite_d1_hbn_pore(d1)
+    plot_suite_d2_hbn_wire(d2)
     plot_suite_e_sbag111(de)
 
 
