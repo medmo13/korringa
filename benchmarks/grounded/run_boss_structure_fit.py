@@ -193,7 +193,9 @@ def run_demo1_coni_boss() -> dict[str, Any]:
     res = run_boss_fit(_obj, tree, config=cfg)
     boss_wall_s = time.perf_counter() - t_boss0
 
-    # Recompute exact best curve at res.best_params
+    # Recompute exact initial and best curves
+    _, _, _, chi_init_raw, _ = _eval_coni_phd(1.80, 1.18, e_sim, imfp_co)
+    dv_init, rp_init, r_init, chi_init_sh = _best_dv0_rp_and_r(e_sim, chi_init_raw, chi_exp, vi=4.0)
     d1_opt = float(res.best_params["d_C_Ni"])
     d2_opt = float(res.best_params["d_C_O"])
     _, _, _, chi_best_raw, _ = _eval_coni_phd(d1_opt, d2_opt, e_sim, imfp_co)
@@ -235,6 +237,9 @@ def run_demo1_coni_boss() -> dict[str, Any]:
         "system": "c(2x2)-CO/Ni(100) C 1s PhD (Hoeft 2003)",
         "energies_eV": e_sim.tolist(),
         "chi_exp": chi_exp.tolist(),
+        "chi_init": chi_init_sh.tolist(),
+        "rp_init": round(rp_init, 4),
+        "r_init": round(r_init, 4),
         "chi_boss_best": chi_best_sh.tolist(),
         "d_C_Ni_opt": round(d1_opt, 4),
         "d_C_Ni_err": round(err_d1, 4),
@@ -379,19 +384,22 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.set_title("A. BOSS 2D GP Surrogate R_P & RR Contour (CO/Ni(100))")
     ax.legend(loc="upper right", fontsize=7.4, frameon=True)
 
-    # Panel B: Experimental vs BOSS-recovered PhD chi(E)
+    # Panel B: Experimental vs Initial vs BOSS-recovered PhD chi(E)
     ax = axes[0, 1]
     e = np.asarray(d1["energies_eV"])
     ax.plot(e, d1["chi_exp"], "o-", color="#0f172a", lw=1.6, ms=3.5, label="Experiment (Hoeft 2003)")
+    if "chi_init" in d1:
+        ax.plot(e, d1["chi_init"], "--", color="#64748b", lw=1.5, alpha=0.85,
+                label=f"Initial (1.80, 1.18 Å; R_P={d1['rp_init']:.3f})")
     ax.plot(e, d1["chi_boss_best"], "-", color="#0284c7", lw=2.2,
-            label=f"Korringa+BOSS (R_P={d1['rp_opt']:.3f}, r={d1['pearson_r']:.2f}, ΔV₀={d1['dv0_eV']:+.0f} eV)")
+            label=f"BOSS opt ({d1['d_C_Ni_opt']:.2f}, {d1['d_C_O_opt']:.2f} Å; R_P={d1['rp_opt']:.3f}, r={d1['pearson_r']:.2f})")
     ax.set_xlabel("Kinetic Energy E_k (eV)")
     ax.set_ylabel("PhD Modulation χ(E)")
     ax.set_title(
-        f"B. CO/Ni(100) Recovered PhD: d_CNi={d1['d_C_Ni_opt']:.2f}±{d1['d_C_Ni_err']:.2f} Å, "
-        f"d_CO={d1['d_C_O_opt']:.2f}±{d1['d_C_O_err']:.2f} Å"
+        f"B. CO/Ni(100) PhD: Initial → BOSS ({d1['d_C_Ni_opt']:.2f}±{d1['d_C_Ni_err']:.2f}, "
+        f"{d1['d_C_O_opt']:.2f}±{d1['d_C_O_err']:.2f} Å)"
     )
-    ax.legend(loc="upper right", frameon=True, fontsize=7.8)
+    ax.legend(loc="upper right", frameon=True, fontsize=7.2)
 
     # Panel C: Convergence trace + cost comparison
     ax = axes[1, 0]
@@ -476,6 +484,181 @@ def render_optimized_clusters(data: dict[str, Any]) -> None:
     print(f"Saved β₁₂-Borophene Studio cluster: {bo_png} ({vc_bo.summary()})", flush=True)
 
 
+def render_before_after_structures(data: dict[str, Any]) -> None:
+    """Render 2x3 Initial vs BOSS-Optimized vs Displacement-Overlay comparison figure."""
+    d1 = data["demo1_co_ni100"]
+    d2 = data["demo2_borophene"]
+    art_dir = ARTIFACT_PNG.parent
+    art_dir.mkdir(parents=True, exist_ok=True)
+
+    d1_init, d2_init = 1.800, 1.180
+    d1_opt, d2_opt = float(d1["d_C_Ni_opt"]), float(d1["d_C_O_opt"])
+    d1_lit, d2_lit = float(d1["d_C_Ni_lit"]), float(d1["d_C_O_lit"])
+    dz_init, dz_opt = 0.0800, float(d2["dz_opt_A"])
+    rp_init = float(d1.get("rp_init", d1["trace_rp"][0]))
+    rp_opt = float(d1["rp_opt"])
+    ri_init = float(d2["trace_ri"][0])
+    ri_opt = float(d2["ri_opt"])
+
+    # Shift coordinates so top Ni(100) plane sits at z = 0 for CO/Ni(100)
+    cl_co_i = _build_coni100_geom(d1_init, d2_init, radius_A=5.8, l_max=6)
+    cl_co_o = _build_coni100_geom(d1_opt, d2_opt, radius_A=5.8, l_max=6)
+    pos_i = np.asarray(cl_co_i.positions, dtype=np.float64).copy()
+    pos_o = np.asarray(cl_co_o.positions, dtype=np.float64).copy()
+    sym_co = [str(s) for s in cl_co_o.symbols]
+    ni_top_i = max(p[2] for p, s in zip(pos_i, sym_co) if s == "Ni")
+    ni_top_o = max(p[2] for p, s in zip(pos_o, sym_co) if s == "Ni")
+    pos_i[:, 2] -= ni_top_i
+    pos_o[:, 2] -= ni_top_o
+
+    # Shift coordinates so flat B plane sits at z = 0 for beta12-borophene
+    cl_bo_i = bench_specs.build_beta12_borophene(site_cn=6, radius_A=5.8, buckling_A=dz_init, l_max=6).cluster
+    cl_bo_o = bench_specs.build_beta12_borophene(site_cn=6, radius_A=5.8, buckling_A=dz_opt, l_max=6).cluster
+    bpos_i = np.asarray(cl_bo_i.positions, dtype=np.float64).copy()
+    bpos_o = np.asarray(cl_bo_o.positions, dtype=np.float64).copy()
+    bsym = [str(s) for s in cl_bo_o.symbols]
+    b_mean_o = float(np.mean([p[2] for p, s in zip(bpos_o, bsym) if s == "B"]))
+    bpos_i[:, 2] -= b_mean_o
+    bpos_o[:, 2] -= b_mean_o
+
+    col_map = {"Ni": "#4ea898", "C": "#64748b", "O": "#e05a47", "Ag": "#94a3b8", "B": "#d97745"}
+    sz_map = {"Ni": 240, "C": 165, "O": 165, "Ag": 240, "B": 135}
+
+    plt.rcParams.update({
+        "font.size": 8.8,
+        "axes.titlesize": 9.6,
+        "axes.titleweight": "bold",
+        "axes.grid": True,
+        "grid.alpha": 0.22,
+    })
+    fig, axes = plt.subplots(2, 3, figsize=(14.4, 8.2), dpi=200)
+    fig.suptitle(
+        "Before vs. After Structure Optimization: Initial Trial Geometry vs. BOSS-Optimized Cluster",
+        fontsize=12.8, fontweight="bold", y=0.985,
+    )
+
+    def _draw_side(ax, pos, syms, em_idx, z_surf, title, d_labels):
+        for s in ("Ni", "Ag", "C", "O", "B"):
+            idx = [i for i, sym in enumerate(syms) if sym == s]
+            if not idx:
+                continue
+            p = pos[idx]
+            ax.scatter(p[:, 0], p[:, 2], s=sz_map[s], c=col_map[s], edgecolor="#1e293b", lw=0.75, zorder=3, label=s)
+        em = pos[em_idx]
+        ax.scatter([em[0]], [em[2]], s=sz_map[syms[em_idx]] * 1.65, facecolors="none", edgecolors="#ef4444", lw=2.0, zorder=5)
+        ax.axhline(z_surf, color="#2563eb", ls="--", lw=1.1, alpha=0.8)
+        ax.text(ax.get_xlim()[1], z_surf, "", fontsize=6)
+        for txt_str, x_ann, z0, z1, x_off, col in d_labels:
+            ax.annotate("", xy=(x_ann, z1), xytext=(x_ann, z0),
+                        arrowprops=dict(arrowstyle="<->", color=col, lw=1.5), zorder=6)
+            ax.text(x_ann + x_off, 0.5 * (z0 + z1), txt_str, color=col, fontsize=7.5, fontweight="bold",
+                    va="center", ha="left" if x_off > 0 else "right",
+                    bbox=dict(boxstyle="round,pad=0.16", fc="white", ec=col, alpha=0.9))
+        ax.set_xlabel("x (Å)")
+        ax.set_ylabel("z (Å)")
+        ax.set_title(title)
+
+    # Row 1: c(2x2)-CO/Ni(100)
+    z_o_i = d1_init + d2_init
+    z_o_o = d1_opt + d2_opt
+    _draw_side(
+        axes[0, 0], pos_i, sym_co, 0, z_o_i,
+        f"(a) CO/Ni(100) Initial Trial (R_P={rp_init:.3f})",
+        [
+            (f"d(C–Ni)={d1_init:.2f} Å", 0.55, 0.0, d1_init, 0.18, "#0f766e"),
+            (f"d(C–O)={d2_init:.2f} Å", -0.55, d1_init, z_o_i, -0.18, "#b91c1c"),
+        ],
+    )
+    axes[0, 0].set_xlim(-4.8, 4.8); axes[0, 0].set_ylim(-4.2, 3.6); axes[0, 0].set_aspect("equal")
+    axes[0, 0].text(-4.55, z_o_i + 0.16, f"z_surf={z_o_i:.2f} Å", color="#2563eb", fontsize=7.2, va="bottom",
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85))
+
+    _draw_side(
+        axes[0, 1], pos_o, sym_co, 0, z_o_o,
+        f"(b) CO/Ni(100) BOSS-Optimized (R_P={rp_opt:.3f})",
+        [
+            (f"d(C–Ni)={d1_opt:.3f} Å", 0.55, 0.0, d1_opt, 0.18, "#0f766e"),
+            (f"d(C–O)={d2_opt:.3f} Å", -0.55, d1_opt, z_o_o, -0.18, "#b91c1c"),
+        ],
+    )
+    axes[0, 1].set_xlim(-4.8, 4.8); axes[0, 1].set_ylim(-4.2, 3.6); axes[0, 1].set_aspect("equal")
+    axes[0, 1].text(-4.55, z_o_o + 0.16, f"z_surf={z_o_o:.2f} Å", color="#2563eb", fontsize=7.2, va="bottom",
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85))
+
+    # Panel (c): Zoomed Overlay & Structural Shift
+    ax = axes[0, 2]
+    ax.plot([0, 0], [0, z_o_o], color="#475569", lw=1.6, zorder=1)
+    # Initial ghost circles
+    ax.scatter([0, 0, 0], [0.0, d1_init, z_o_i], s=520, facecolors="none", edgecolors="#64748b",
+               linestyles="--", lw=1.8, zorder=4, label="Initial (1.800, 1.180 Å)")
+    # Optimized solid circles
+    ax.scatter([0, 0, 0], [0.0, d1_opt, z_o_o], s=360, c=[col_map["Ni"], col_map["C"], col_map["O"]],
+               edgecolors="#0f172a", lw=1.1, zorder=5, label=f"BOSS opt ({d1_opt:.3f}, {d2_opt:.3f} Å)")
+    # Hoeft 2003 lit ticks
+    ax.axhline(d1_lit, color="#0284c7", ls=":", lw=1.4, label=f"Hoeft 2003 lit ({d1_lit:.2f}, {d2_lit:.2f} Å)")
+    ax.axhline(d1_lit + d2_lit, color="#0284c7", ls=":", lw=1.4)
+    # Displacement arrows (exaggerated lateral offset for readability)
+    ax.annotate("", xy=(0.32, d1_opt), xytext=(0.32, d1_init),
+                arrowprops=dict(arrowstyle="->", color="#ef4444", lw=2.0), zorder=6)
+    ax.text(0.42, 0.5 * (d1_init + d1_opt), f"Δd(C–Ni)={d1_opt - d1_init:+.3f} Å\n(vs lit {d1_opt - d1_lit:+.3f} Å)",
+            color="#991b1b", fontsize=7.6, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
+    ax.annotate("", xy=(0.32, z_o_o), xytext=(0.32, z_o_i),
+                arrowprops=dict(arrowstyle="->", color="#ef4444", lw=2.0), zorder=6)
+    ax.text(0.42, 0.5 * (z_o_i + z_o_o), f"Δz(O)={z_o_o - z_o_i:+.3f} Å\nΔd(C–O)={d2_opt - d2_init:+.3f} Å",
+            color="#991b1b", fontsize=7.6, va="center", bbox=dict(boxstyle="round,pad=0.2", fc="#fef2f2", ec="#ef4444"))
+    ax.text(-0.22, 0.0, "Ni", ha="right", va="center", fontweight="bold", color="#0f766e")
+    ax.text(-0.22, d1_opt, "C*", ha="right", va="center", fontweight="bold", color="#334155")
+    ax.text(-0.22, z_o_o, "O", ha="right", va="center", fontweight="bold", color="#b91c1c")
+    ax.set_xlim(-0.8, 1.8); ax.set_ylim(-0.45, 3.45)
+    ax.set_xlabel("Lateral offset (Å)")
+    ax.set_ylabel("Height above top Ni(100) (Å)")
+    ax.set_title("(c) CO/Ni(100) Shift Overlay (Initial → BOSS)")
+    ax.legend(loc="lower right", fontsize=7.0, frameon=True, markerscale=0.38, labelspacing=0.6, handletextpad=0.7)
+
+    # Row 2: beta12-Borophene/Ag(111)
+    _draw_side(
+        axes[1, 0], bpos_i, bsym, int(cl_bo_i.emitter_index), 0.30,
+        f"(d) β₁₂-Borophene Initial Buckled (Δz={dz_init:.3f} Å, R_I={ri_init:.4f})",
+        [("2.35 Å", -5.2, -2.35, 0.0, 0.18, "#0f766e")],
+    )
+    axes[1, 0].set_xlim(-6.2, 6.2); axes[1, 0].set_ylim(-5.8, 1.3); axes[1, 0].set_aspect("equal")
+
+    _draw_side(
+        axes[1, 1], bpos_o, bsym, int(cl_bo_o.emitter_index), 0.30,
+        f"(e) β₁₂-Borophene BOSS-Optimized (Δz={dz_opt:.4f} Å, R_I={ri_opt:.5f})",
+        [("2.35 Å", -5.2, -2.35, 0.0, 0.18, "#0f766e")],
+    )
+    axes[1, 1].set_xlim(-6.2, 6.2); axes[1, 1].set_ylim(-5.8, 1.3); axes[1, 1].set_aspect("equal")
+
+    # Panel (f): Zoomed Borophene-Plane Overlay (Initial buckled vs BOSS flat)
+    ax = axes[1, 2]
+    b_idx = [i for i, sym in enumerate(bsym) if sym == "B"]
+    pi_b = bpos_i[b_idx]
+    po_b = bpos_o[b_idx]
+    ax.axhline(0.0, color="#10b981", ls="--", lw=1.4, label="Flat ref / BOSS opt (z=0.0000 Å)")
+    ax.scatter(pi_b[:, 0], pi_b[:, 2], s=140, facecolors="none", edgecolors="#64748b",
+               linestyles="--", lw=1.4, zorder=4, label=f"Initial buckled (Δz={dz_init:.3f} Å)")
+    ax.scatter(po_b[:, 0], po_b[:, 2], s=90, c=col_map["B"], edgecolors="#1e293b", lw=0.8,
+               zorder=5, label=f"BOSS opt (Δz={dz_opt:.4f} Å)")
+    for xi, zi, zo in zip(pi_b[:, 0], pi_b[:, 2], po_b[:, 2]):
+        if abs(zi - zo) > 0.005:
+            ax.annotate("", xy=(xi, zo), xytext=(xi, zi),
+                        arrowprops=dict(arrowstyle="->", color="#ef4444", lw=1.2, alpha=0.8), zorder=3)
+    ax.set_xlim(-5.2, 5.2); ax.set_ylim(-0.14, 0.16)
+    ax.set_xlabel("x (Å)")
+    ax.set_ylabel("z − ⟨z_B⟩ (Å) [zoomed ×10]")
+    ax.set_title("(f) Borophene Buckling Relaxation Overlay (Zoom)")
+    ax.legend(loc="upper right", fontsize=7.2, frameon=True, markerscale=0.65)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.955])
+    out_p = OUT_DIR / "boss_before_after_structures.png"
+    art_p = art_dir / "boss_before_after_structures.png"
+    fig.savefig(out_p, dpi=200)
+    fig.savefig(art_p, dpi=200)
+    plt.close(fig)
+    print(f"Saved Before/After comparison figure: {out_p} and {art_p}", flush=True)
+
+
 def main() -> None:
     print("=== Phase 2: BOSS-Coupled Structure Determination Benchmarks ===", flush=True)
     data = {
@@ -486,6 +669,7 @@ def main() -> None:
     print(f"Saved JSON: {OUT_JSON}", flush=True)
     plot_figure(data)
     render_optimized_clusters(data)
+    render_before_after_structures(data)
 
 
 if __name__ == "__main__":
