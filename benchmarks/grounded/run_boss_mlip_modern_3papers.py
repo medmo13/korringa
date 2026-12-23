@@ -1432,12 +1432,12 @@ def _sim_fe3o4_layer_xpd(
     ek_eV: float,
     *,
     dz_s0_A: float = 0.0,
-    radius_A: float = 8.5,
-    depth_A: float = 11.0,
-    l_max: int = 10,
-    th_step: float = 4.0,
+    radius_A: float = 12.0,
+    depth_A: float = 12.8,
+    l_max: int = 13,
+    th_step: float = 2.0,
     ph_step: float = 4.0,
-    sigma_deg: float = 2.0,
+    cone_sigma_deg: float = 1.5,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     pos, syms, em, _ = _build_fe3o4_001_cluster(
         emitter_layer_n, ni_sub=True, dz_s0_A=dz_s0_A, radius_A=radius_A, depth_A=depth_A,
@@ -1447,22 +1447,29 @@ def _sim_fe3o4_layer_xpd(
         pos, syms, emitter_index=em, l_max=l_max,
         z_surf=z_top + 1.0, V0_eV=14.0, temperature_K=300.0, core_level="2p",
     )
-    th_src = np.arange(0.0, 82.0, th_step)
-    ph_w = np.arange(0.0, 90.0, ph_step)  # C4-symmetrized as in Taskin 2023
+    td_map = {"Fe": 470.0, "Ni": 450.0, "O": 550.0}
+    for sp in cl.species:
+        if sp.symbol in td_map:
+            sp.debye_temp_K = td_map[sp.symbol]
+    th_src = np.arange(0.0, 81.0, th_step)
+    ph_src = np.arange(0.0, 360.0, ph_step)  # Full 360 deg for seamless cone smoothing
     th_f = np.arange(0.0, 81.0, 1.0)
-    tg, pg = np.meshgrid(th_src, ph_w, indexing="ij")
+    tg, pg = np.meshgrid(th_src, ph_src, indexing="ij")
     pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=12.5, l_max=l_max, thermal_model="brouder", include_zpm=True, device="cuda")
-    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="fp32", tol=1e-3, thermal_tmatrix=True, device="cuda")
-    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=-45.0, light_phi_deg=0.0, fixed_crystal=False, apply_snell_jacobian=False, device="cuda")
+    prop = kg.PropagatorConfig(mode="fmm", device="cuda")
+    fmm = kg.FmmConfig(precision="mixed", device="cuda")
+    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="fp32", tol=1e-3, thermal_tmatrix=True, enable_reflection_symmetry=True, device="cuda")
+    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=45.0, light_phi_deg=180.0, fixed_crystal=False, apply_snell_jacobian=False, cone_sigma_deg=cone_sigma_deg, device="cuda")
     t0 = time.perf_counter()
-    res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run([ek_eV], tg.ravel(), pg.ravel())
+    res = kg.Simulation(cl, potential_config=pot, propagator_config=prop, fmm_config=fmm, solver_config=solv, post_config=post).run([ek_eV], tg.ravel(), pg.ravel())
     dt = time.perf_counter() - t0
-    w_ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_w.size)
-    full_ig = np.tile(w_ig, (1, 4))
-    rgi = _wrap_interp(th_src, np.linspace(0.0, 360.0, full_ig.shape[1], endpoint=False), full_ig)
+    ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_src.size)
+    rgi = _wrap_interp(th_src, ph_src, ig)
     TG, PG = np.meshgrid(th_f, np.arange(360.0), indexing="ij")
-    ig_1 = gaussian_filter(rgi(np.stack([TG, PG], axis=-1)), sigma=(sigma_deg, sigma_deg), mode=("reflect", "wrap"))
-    return th_f, np.arange(360.0), _norm_chi_ring(ig_1), dt
+    ig_1 = rgi(np.stack([TG, PG], axis=-1))
+    # Taskin p. 3: fourfold rotational averaging
+    c4 = 0.25 * (ig_1 + np.roll(ig_1, 90, axis=1) + np.roll(ig_1, 180, axis=1) + np.roll(ig_1, 270, axis=1))
+    return th_f, np.arange(360.0), _norm_chi_ring(c4), dt
 
 
 def _digitize_taskin_map(cx: float, cy: float, r_px: float, th_f: np.ndarray, ph_f: np.ndarray) -> np.ndarray:
@@ -1479,8 +1486,8 @@ def run_taskin() -> dict[str, Any]:
     print("\n=== PAPER 2 (Taskin 2023): Ni_x Fe_{3-x} O_4 / Fe_3 O_4(001) (Ni LMM 842 eV) ===", flush=True)
     th_f = np.arange(0.0, 81.0, 1.0)
     ph_f = np.arange(360.0, dtype=np.float64)
-    exp_ag = _digitize_taskin_map(576.5, 1026.5, 117.5, th_f, ph_f)
-    exp_pa = _digitize_taskin_map(867.5, 1027.0, 115.2, th_f, ph_f)
+    exp_ag = _digitize_taskin_map(577.0, 1026.5, 116.8, th_f, ph_f)
+    exp_pa = _digitize_taskin_map(867.5, 1026.5, 116.8, th_f, ph_f)
 
     # 1. MACE-MP-0+D3 Ni substitution energies across S-0..S-6 (oct vs tet)
     print("[Taskin Step 1] Computing MACE-MP-0+D3 Ni site-substitution energies (oct vs tet)...", flush=True)
@@ -1496,21 +1503,21 @@ def run_taskin() -> dict[str, Any]:
     site_de = {k: round(v - e_s_min, 4) for k, v in site_e.items()}
     print("  MACE ΔE_sub (eV):", site_de, flush=True)
 
-    # 2. Precompute layer-resolved XPD basis for S-0, S-2, S-4, S-6 at 840 eV (fast linear mixing during BOSS!)
-    print("[Taskin Step 2] Computing Korringa layer-resolved Ni LMM (840 eV) maps for S-0, S-2, S-4, S-6...", flush=True)
-    _, _, chi_s2_0, dt2 = _sim_fe3o4_layer_xpd(2, 840.0, dz_s0_A=0.0, radius_A=8.5, depth_A=10.8, l_max=10)
-    _, _, chi_s4_0, dt4 = _sim_fe3o4_layer_xpd(4, 840.0, dz_s0_A=0.0, radius_A=8.5, depth_A=10.8, l_max=10)
-    _, _, chi_s6_0, dt6 = _sim_fe3o4_layer_xpd(6, 840.0, dz_s0_A=0.0, radius_A=8.5, depth_A=10.8, l_max=10)
+    # 2. Precompute high-res GPU FmmOctree layer-resolved XPD basis (R=12 A, l=13, cone=1.5 deg)
+    print("[Taskin Step 2] Computing Korringa FmmOctree layer-resolved Ni LMM (840 eV) maps (R=12 A, l=13, σ=1.5°)...", flush=True)
+    _, _, chi_s2_0, dt2 = _sim_fe3o4_layer_xpd(2, 840.0, dz_s0_A=0.0, radius_A=12.0, depth_A=12.8, l_max=13, th_step=2.0, ph_step=4.0, cone_sigma_deg=1.5)
+    _, _, chi_s4_0, dt4 = _sim_fe3o4_layer_xpd(4, 840.0, dz_s0_A=0.0, radius_A=12.0, depth_A=13.8, l_max=13, th_step=2.0, ph_step=4.0, cone_sigma_deg=1.5)
+    _, _, chi_s6_0, dt6 = _sim_fe3o4_layer_xpd(6, 840.0, dz_s0_A=0.0, radius_A=12.0, depth_A=14.8, l_max=13, th_step=2.0, ph_step=4.0, cone_sigma_deg=1.5)
     print(f"  layer times: S-2={dt2:.1f}s S-4={dt4:.1f}s S-6={dt6:.1f}s", flush=True)
 
     # 3. Joint BOSS + MACE-MP-0+D3 over (dz_S0, f_deep_pa)
-    #    As-grown modeled as (1 - 0.3 f_deep) S-2 + 0.3 f_deep S-4; Post-annealed as (1-f_deep) S-4 + f_deep S-6
-    print("[Taskin Step 3] Joint BOSS + MACE-MP-0+D3 over (dz_S0, f_deep)...", flush=True)
+    #    As-grown modeled as (1 - 0.25 f_deep) S-2 + 0.25 f_deep S-4; Post-annealed as (1-f_deep) S-4 + f_deep S-6
+    print("[Taskin Step 3] Joint BOSS + MACE-MP-0+D3 over (dz_S0, f_deep) [R=12 A, l=13, σ=1.5°]...", flush=True)
     trace: list[dict[str, float]] = []
 
     def _obj(x: np.ndarray) -> float:
         dz0, fd = float(x[0]), float(x[1])
-        _, _, c_s2, _ = _sim_fe3o4_layer_xpd(2, 840.0, dz_s0_A=dz0, radius_A=8.0, depth_A=9.8, l_max=9, th_step=5.0, ph_step=6.0)
+        _, _, c_s2, _ = _sim_fe3o4_layer_xpd(2, 840.0, dz_s0_A=dz0, radius_A=12.0, depth_A=12.8, l_max=13, th_step=3.0, ph_step=5.0, cone_sigma_deg=1.5)
         sim_ag = (1.0 - 0.25 * fd) * c_s2 + (0.25 * fd) * chi_s4_0
         sim_pa = (1.0 - fd) * chi_s4_0 + fd * chi_s6_0
         sc_ag = _score_maps(th_f, sim_ag, exp_ag, th_min=8.0, th_max=76.0, allow_rot=True, rot_step=2)
@@ -1568,7 +1575,7 @@ def plot_taskin_figure(d: dict[str, Any]) -> None:
     m = np.load(OUT_DIR / "taskin2023_maps.npz")
     th_f, ph_f = m["th_f"], m["ph_f"]
     fig = plt.figure(figsize=(16.2, 12.2), dpi=200)
-    fig.suptitle("Taskin et al. (2023) NiₓFe₃₋ₓO₄ / Fe₃O₄(001): Korringa + MF-BOSS + MACE-MP-0+D3", fontsize=12.6, fontweight="bold", y=0.976)
+    fig.suptitle("Taskin et al. (2023) NiₓFe₃₋ₓO₄ / Fe₃O₄(001): Korringa FmmOctree (R=12 Å, l=13, σ=1.5°) + MF-BOSS + MACE-MP-0+D3", fontsize=12.0, fontweight="bold", y=0.976)
 
     y_r1, h_r1, w_p = 0.668, 0.232, 0.175
     xs1 = [0.068, 0.282, 0.496, 0.710]
@@ -1679,8 +1686,9 @@ def _build_beta_snse_au111_cluster(
     a1_s = np.array([a_snse, 0.0, 0.0])
     a2_s = np.array([0.5 * a_snse, 0.5 * math.sqrt(3.0) * a_snse, 0.0])
     se_sh = (a1_s + a2_s) / 3.0
-    for i in range(-4, 5):
-        for j in range(-4, 5):
+    n_s = int(math.ceil(radius_A / a_snse)) + 2
+    for i in range(-n_s, n_s + 1):
+        for j in range(-n_s, n_s + 1):
             psn = i * a1_s + j * a2_s
             if math.hypot(psn[0], psn[1]) <= radius_A and not (i == 0 and j == 0):
                 pts.append(psn.copy()); syms.append("Sn")
@@ -1689,11 +1697,12 @@ def _build_beta_snse_au111_cluster(
                 pts.append(pse.copy()); syms.append("Se")
 
     # 2 layers of Au(111) substrate below Sn at z = -z_sn_au, -z_sn_au - d_au_z
+    n_a = int(math.ceil(radius_A / d_au_nn)) + 2
     for lyr in range(2):
         sh = (lyr % 3) * abc_sh
         z_l = -z_sn_au - lyr * d_au_z
-        for i in range(-5, 6):
-            for j in range(-5, 6):
+        for i in range(-n_a, n_a + 1):
+            for j in range(-n_a, n_a + 1):
                 p = i * a1_au + j * a2_au + sh
                 p[2] = z_l
                 if math.hypot(p[0], p[1]) <= radius_A:
@@ -1706,11 +1715,11 @@ def _sim_snse_xpd(
     dz_sn_se: float,
     z_sn_au: float,
     *,
-    radius_A: float = 9.2,
-    l_max: int = 10,
-    th_step: float = 3.5,
-    ph_step: float = 4.0,
-    sigma_deg: float = 2.0,
+    radius_A: float = 14.0,
+    l_max: int = 15,
+    th_step: float = 1.5,
+    ph_step: float = 3.0,
+    cone_sigma_deg: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     pos, syms, em = _build_beta_snse_au111_cluster(dz_sn_se, z_sn_au, radius_A=radius_A)
     z_top = float(np.max(pos[:, 2]))
@@ -1718,43 +1727,61 @@ def _sim_snse_xpd(
         pos, syms, emitter_index=em, l_max=l_max,
         z_surf=z_top + 1.0, V0_eV=12.0, temperature_K=300.0, core_level="3d",
     )
-    th_src = np.arange(0.0, 72.0, th_step)
-    ph_w = np.arange(0.0, 120.0, ph_step)  # C3 wedge
-    th_f = np.arange(0.0, 71.0, 1.0)
-    tg, pg = np.meshgrid(th_src, ph_w, indexing="ij")
+    td_map = {"Sn": 200.0, "Se": 150.0, "Au": 165.0}
+    for sp in cl.species:
+        if sp.symbol in td_map:
+            sp.debye_temp_K = td_map[sp.symbol]
+    th_src = np.arange(0.0, 79.0, th_step)
+    ph_src = np.arange(0.0, 360.0, ph_step)  # Full 360 deg for seamless cone smoothing
+    th_f = np.arange(0.0, 79.0, 1.0)
+    tg, pg = np.meshgrid(th_src, ph_src, indexing="ij")
     pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=14.0, l_max=l_max, thermal_model="brouder", include_zpm=True, device="cuda")
-    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="fp32", tol=1e-3, thermal_tmatrix=True, device="cuda")
-    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=-45.0, light_phi_deg=0.0, fixed_crystal=False, apply_snell_jacobian=False, device="cuda")
+    prop = kg.PropagatorConfig(mode="fmm", device="cuda")
+    fmm = kg.FmmConfig(precision="mixed", device="cuda")
+    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="fp32", tol=1e-3, thermal_tmatrix=True, enable_reflection_symmetry=True, device="cuda")
+    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=45.0, light_phi_deg=180.0, fixed_crystal=False, apply_snell_jacobian=False, cone_sigma_deg=cone_sigma_deg, device="cuda")
     t0 = time.perf_counter()
-    res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run([1000.0], tg.ravel(), pg.ravel())
+    res = kg.Simulation(cl, potential_config=pot, propagator_config=prop, fmm_config=fmm, solver_config=solv, post_config=post).run([1001.6], tg.ravel(), pg.ravel())
     dt = time.perf_counter() - t0
-    w_ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_w.size)
-    full_ig = np.tile(w_ig, (1, 3))
-    rgi = _wrap_interp(th_src, np.linspace(0.0, 360.0, full_ig.shape[1], endpoint=False), full_ig)
+    ig = np.asarray(res.intensity, dtype=np.float64).reshape(th_src.size, ph_src.size)
+    rgi = _wrap_interp(th_src, ph_src, ig)
     TG, PG = np.meshgrid(th_f, np.arange(360.0), indexing="ij")
-    ig_1 = gaussian_filter(rgi(np.stack([TG, PG], axis=-1)), sigma=(sigma_deg, sigma_deg), mode=("reflect", "wrap"))
-    return th_f, np.arange(360.0), _norm_chi_ring(ig_1), dt
+    ig_1 = rgi(np.stack([TG, PG], axis=-1))
+    c3 = (ig_1 + np.roll(ig_1, 120, axis=1) + np.roll(ig_1, 240, axis=1)) / 3.0
+    return th_f, np.arange(360.0), _norm_chi_ring(c3), dt
 
 
 def _digitize_frezza_sn3d(th_f: np.ndarray, ph_f: np.ndarray) -> np.ndarray:
-    im = np.asarray(Image.open(BIB_FIGS / "frezza_p6-06.png").convert("RGB"))
-    # Verified in digitize_audit.png: inner circular data disc has r_px = 290.0 (theta_max = 80 deg)
-    raw = _sample_disc_polar(im, 1485.0, 604.5, 290.0, 80.0, th_f, ph_f, phi_zero="N", mask_orange=True)
+    im_rgb = np.asarray(Image.open(BIB_FIGS / "frezza_p6-06.png").convert("RGB"))
+    # Circle-fitted purple 54 deg & green 70 deg rings: cx=1478.2, cy=598.9, r_80_lin=289.4 px (linear theta)
+    h, w, _ = im_rgb.shape
     TG, PG = np.meshgrid(th_f, ph_f, indexing="ij")
-    in_sec = ((PG >= 263.0) | (PG <= 32.0)) & (TG <= 70.0)
-    # Fill tiny dashed-circle annotation pixels strictly inside the measured sector, then smooth lightly
-    med = float(np.nanmedian(raw[in_sec])) if np.any(np.isfinite(raw[in_sec])) else 0.0
-    filled = np.where(np.isfinite(raw), raw, med)
-    sm = gaussian_filter(filled, sigma=(1.2, 1.2), mode=("reflect", "wrap"))
+    rr = (TG / 80.0) * 289.4
+    ang = np.deg2rad(PG)
+    xi = np.clip(np.round(1478.2 + rr * np.sin(ang)).astype(int), 0, w - 1)
+    yi = np.clip(np.round(598.9 - rr * np.cos(ang)).astype(int), 0, h - 1)
+    rgb = im_rgb[yi, xi].astype(np.float64)
+    lum = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    is_purple = (rgb[:, :, 2] - rgb[:, :, 1] > 20.0) & (rgb[:, :, 0] - rgb[:, :, 1] > 10.0)
+    is_green = (rgb[:, :, 1] - rgb[:, :, 0] > 15.0) & (rgb[:, :, 1] - rgb[:, :, 2] > 10.0)
+    in_sec = ((PG >= 265.0) | (PG <= 30.0)) & (TG <= 78.0)
+    keep = in_sec & (rgb[:, :, 0] - rgb[:, :, 2] > 35.0) & (rgb[:, :, 0] > 70.0) & (~is_purple) & (~is_green)
+    out = np.where(keep, lum, np.nan)
+    med = float(np.nanmedian(out)) if np.any(np.isfinite(out)) else 0.0
+    filled = np.where(np.isfinite(out), out, med)
+    sm = gaussian_filter(filled, sigma=(1.0, 1.0), mode=("reflect", "wrap"))
     with np.errstate(invalid="ignore"):
-        mr = np.nanmean(np.where(in_sec, sm, np.nan), axis=1, keepdims=True)
-    sc = max(float(np.nanstd(np.where(in_sec, sm - mr, np.nan))), 1e-6)
-    return np.where(in_sec, (sm - mr) / sc, np.nan)
+        row_ok = np.any(keep, axis=1)
+        mr = np.full((sm.shape[0], 1), np.nan, dtype=np.float64)
+        mr[row_ok, 0] = np.nanmean(np.where(keep[row_ok], sm[row_ok], np.nan), axis=1)
+    diff = np.where(keep, sm - mr, np.nan)
+    sc = max(float(np.nanstd(diff)), 1e-6)
+    return np.where(in_sec & keep, diff / sc, np.nan)
 
 
 def run_frezza() -> dict[str, Any]:
-    print("\n=== PAPER 3 (Frezza 2023): 2D Buckled β-SnSe / Au(111) (Sn 3d, 1000 eV) ===", flush=True)
-    th_f = np.arange(0.0, 71.0, 1.0)
+    print("\n=== PAPER 3 (Frezza 2023): 2D Buckled β-SnSe / Au(111) (Sn 3d, 1001.6 eV, linear θ, R=14 A, l=15, σ=1.0°) ===", flush=True)
+    th_f = np.arange(0.0, 79.0, 1.0)
     ph_f = np.arange(360.0, dtype=np.float64)
     exp_raw = _digitize_frezza_sn3d(th_f, ph_f)
     # Symmetrize exp orange sector via C3 tile? NO — keep genuine measured orange sector ONLY (honest masking!)
@@ -1777,7 +1804,7 @@ def run_frezza() -> dict[str, Any]:
     print(f"  MACE-MP-0+D3 min: Δz_Se-Sn={dz_mlip:.3f} A, z_Sn-Au={za_mlip:.3f} A", flush=True)
 
     # 2. Joint BOSS + MACE-MP-0+D3 over (dz_sn_se, z_sn_au)
-    print("[Frezza Step 2] Joint BOSS + MACE-MP-0+D3 against Fig. 3(b) orange Sn 3d sector...", flush=True)
+    print("[Frezza Step 2] Joint BOSS + MACE-MP-0+D3 against Fig. 3(b) linear-θ orange Sn 3d sector...", flush=True)
     trace: list[dict[str, float]] = []
 
     def _obj(x: np.ndarray) -> float:
@@ -1786,8 +1813,8 @@ def run_frezza() -> dict[str, Any]:
         n_ovl = sum(1 for s in s_s if s in ("Sn", "Se"))
         _, ep = _mace_energy(p_s, s_s, norm_count=n_ovl)
         pen = 0.25 * max(0.0, ep - e_min) / 0.10
-        _, _, chi_s, dt = _sim_snse_xpd(dz, za, radius_A=8.8, l_max=9, th_step=4.5, ph_step=6.0)
-        sc = _score_maps(th_f, chi_s, exp_raw, th_min=8.0, th_max=68.0, allow_rot=True, rot_step=2)
+        _, _, chi_s, dt = _sim_snse_xpd(dz, za, radius_A=14.0, l_max=15, th_step=2.5, ph_step=4.0, cone_sigma_deg=1.0)
+        sc = _score_maps(th_f, chi_s, exp_raw, th_min=10.0, th_max=74.0, allow_rot=True, rot_step=2)
         j = sc["rsi"] + pen
         trace.append({
             "dz_sn_se": round(dz, 4), "z_sn_au": round(za, 4),
@@ -1808,11 +1835,11 @@ def run_frezza() -> dict[str, Any]:
     dz_opt, za_opt = float(res.best_params["dz_sn_se_A"]), float(res.best_params["z_sn_au_A"])
     pf_idx = pareto_frontier(trace, exp_key="r_exp", energy_key="e_per_atom")
 
-    # Verify flat init vs Joint at higher angular resolution
-    _, _, chi_init, _ = _sim_snse_xpd(1.15, 2.85, radius_A=9.2, l_max=10, th_step=3.0, ph_step=4.0)
-    _, _, chi_opt, dt_opt = _sim_snse_xpd(dz_opt, za_opt, radius_A=9.2, l_max=10, th_step=3.0, ph_step=4.0)
-    sc_init = _score_maps(th_f, chi_init, exp_raw, th_min=8.0, th_max=68.0, allow_rot=True, rot_step=1)
-    sc_opt = _score_maps(th_f, chi_opt, exp_raw, th_min=8.0, th_max=68.0, allow_rot=True, rot_step=1)
+    # Verify flat init vs Joint at full resolution (R=14 A, l=15, cone=1.0 deg)
+    _, _, chi_init, _ = _sim_snse_xpd(1.15, 2.85, radius_A=14.0, l_max=15, th_step=1.5, ph_step=3.0, cone_sigma_deg=1.0)
+    _, _, chi_opt, dt_opt = _sim_snse_xpd(dz_opt, za_opt, radius_A=14.0, l_max=15, th_step=1.5, ph_step=3.0, cone_sigma_deg=1.0)
+    sc_init = _score_maps(th_f, chi_init, exp_raw, th_min=10.0, th_max=74.0, allow_rot=True, rot_step=1)
+    sc_opt = _score_maps(th_f, chi_opt, exp_raw, th_min=10.0, th_max=74.0, allow_rot=True, rot_step=1)
     chi_init_al = np.roll(chi_init, int(round(sc_init["rot_deg"])), axis=1)
     chi_opt_al = np.roll(chi_opt, int(round(sc_opt["rot_deg"])), axis=1)
 
@@ -1822,7 +1849,7 @@ def run_frezza() -> dict[str, Any]:
     print(f"  [VER] Joint: Δz_Se-Sn={dz_opt:.3f} A (θ₁={th1_opt:.1f}°, lit 54°±1°), z_Sn-Au={za_opt:.3f} A (lit 2.40 A) | R_SI {sc_init['rsi']:.3f}->{sc_opt['rsi']:.3f}, r {sc_init['r']:+.3f}->{sc_opt['r']:+.3f} ({dt_opt:.1f}s)", flush=True)
 
     summary = {
-        "system": "Frezza et al. (2023) 2D β-SnSe / Au(111) (Sn 3d, 1000 eV)",
+        "system": "Frezza et al. (2023) 2D β-SnSe / Au(111) (Sn 3d, 1001.6 eV, linear θ, R=14 A, l=15, σ=1.0°)",
         "dz_opt_A": round(dz_opt, 4), "z_au_opt_A": round(za_opt, 4), "theta1_opt_deg": round(th1_opt, 2),
         "dz_mlip_A": round(dz_mlip, 4), "z_au_mlip_A": round(za_mlip, 4), "theta1_mlip_deg": round(th1_mlip, 2),
         "init_score": sc_init, "opt_score": sc_opt,
@@ -1843,18 +1870,25 @@ def plot_frezza_figure(d: dict[str, Any]) -> None:
     diff_d = np.where(np.isfinite(exp_d), np.abs(opt_d - exp_d), np.nan)
 
     fig = plt.figure(figsize=(16.2, 12.2), dpi=200)
-    fig.suptitle("Frezza et al. (2023) 2D β-SnSe / Au(111): Korringa + MF-BOSS + MACE-MP-0+D3", fontsize=12.6, fontweight="bold", y=0.976)
+    fig.suptitle("Frezza et al. (2023) 2D β-SnSe / Au(111): Korringa FmmOctree (R=14 Å, l=15, σ=1.0°, linear θ) + MF-BOSS + MACE-MP-0+D3", fontsize=12.0, fontweight="bold", y=0.976)
 
     y_r1, h_r1, w_p = 0.668, 0.232, 0.175
     xs1 = [0.068, 0.282, 0.496, 0.710]
+    TG_p, PG_p = np.meshgrid(th_f, ph_f, indexing="ij")
     for xi, g, cm, lo, hi, ttl in (
-        (xs1[0], exp_d, "RdBu_r", -1.0, 1.0, "(a) Fig. 3(b) Sn 3d Exp Sector\n[1000 eV, 0°–70°]"),
+        (xs1[0], exp_d, "RdBu_r", -1.0, 1.0, "(a) Fig. 3(b) Sn 3d Exp Sector\n[1001.6 eV, 0°–78°, linear θ]"),
         (xs1[1], init_d, "RdBu_r", -1.0, 1.0, f"(b) Init (Δz=1.15 Å)\n[r={d['init_score']['r']:+.3f}, R={d['init_score']['rsi']:.3f}]"),
         (xs1[2], opt_d, "RdBu_r", -1.0, 1.0, f"(c) Joint BOSS+MACE (θ₁={d['theta1_opt_deg']:.1f}°)\n[r={d['opt_score']['r']:+.3f}, R={d['opt_score']['rsi']:.3f}]"),
         (xs1[3], diff_d, "magma", 0.0, 1.2, "(d) |χ_Joint − χ_Exp|\n(measured sector)"),
     ):
         ax = fig.add_axes([xi, y_r1, w_p, h_r1], projection="polar")
-        pcm = _plot_stereo(ax, th_f, ph_f, g, cm, lo, hi, ttl, th_max=70.0, ticks_th=(30.0, 54.0, 70.0))
+        pcm = ax.pcolormesh(np.deg2rad(PG_p), TG_p, g, cmap=cm, vmin=lo, vmax=hi, shading="auto", rasterized=True)
+        ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
+        ax.set_ylim(0.0, 78.0); ax.set_yticks([30.0, 54.0, 70.0])
+        ax.set_yticklabels(["30°", "54°", "70°"], fontsize=6.4, color="#334155")
+        ax.set_xticks(np.deg2rad([0, 90, 180, 270])); ax.set_xticklabels(["0°", "90°", "180°", "270°"], fontsize=7.0)
+        ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5, color="#94a3b8")
+        ax.set_title(ttl, fontweight="bold", fontsize=8.4, pad=9)
         if xi == xs1[0]:
             pcm0 = pcm
         elif xi == xs1[3]:
