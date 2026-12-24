@@ -356,7 +356,7 @@ def _run_coni(ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray
     chi_exp = np.interp(e_sim, arr[:, 0], arr[:, 1])
     imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_sim], dtype=np.float64)
 
-    # 1. 7x7 MACE-MP-0+D3 periodic c(2x2) Ni(100) slab energy surface (constant 10 atoms!)
+    # 1. 7x7 MACE-MP-0+D3 periodic c(2x2) Ni(100) slab energy surface (constant 10 atoms)
     g1 = np.linspace(1.55, 2.00, 7)
     g2 = np.linspace(1.00, 1.32, 7)
     e_mat = np.zeros((g1.size, g2.size), dtype=np.float64)
@@ -467,7 +467,7 @@ def _run_cofe(ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray
         y_fe = raw_fe[mp, 1][::2]
     imfp_fe = float(tpp2m_imfp_A(1202.0, material="Fe"))
 
-    # 1. 7x7 MACE-MP-0+D3 periodic 2x2 Fe(001) slab energy surface (constant 18 atoms!)
+    # 1. 7x7 MACE-MP-0+D3 periodic 2x2 Fe(001) slab energy surface (constant 18 atoms)
     g_tau = np.linspace(0.0, 75.0, 7)
     g_zc = np.linspace(0.05, 0.70, 7)
     e_mat = np.zeros((g_tau.size, g_zc.size), dtype=np.float64)
@@ -772,21 +772,13 @@ def _out_name_for(kind: str) -> str:
 
 
 def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
-    """Full 3-row publication audit figure matching structure-optimization-grounding.md."""
+    """Three-row structure-refinement figure for a single experimental system."""
     sc = d["scores"]
     is_2d = kind in ("ws2", "mos2")
-    fig = plt.figure(figsize=(16.6, 12.6), dpi=180)
-    fig.suptitle(
-        f"{d['system']} — Full 3-Row BOSS + MACE-MP-0+D3 Audit\n"
-        f"1: Init ({d['init'][0]:.2f}, {d['init'][1]:.2f})  →  "
-        f"2: Exp-Only ({d['exp_only'][0]:.2f}, {d['exp_only'][1]:.2f})  →  "
-        f"3: Joint ({d['joint'][0]:.2f}, {d['joint'][1]:.2f})   |   "
-        f"Lit ({d['lit'][0]:.2f}, {d['lit'][1]:.2f})",
-        fontsize=12.0, fontweight="bold", y=0.976,
-    )
+    fig = plt.figure(figsize=(16.6, 12.2), dpi=180)
 
-    # ── Row 1: Experimental Data, Init, Joint, Residual ──
-    y1, h1 = 0.672, 0.228
+    # Row 1: Experimental data, initial, refined, residual
+    y1, h1 = 0.706, 0.236
     if is_2d:
         th, ph = mp[f"{kind}_th"], mp[f"{kind}_ph"]
         exp_m, init_m, opt_m = mp[f"{kind}_exp"], mp[f"{kind}_init"], mp[f"{kind}_opt"]
@@ -798,10 +790,10 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
         xs = [0.068, 0.282, 0.496, 0.710]
         wp = 0.175
         specs = (
-            (xs[0], exp_m, "RdBu_r", -vmax, vmax, f"(a) Measured Exp 2D Map\n[{d['system'].split()[0]}]"),
-            (xs[1], init_m, "RdBu_r", -vmax, vmax, f"(b) 1: Initial Guess\n[r={sc['init']['r_corr']:+.3f}, R={sc['init']['r_loss']:.3f}]"),
-            (xs[2], opt_m, "RdBu_r", -vmax, vmax, f"(c) 3: Joint BOSS+MACE\n[r={sc['joint']['r_corr']:+.3f}, R={sc['joint']['r_loss']:.3f}]"),
-            (xs[3], diff_m, "magma", 0.0, 1.3 * vmax, "(d) |χ_Joint − χ_Exp|\n(measured sector)"),
+            (xs[0], exp_m, "RdBu_r", -vmax, vmax, f"(a) Experiment\n({d['system'].split()[0]})"),
+            (xs[1], init_m, "RdBu_r", -vmax, vmax, f"(b) 1: Initial\n(r={sc['init']['r_corr']:+.3f}, R={sc['init']['r_loss']:.3f})"),
+            (xs[2], opt_m, "RdBu_r", -vmax, vmax, f"(c) 3: XPD + MACE-D3\n(r={sc['joint']['r_corr']:+.3f}, R={sc['joint']['r_loss']:.3f})"),
+            (xs[3], diff_m, "magma", 0.0, 1.3 * vmax, "(d) |χ_calc − χ_exp|"),
         )
         pcm0 = pcm3 = None
         for xi, gm, cm, lo, hi, ttl in specs:
@@ -831,24 +823,24 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
         xlbl = {"coni": "Kinetic energy E_k (eV)", "cofe": "Polar angle θ (°)", "sbag": "Azimuth φ (°)"}[kind]
         ax_l = fig.add_axes([0.068, y1, 0.450, h1])
         ax_l.plot(xv, ye, "o-", color="#0f172a", lw=1.6, ms=3.4, label="Experiment")
-        ax_l.plot(xv, yi, ":", color="#64748b", lw=1.4, label=f"1: Init (r={sc['init']['r_corr']:+.2f}, R={sc['init']['r_loss']:.2f})")
-        ax_l.plot(xv, yx, "--", color="#2563eb", lw=1.4, label=f"2: Exp-only (r={sc['exp_only']['r_corr']:+.2f}, R={sc['exp_only']['r_loss']:.2f})")
-        ax_l.plot(xv, yo, "-", color="#dc2626", lw=1.7, label=f"3: Joint BOSS+MACE (r={sc['joint']['r_corr']:+.2f}, R={sc['joint']['r_loss']:.2f})")
-        ax_l.set_xlabel(xlbl, fontsize=8.4); ax_l.set_ylabel("χ / Normalized Intensity", fontsize=8.4)
-        ax_l.set_title(f"(a) Experimental Fit Comparison ({d['loss_name']}: {sc['init']['r_loss']:.3f} → {sc['joint']['r_loss']:.3f})", fontweight="bold", fontsize=8.8, pad=6)
-        ax_l.legend(fontsize=6.8, loc="best", ncol=2, frameon=True, framealpha=0.94); ax_l.grid(alpha=0.22)
+        ax_l.plot(xv, yi, ":", color="#64748b", lw=1.4, label=f"1: Initial (r={sc['init']['r_corr']:+.2f}, R={sc['init']['r_loss']:.2f})")
+        ax_l.plot(xv, yx, "--", color="#2563eb", lw=1.4, label=f"2: XPD/PhD only (r={sc['exp_only']['r_corr']:+.2f}, R={sc['exp_only']['r_loss']:.2f})")
+        ax_l.plot(xv, yo, "-", color="#dc2626", lw=1.7, label=f"3: XPD/PhD + MACE-D3 (r={sc['joint']['r_corr']:+.2f}, R={sc['joint']['r_loss']:.2f})")
+        ax_l.set_xlabel(xlbl, fontsize=8.4); ax_l.set_ylabel("χ / Normalized intensity", fontsize=8.4)
+        ax_l.set_title(f"(a) {d['system']} ({d['loss_name']}: {sc['init']['r_loss']:.3f} → {sc['joint']['r_loss']:.3f})", fontweight="bold", fontsize=8.8, pad=6)
+        ax_l.legend(fontsize=6.6, loc="best", ncol=2, frameon=True, framealpha=0.94); ax_l.grid(alpha=0.22)
 
         ax_r = fig.add_axes([0.585, y1, 0.375, h1])
         ax_r.axhline(0.0, color="#0f172a", lw=0.8)
-        ax_r.plot(xv, yi - ye, ":", color="#64748b", lw=1.3, label="1: Init − Exp")
-        ax_r.plot(xv, yx - ye, "--", color="#2563eb", lw=1.3, label="2: Exp-only − Exp")
-        ax_r.plot(xv, yo - ye, "-", color="#dc2626", lw=1.5, label="3: Joint − Exp")
-        ax_r.set_xlabel(xlbl, fontsize=8.4); ax_r.set_ylabel("Residual (Sim − Exp)", fontsize=8.4)
-        ax_r.set_title("(b) Signed Residual Audit Across Full Scan Range", fontweight="bold", fontsize=8.8, pad=6)
-        ax_r.legend(fontsize=6.8, loc="best", frameon=True, framealpha=0.94); ax_r.grid(alpha=0.22)
+        ax_r.plot(xv, yi - ye, ":", color="#64748b", lw=1.3, label="1: Initial − Exp.")
+        ax_r.plot(xv, yx - ye, "--", color="#2563eb", lw=1.3, label="2: XPD/PhD only − Exp.")
+        ax_r.plot(xv, yo - ye, "-", color="#dc2626", lw=1.5, label="3: XPD/PhD + MACE-D3 − Exp.")
+        ax_r.set_xlabel(xlbl, fontsize=8.4); ax_r.set_ylabel("Residual (Calc. − Exp.)", fontsize=8.4)
+        ax_r.set_title("(b) Residual (Calc. − Exp.)", fontweight="bold", fontsize=8.8, pad=6)
+        ax_r.legend(fontsize=6.6, loc="best", frameon=True, framealpha=0.94); ax_r.grid(alpha=0.22)
 
-    # ── Row 2: MACE Landscape | Joint BOSS GP Contour (1->2->3) | Pareto Front ──
-    y2, h2 = 0.354, 0.228
+    # Row 2: MACE-D3 landscape, posterior mean (1->2->3), Pareto front
+    y2, h2 = 0.374, 0.236
     ax_e = fig.add_axes([0.068, y2, 0.232, h2])
     if "mlip_grid" in d:
         mg = d["mlip_grid"]
@@ -857,23 +849,23 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
         cf_e = ax_e.contourf(GX, GY, np.clip(de, 0.0, max(float(np.percentile(de, 92)), 1e-6)), levels=20, cmap="magma_r")
         cax_e = fig.add_axes([0.306, y2, 0.009, h2])
         cbe = fig.colorbar(cf_e, cax=cax_e); cbe.set_label(f"ΔE ({d['energy_unit']})", fontsize=7.4)
-        ax_e.scatter([d["mace_only"][0]], [d["mace_only"][1]], s=65, c="#f59e0b", marker="^", edgecolor="#0f172a", zorder=5, label="MACE min")
-        ax_e.scatter([d["lit"][0]], [d["lit"][1]], s=60, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit")
+        ax_e.scatter([d["mace_only"][0]], [d["mace_only"][1]], s=65, c="#f59e0b", marker="^", edgecolor="#0f172a", zorder=5, label="MACE-D3 min")
+        ax_e.scatter([d["lit"][0]], [d["lit"][1]], s=60, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit.")
         _annotate_123(ax_e, d["init"], d["exp_only"], d["joint"])
         ax_e.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
         ax_e.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=8.2)
         ax_e.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92)
     else:
         mc = d["mlip_curve"]
-        ax_e.plot(mc["x"], mc["de"], "-o", color="#7c3aed", lw=1.7, ms=4.0, label="MACE ΔE")
-        ax_e.axvline(d["init"][0], color="#64748b", ls=":", lw=1.2, label=f"1: Init {d['init'][0]:+.2f}")
-        ax_e.axvline(d["exp_only"][0], color="#2563eb", ls="--", lw=1.2, label=f"2: Exp-only {d['exp_only'][0]:+.2f}")
-        ax_e.axvline(d["joint"][0], color="#dc2626", ls="-", lw=1.5, label=f"3: Joint {d['joint'][0]:+.2f}")
-        ax_e.axvline(d["lit"][0], color="#16a34a", ls="-.", lw=1.3, label=f"Lit {d['lit'][0]:+.2f}")
+        ax_e.plot(mc["x"], mc["de"], "-o", color="#7c3aed", lw=1.7, ms=4.0, label="MACE-D3 ΔE")
+        ax_e.axvline(d["init"][0], color="#64748b", ls=":", lw=1.2, label=f"1: Initial {d['init'][0]:+.2f}")
+        ax_e.axvline(d["exp_only"][0], color="#2563eb", ls="--", lw=1.2, label=f"2: XPD only {d['exp_only'][0]:+.2f}")
+        ax_e.axvline(d["joint"][0], color="#dc2626", ls="-", lw=1.5, label=f"3: + MACE-D3 {d['joint'][0]:+.2f}")
+        ax_e.axvline(d["lit"][0], color="#16a34a", ls="-.", lw=1.3, label=f"Lit. {d['lit'][0]:+.2f}")
         ax_e.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
         ax_e.set_ylabel(f"ΔE ({d['energy_unit']})", fontsize=8.2)
         ax_e.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92)
-    ax_e.set_title("(e) MACE-MP-0+D3 Energy Landscape", fontweight="bold", fontsize=8.6, pad=6)
+    ax_e.set_title("(e) MACE-D3 potential-energy surface", fontweight="bold", fontsize=8.6, pad=6)
     ax_e.grid(alpha=0.22)
 
     s = d["boss_surrogate"]
@@ -883,49 +875,49 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
     ax_g = fig.add_axes([0.394, y2, 0.222, h2])
     cf_g = ax_g.contourf(GG0, GG1, mu2, levels=20, cmap="viridis_r")
     cax_g = fig.add_axes([0.622, y2, 0.009, h2])
-    cbg = fig.colorbar(cf_g, cax=cax_g); cbg.set_label("Joint J_total", fontsize=7.4)
+    cbg = fig.colorbar(cf_g, cax=cax_g); cbg.set_label("Objective J", fontsize=7.4)
     ax_g.scatter(Xo[:, 0], Xo[:, 1], s=20, c="white", edgecolor="#0f172a", lw=0.55, alpha=0.85)
-    ax_g.scatter([d["lit"][0]], [d["lit"][1]], s=58, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit")
+    ax_g.scatter([d["lit"][0]], [d["lit"][1]], s=58, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit.")
     _annotate_123(ax_g, d["init"], d["exp_only"], d["joint"])
     ax_g.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
     ax_g.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=8.2)
-    ax_g.set_title("(f) Joint BOSS GP Contour (1→2→3)", fontweight="bold", fontsize=8.6, pad=6)
+    ax_g.set_title("(f) Posterior mean (1→2→3)", fontweight="bold", fontsize=8.6, pad=6)
     ax_g.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92); ax_g.grid(alpha=0.22)
 
     ax_p = fig.add_axes([0.716, y2, 0.244, h2])
     tr = d["trace"]
     de_tr = np.array([t["delta_e"] for t in tr])
     rx_tr = np.array([t["r_exp"] for t in tr])
-    ax_p.scatter(de_tr, rx_tr, s=26, c="#cbd5e1", edgecolor="#475569", lw=0.5, label="BOSS evals")
+    ax_p.scatter(de_tr, rx_tr, s=26, c="#cbd5e1", edgecolor="#475569", lw=0.5, label="Evaluations")
     pf = sorted(d["pareto_indices"], key=lambda idx: de_tr[idx])
     if pf:
         ax_p.plot(de_tr[pf], rx_tr[pf], "-o", color="#0f172a", lw=1.6, ms=4.2, label="Pareto front")
-    ax_p.scatter([d["exp_only_de"]], [sc["exp_only"]["r_loss"]], s=60, c="#2563eb", marker="o", edgecolor="#0f172a", zorder=5, label="2: Exp-only")
-    ax_p.scatter([d["joint_de"]], [sc["joint"]["r_loss"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="3: Joint")
-    ax_p.set_xlabel(f"ΔE_MLIP ({d['energy_unit']})", fontsize=8.2)
-    ax_p.set_ylabel(f"{d['loss_name']} (lower = better)", fontsize=8.2)
-    ax_p.set_title(f"(g) Exp vs. MLIP Pareto (λ_E={d['lambda_e']:.2f}, {d['boss_wall_s']:.0f}s)", fontweight="bold", fontsize=8.6, pad=6)
+    ax_p.scatter([d["exp_only_de"]], [sc["exp_only"]["r_loss"]], s=60, c="#2563eb", marker="o", edgecolor="#0f172a", zorder=5, label="2: XPD/PhD only")
+    ax_p.scatter([d["joint_de"]], [sc["joint"]["r_loss"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="3: + MACE-D3")
+    ax_p.set_xlabel(f"ΔE ({d['energy_unit']})", fontsize=8.2)
+    ax_p.set_ylabel(f"{d['loss_name']}", fontsize=8.2)
+    ax_p.set_title("(g) Objective–energy Pareto front", fontweight="bold", fontsize=8.6, pad=6)
     ax_p.legend(fontsize=6.4, loc="best", frameon=True, framealpha=0.92); ax_p.grid(alpha=0.22)
 
-    # ── Row 3: 1: Init VESTA | 3: Joint VESTA (with bulk/substrate) | Edge-On Cutaway ──
-    y3, h3 = 0.042, 0.236
+    # Row 3: Initial structure, refined structure (with substrate), cross section
+    y3, h3 = 0.044, 0.244
     vi, elev_v, azim_v, lbl_i = _build_vesta_obj(kind, d["init"][0], d["init"][1])
     vo, _, _, lbl_o = _build_vesta_obj(kind, d["joint"][0], d["joint"][1])
     vc = _make_cutaway(vo, y_half=2.6)
     dp0 = d["joint"][0] - d["init"][0]
     dp1 = d["joint"][1] - d["init"][1]
     cut_note = {
-        "ws2": f"z_S={d['joint'][1]:.3f} Å (lit 1.571), Au(111) bulk below",
-        "mos2": f"z_S={d['joint'][1]:.3f} Å (lit 1.585), Au(111) bulk below",
+        "ws2": f"z_S={d['joint'][1]:.3f} Å (lit. 1.571 Å)",
+        "mos2": f"z_S={d['joint'][1]:.3f} Å (lit. 1.585 Å)",
         "coni": f"d_C-Ni={d['joint'][0]:.3f} Å, d_C-O={d['joint'][1]:.3f} Å",
-        "cofe": f"τ={d['joint'][0]:.1f}° (lit 53.2°), z_C={d['joint'][1]:.3f} Å",
-        "sbag": f"Δz_Sb={d['joint'][0]:+.3f} Å (lit +0.05 Å)",
+        "cofe": f"τ={d['joint'][0]:.1f}° (lit. 53.2°), z_C={d['joint'][1]:.3f} Å",
+        "sbag": f"Δz_Sb={d['joint'][0]:+.3f} Å (lit. +0.05 Å)",
     }[kind]
 
     for xi, wv, v_cl, el, az, ttl in (
-        (0.062, 0.272, vi, elev_v, azim_v, f"(h) 1: Initial Structure\n[{lbl_i}]"),
-        (0.368, 0.272, vo, elev_v, azim_v, f"(i) 3: Joint BOSS+MACE Structure\n[{lbl_o} | Δ=({dp0:+.2f}, {dp1:+.2f})]"),
-        (0.674, 0.286, vc, 4.0, -90.0, f"(j) Edge-On Cutaway\n[{cut_note}]"),
+        (0.062, 0.272, vi, elev_v, azim_v, f"(h) 1: Initial structure\n({lbl_i})"),
+        (0.368, 0.272, vo, elev_v, azim_v, f"(i) 3: Refined structure\n({lbl_o}, Δ=({dp0:+.2f}, {dp1:+.2f}))"),
+        (0.674, 0.286, vc, 4.0, -90.0, f"(j) Cross section\n({cut_note})"),
     ):
         axv = fig.add_axes([xi, y3, wv, h3])
         kvs.render_vesta_panel(
@@ -1051,42 +1043,37 @@ def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
     }
     (OUT_DIR / "boss_mlip_8systems_master.json").write_text(json.dumps(master, indent=2), encoding="utf-8")
 
-    # Render crisp 2x2 master dashboard
-    fig = plt.figure(figsize=(17.2, 11.4), dpi=200)
-    fig.suptitle(
-        "Complete 8-System Real-Experiment Optimization Study — MF-BOSS + MACE-MP-0+D3 (All 4 Scan Modalities)\n"
-        "Init vs. MACE-Only vs. Exp-Only BOSS vs. Joint BOSS + MACE-MP-0+D3  |  Zero Simulation-Only Entries",
-        fontsize=12.4, fontweight="bold", y=0.974,
-    )
+    # Render 2x2 summary figure without redundant suptitle
+    fig = plt.figure(figsize=(17.2, 10.6), dpi=200)
 
     labels = [r["label"] for r in rows]
     x = np.arange(len(rows))
 
-    # (a) Experimental Fit Quality
-    ax_a = fig.add_axes([0.056, 0.540, 0.430, 0.340])
+    # (a) Experimental agreement
+    ax_a = fig.add_axes([0.056, 0.562, 0.430, 0.368])
     bw = 0.20
-    ax_a.bar(x - 1.5 * bw, [r["init_fit"] for r in rows], width=bw, color="#94a3b8", edgecolor="#0f172a", lw=0.45, label="Initial guess")
-    ax_a.bar(x - 0.5 * bw, [r["mace_fit"] for r in rows], width=bw, color="#f59e0b", edgecolor="#0f172a", lw=0.45, label="MACE-only")
-    ax_a.bar(x + 0.5 * bw, [r["exp_fit"] for r in rows], width=bw, color="#2563eb", edgecolor="#0f172a", lw=0.45, label="Exp-only BOSS")
-    ax_a.bar(x + 1.5 * bw, [r["joint_fit"] for r in rows], width=bw, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="Joint BOSS+MACE")
+    ax_a.bar(x - 1.5 * bw, [r["init_fit"] for r in rows], width=bw, color="#94a3b8", edgecolor="#0f172a", lw=0.45, label="Initial")
+    ax_a.bar(x - 0.5 * bw, [r["mace_fit"] for r in rows], width=bw, color="#f59e0b", edgecolor="#0f172a", lw=0.45, label="MACE-D3 only")
+    ax_a.bar(x + 0.5 * bw, [r["exp_fit"] for r in rows], width=bw, color="#2563eb", edgecolor="#0f172a", lw=0.45, label="XPD/PhD only")
+    ax_a.bar(x + 1.5 * bw, [r["joint_fit"] for r in rows], width=bw, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="XPD/PhD + MACE-D3")
     ax_a.axhline(0.0, color="#0f172a", lw=0.7)
     ax_a.set_xticks(x); ax_a.set_xticklabels(labels, fontsize=6.4)
     ax_a.set_ylim(-0.48, 1.12)
     ax_a.set_ylabel("Experimental agreement (r or 1−R_SI)", fontsize=8.4)
-    ax_a.set_title("(a) Experimental Fit Quality Across All 8 Real Systems", fontweight="bold", fontsize=9.2, pad=7)
+    ax_a.set_title("(a) Experimental agreement", fontweight="bold", fontsize=9.2, pad=7)
     ax_a.legend(fontsize=6.4, loc="lower right", ncol=2, frameon=True, framealpha=0.95)
     ax_a.grid(axis="y", alpha=0.22)
 
-    # (b) Structural Error vs. Literature (clipped display at 60% with exact annotations for extreme drift)
-    ax_b = fig.add_axes([0.556, 0.540, 0.416, 0.340])
+    # (b) Structural deviation from literature
+    ax_b = fig.add_axes([0.556, 0.562, 0.416, 0.368])
     em_v = [r["err_mace_pct"] for r in rows]
     ee_v = [r["err_exp_pct"] for r in rows]
     ej_v = [r["err_joint_pct"] for r in rows]
     bw3 = 0.25
     cap = 65.0
-    ax_b.bar(x - bw3, np.minimum(em_v, cap), width=bw3, color="#f59e0b", edgecolor="#0f172a", lw=0.45, label="MACE-only")
-    ax_b.bar(x, np.minimum(ee_v, cap), width=bw3, color="#2563eb", edgecolor="#0f172a", lw=0.45, label="Exp-only BOSS")
-    ax_b.bar(x + bw3, np.minimum(ej_v, cap), width=bw3, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="Joint BOSS+MACE")
+    ax_b.bar(x - bw3, np.minimum(em_v, cap), width=bw3, color="#f59e0b", edgecolor="#0f172a", lw=0.45, label="MACE-D3 only")
+    ax_b.bar(x, np.minimum(ee_v, cap), width=bw3, color="#2563eb", edgecolor="#0f172a", lw=0.45, label="XPD/PhD only")
+    ax_b.bar(x + bw3, np.minimum(ej_v, cap), width=bw3, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="XPD/PhD + MACE-D3")
     for i in range(len(rows)):
         if ee_v[i] > cap:
             ax_b.text(x[i], cap - 2.0, f"{ee_v[i]:.0f}%", ha="center", va="top", fontsize=5.2, color="white", fontweight="bold")
@@ -1096,30 +1083,30 @@ def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
             ax_b.text(x[i] + bw3, cap - 2.0, f"{ej_v[i]:.0f}%", ha="center", va="top", fontsize=5.2, color="white", fontweight="bold")
     ax_b.set_xticks(x); ax_b.set_xticklabels(labels, fontsize=6.4)
     ax_b.set_ylim(0.0, 74.0)
-    ax_b.set_ylabel("Mean |param − lit| / |lit| (%, cap 65%)", fontsize=8.2)
-    ax_b.set_title("(b) Structural Drift vs. Literature (Lower = Better)", fontweight="bold", fontsize=9.2, pad=7)
+    ax_b.set_ylabel("Mean |p − p_lit| / |p_lit| (%)", fontsize=8.2)
+    ax_b.set_title("(b) Mean structural deviation from literature", fontweight="bold", fontsize=9.2, pad=7)
     ax_b.legend(fontsize=6.4, loc="upper left", frameon=True, framealpha=0.95)
     ax_b.grid(axis="y", alpha=0.22)
 
-    # (c) Wall-Time per Optimization Loop
-    ax_c = fig.add_axes([0.148, 0.088, 0.235, 0.340])
+    # (c) Wall-clock time per refinement
+    ax_c = fig.add_axes([0.148, 0.088, 0.235, 0.368])
     ws = [r["wall_s"] for r in rows]
     cols_c = ["#7c3aed" if r["modality"] == "2D+PhD" else ("#2563eb" if r["modality"] == "2D Stereo" else "#0f766e") for r in rows]
     ax_c.barh(x, ws, color=cols_c, edgecolor="#0f172a", lw=0.5, height=0.62)
     for i, r in enumerate(rows):
-        ax_c.text(ws[i] + 8.0, x[i], f"{ws[i]:.0f}s ({r['n_evals']} ev)", va="center", ha="left", fontsize=6.2, fontweight="bold", color="#0f172a")
+        ax_c.text(ws[i] + 8.0, x[i], f"{ws[i]:.0f} s ({r['n_evals']})", va="center", ha="left", fontsize=6.2, fontweight="bold", color="#0f172a")
     ax_c.set_yticks(x); ax_c.set_yticklabels([r["label"].replace("\n", " ") for r in rows], fontsize=6.5)
     ax_c.invert_yaxis()
     ax_c.set_xlim(0.0, max(ws) * 1.36)
-    ax_c.set_xlabel("Joint BOSS + MACE wall time (s)", fontsize=8.2)
-    ax_c.set_title("(c) Total Optimization Wall Time", fontweight="bold", fontsize=9.2, pad=7)
+    ax_c.set_xlabel("Wall time (s)", fontsize=8.2)
+    ax_c.set_title("(c) Refinement wall time", fontweight="bold", fontsize=9.2, pad=7)
     ax_c.grid(axis="x", alpha=0.22)
 
-    # (d) Clean Summary Table (all 8 systems)
-    ax_d = fig.add_axes([0.424, 0.088, 0.552, 0.340])
+    # (d) Summary table
+    ax_d = fig.add_axes([0.424, 0.088, 0.552, 0.368])
     ax_d.axis("off")
-    ax_d.set_title("(d) Recovered Geometry vs. Literature Across All 8 Real-Experiment Systems", fontweight="bold", fontsize=9.2, pad=7)
-    col_labels = ["System", "Params", "Literature", "Exp-Only", "Joint BOSS+MACE", "Fit (Init→Joint)"]
+    ax_d.set_title("(d) Recovered geometry vs. literature", fontweight="bold", fontsize=9.2, pad=7)
+    col_labels = ["System", "Parameters", "Literature", "XPD/PhD only", "+ MACE-D3", "Fit (init→ref.)"]
     cell_text = []
     for r in rows:
         cell_text.append([
