@@ -454,7 +454,7 @@ def _run_cofe(ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray
     print("\n=== [COFE] CO/Fe(001) C 1s / O 1s Polar XPD (Saiki 1989, 1202 eV, 1D Polar) ===", flush=True)
     tau_lit, zc_lit = 53.19, 0.2169
     tau_init, zc_init = 10.0, 0.50
-    e_scale, lam = 1.00, 0.20
+    e_scale, lam = 1.00, 0.05
 
     if not b_ps.DATA_COFE_TXT.exists():
         eg = json.loads((OUT_DIR / "experimental_grounded.json").read_text(encoding="utf-8"))
@@ -657,150 +657,295 @@ def _run_sbag(ref: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray
     }
 
 
-def plot_5modalities_figure(res_all: dict[str, Any]) -> None:
-    mp = np.load(MAPS_CACHE)
-    keys = ("ws2", "mos2", "coni", "cofe", "sbag")
-    fig = plt.figure(figsize=(17.2, 20.5), dpi=180)
+def _build_tmdc_on_au111_vesta(
+    metal: str,
+    a_A: float,
+    z_s: float,
+    *,
+    z_m_au: float = 3.20,
+    radius_A: float = 6.0,
+) -> dict[str, Any]:
+    """Build 2H-MS2 monolayer on 2-layer Au(111) slab for VESTA context rendering."""
+    a_au = 4.078
+    d_nn = a_au / math.sqrt(2.0)
+    d_z = a_au / math.sqrt(3.0)
+    a1_au = np.array([d_nn, 0.0, 0.0])
+    a2_au = np.array([0.5 * d_nn, 0.5 * math.sqrt(3.0) * d_nn, 0.0])
+    abc_sh = (a1_au + a2_au) / 3.0
+
+    a1 = np.array([float(a_A), 0.0, 0.0])
+    a2 = np.array([0.5 * float(a_A), 0.5 * math.sqrt(3.0) * float(a_A), 0.0])
+    bs = (a1 + a2) / 3.0
+
+    pos: list[np.ndarray] = []
+    syms: list[str] = []
+    for n1 in range(-4, 5):
+        for n2 in range(-4, 5):
+            rc = n1 * a1 + n2 * a2
+            for p, s in (
+                (rc, metal),
+                (rc + bs + np.array([0.0, 0.0, float(z_s)]), "S"),
+                (rc + bs + np.array([0.0, 0.0, -float(z_s)]), "S"),
+            ):
+                if math.hypot(p[0], p[1]) <= radius_A:
+                    pos.append(p.copy()); syms.append(s)
+    em_idx = min(
+        (i for i, s in enumerate(syms) if s == metal),
+        key=lambda i: math.hypot(pos[i][0], pos[i][1]),
+    )
+    for lyr in range(2):
+        sh = (lyr % 3) * abc_sh
+        z_l = -float(z_m_au) - lyr * d_z
+        for i in range(-4, 5):
+            for j in range(-4, 5):
+                p = i * a1_au + j * a2_au + sh
+                p[2] = z_l
+                if math.hypot(p[0], p[1]) <= radius_A:
+                    pos.append(p.copy()); syms.append("Au")
+
+    zmap = {"Mo": 42, "W": 74, "S": 16, "Au": 79}
+    return {
+        "positions": np.asarray(pos, dtype=np.float64),
+        "symbols": syms,
+        "z_atomic": np.array([zmap[s] for s in syms], dtype=np.int32),
+        "emitter_index": int(em_idx),
+    }
+
+
+def _build_vesta_obj(kind: str, p0: float, p1: float) -> tuple[Any, float, float, str]:
+    """Build VESTA cluster dict/Cluster for (kind, p0, p1) with bulk context + caption."""
+    if kind == "ws2":
+        return _build_tmdc_on_au111_vesta("W", p0, p1, z_m_au=3.20, radius_A=6.0), 18.0, -36.0, f"a={p0:.3f} Å, z_S={p1:.3f} Å"
+    if kind == "mos2":
+        return _build_tmdc_on_au111_vesta("Mo", p0, p1, z_m_au=3.20, radius_A=6.0), 18.0, -36.0, f"a={p0:.3f} Å, z_S={p1:.3f} Å"
+    if kind == "coni":
+        return b_phd._build_coni100_geom(p0, p1, radius_A=5.8, l_max=6), 14.0, -35.0, f"d_C-Ni={p0:.3f} Å, d_C-O={p1:.3f} Å"
+    if kind == "cofe":
+        return b_ps._build_cofe001(p0, p1, radius_A=4.5, l_max=10), 12.0, -35.0, f"τ={p0:.1f}°, z_C={p1:.3f} Å"
+    return b_ext._build_sbag111(p0, p1, radius_A=6.5, l_max=6), 16.0, -35.0, f"Δz_Sb={p0:+.3f} Å, V₀={p1:.2f} eV"
+
+
+def _make_cutaway(v_obj: Any, y_half: float = 2.6) -> dict[str, Any]:
+    if isinstance(v_obj, dict):
+        pos = v_obj["positions"]
+        syms = v_obj["symbols"]
+        za = v_obj["z_atomic"]
+        em = int(v_obj["emitter_index"])
+    else:
+        pos = np.asarray(v_obj.positions, dtype=np.float64)
+        syms = list(v_obj.symbols)
+        za = np.asarray([int(v_obj.species[int(v_obj.species_ids[i])].z_atomic) for i in range(len(syms))], dtype=np.int32)
+        em = int(v_obj.emitter_index)
+    keep = np.where(np.abs(pos[:, 1] - pos[em, 1]) <= y_half)[0]
+    if em not in keep:
+        keep = np.sort(np.append(keep, em))
+    new_em = int(np.where(keep == em)[0][0])
+    return {
+        "positions": pos[keep],
+        "symbols": [syms[int(i)] for i in keep],
+        "z_atomic": za[keep],
+        "emitter_index": new_em,
+    }
+
+
+def _annotate_123(ax: Any, p1: list[float], p2: list[float], p3: list[float]) -> None:
+    """Plot numbered 1 (Init) -> 2 (Exp-Only) -> 3 (Joint) trajectory arrows."""
+    ax.annotate("", xy=(p2[0], p2[1]), xytext=(p1[0], p1[1]), arrowprops=dict(arrowstyle="->", color="#2563eb", lw=1.25, ls="--"))
+    ax.annotate("", xy=(p3[0], p3[1]), xytext=(p2[0], p2[1]), arrowprops=dict(arrowstyle="->", color="#ef4444", lw=1.45))
+    for num, pt, col, fc, sz in (
+        ("1", p1, "#0f172a", "#f8fafc", 110),
+        ("2", p2, "white", "#2563eb", 115),
+        ("3", p3, "white", "#dc2626", 135),
+    ):
+        ax.scatter([pt[0]], [pt[1]], s=sz, c=fc, marker="o", edgecolor="#0f172a", lw=0.9, zorder=6)
+        ax.text(pt[0], pt[1], num, ha="center", va="center", fontsize=6.4, fontweight="bold", color=col, zorder=7)
+
+
+def _out_name_for(kind: str) -> str:
+    return {
+        "ws2": "fig_boss_mlip_ws2.png",
+        "mos2": "fig_boss_mlip_mos2.png",
+        "coni": "fig_boss_mlip_coni100.png",
+        "cofe": "fig_boss_mlip_cofe001.png",
+        "sbag": "fig_boss_mlip_sbag111.png",
+    }[kind]
+
+
+def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
+    """Full 3-row publication audit figure matching structure-optimization-grounding.md."""
+    sc = d["scores"]
+    is_2d = kind in ("ws2", "mos2")
+    fig = plt.figure(figsize=(16.6, 12.6), dpi=180)
     fig.suptitle(
-        "Complete BOSS + MACE-MP-0+D3 Optimization Across All 5 Remaining Experimental Modalities\n"
-        "(Exp Fit  |  MACE-MP-0+D3 Landscape  |  Exp-vs-MLIP Pareto Front  |  VESTA 3D Joint-Optimized Structure)",
-        fontsize=12.6, fontweight="bold", y=0.986,
+        f"{d['system']} — Full 3-Row BOSS + MACE-MP-0+D3 Audit\n"
+        f"1: Init ({d['init'][0]:.2f}, {d['init'][1]:.2f})  →  "
+        f"2: Exp-Only ({d['exp_only'][0]:.2f}, {d['exp_only'][1]:.2f})  →  "
+        f"3: Joint ({d['joint'][0]:.2f}, {d['joint'][1]:.2f})   |   "
+        f"Lit ({d['lit'][0]:.2f}, {d['lit'][1]:.2f})",
+        fontsize=12.0, fontweight="bold", y=0.976,
     )
 
-    col_x = [0.052, 0.296, 0.540, 0.760]
-    col_w = [0.194, 0.178, 0.176, 0.212]
-    row_h = 0.140
-    row_ys = [0.778, 0.596, 0.414, 0.232, 0.050]
+    # ── Row 1: Experimental Data, Init, Joint, Residual ──
+    y1, h1 = 0.672, 0.228
+    if is_2d:
+        th, ph = mp[f"{kind}_th"], mp[f"{kind}_ph"]
+        exp_m, init_m, opt_m = mp[f"{kind}_exp"], mp[f"{kind}_init"], mp[f"{kind}_opt"]
+        diff_m = np.where(np.isfinite(exp_m), np.abs(opt_m - exp_m), np.nan)
+        r_1d = np.tan(np.radians(th / 2.0))
+        ph_e = np.radians(np.append(ph, 360.0))
+        PM, RM = np.meshgrid(ph_e, r_1d)
+        vmax = max(float(np.nanpercentile(np.abs(exp_m[np.isfinite(exp_m)]), 97)), 1e-3)
+        xs = [0.068, 0.282, 0.496, 0.710]
+        wp = 0.175
+        specs = (
+            (xs[0], exp_m, "RdBu_r", -vmax, vmax, f"(a) Measured Exp 2D Map\n[{d['system'].split()[0]}]"),
+            (xs[1], init_m, "RdBu_r", -vmax, vmax, f"(b) 1: Initial Guess\n[r={sc['init']['r_corr']:+.3f}, R={sc['init']['r_loss']:.3f}]"),
+            (xs[2], opt_m, "RdBu_r", -vmax, vmax, f"(c) 3: Joint BOSS+MACE\n[r={sc['joint']['r_corr']:+.3f}, R={sc['joint']['r_loss']:.3f}]"),
+            (xs[3], diff_m, "magma", 0.0, 1.3 * vmax, "(d) |χ_Joint − χ_Exp|\n(measured sector)"),
+        )
+        pcm0 = pcm3 = None
+        for xi, gm, cm, lo, hi, ttl in specs:
+            ax = fig.add_axes([xi, y1, wp, h1], projection="polar")
+            ax.set_facecolor("#e5e7eb")
+            ge = np.hstack([gm, gm[:, :1]])
+            pcm = ax.pcolormesh(PM, RM, np.ma.masked_invalid(ge), shading="gouraud", cmap=cm, vmin=lo, vmax=hi)
+            ax.set_theta_zero_location("N"); ax.set_theta_direction(-1)
+            ax.set_rlim(0.0, math.tan(math.radians(71.0 / 2.0)))
+            ax.set_rticks([math.tan(math.radians(t / 2.0)) for t in (30.0, 60.0)])
+            ax.set_yticklabels(["30°", "60°"], fontsize=6.0, color="#334155")
+            ax.set_xticks(np.radians([0, 90, 180, 270])); ax.set_xticklabels(["0°", "90°", "180°", "270°"], fontsize=6.6)
+            ax.grid(True, ls="--", lw=0.5, alpha=0.45, color="#64748b")
+            ax.set_title(ttl, fontweight="bold", fontsize=8.4, pad=7)
+            if xi == xs[0]:
+                pcm0 = pcm
+            elif xi == xs[3]:
+                pcm3 = pcm
+        cax0 = fig.add_axes([0.044, y1 + 0.025, 0.010, h1 - 0.05])
+        cb0 = fig.colorbar(pcm0, cax=cax0); cb0.set_label("χ(θ, φ)", fontsize=7.6)
+        cb0.ax.yaxis.set_ticks_position("left"); cb0.ax.yaxis.set_label_position("left")
+        cax3 = fig.add_axes([0.922, y1 + 0.025, 0.010, h1 - 0.05])
+        cb3 = fig.colorbar(pcm3, cax=cax3); cb3.set_label("|Δχ|", fontsize=7.6)
+    else:
+        xv = mp[f"{kind}_x"]
+        ye, yi, yx, yo = mp[f"{kind}_exp"], mp[f"{kind}_init"], mp[f"{kind}_exp_opt"], mp[f"{kind}_opt"]
+        xlbl = {"coni": "Kinetic energy E_k (eV)", "cofe": "Polar angle θ (°)", "sbag": "Azimuth φ (°)"}[kind]
+        ax_l = fig.add_axes([0.068, y1, 0.450, h1])
+        ax_l.plot(xv, ye, "o-", color="#0f172a", lw=1.6, ms=3.4, label="Experiment")
+        ax_l.plot(xv, yi, ":", color="#64748b", lw=1.4, label=f"1: Init (r={sc['init']['r_corr']:+.2f}, R={sc['init']['r_loss']:.2f})")
+        ax_l.plot(xv, yx, "--", color="#2563eb", lw=1.4, label=f"2: Exp-only (r={sc['exp_only']['r_corr']:+.2f}, R={sc['exp_only']['r_loss']:.2f})")
+        ax_l.plot(xv, yo, "-", color="#dc2626", lw=1.7, label=f"3: Joint BOSS+MACE (r={sc['joint']['r_corr']:+.2f}, R={sc['joint']['r_loss']:.2f})")
+        ax_l.set_xlabel(xlbl, fontsize=8.4); ax_l.set_ylabel("χ / Normalized Intensity", fontsize=8.4)
+        ax_l.set_title(f"(a) Experimental Fit Comparison ({d['loss_name']}: {sc['init']['r_loss']:.3f} → {sc['joint']['r_loss']:.3f})", fontweight="bold", fontsize=8.8, pad=6)
+        ax_l.legend(fontsize=6.8, loc="best", ncol=2, frameon=True, framealpha=0.94); ax_l.grid(alpha=0.22)
 
-    for ri, k in enumerate(keys):
-        d = res_all[k]
-        y0 = row_ys[ri]
-        sc = d["scores"]
+        ax_r = fig.add_axes([0.585, y1, 0.375, h1])
+        ax_r.axhline(0.0, color="#0f172a", lw=0.8)
+        ax_r.plot(xv, yi - ye, ":", color="#64748b", lw=1.3, label="1: Init − Exp")
+        ax_r.plot(xv, yx - ye, "--", color="#2563eb", lw=1.3, label="2: Exp-only − Exp")
+        ax_r.plot(xv, yo - ye, "-", color="#dc2626", lw=1.5, label="3: Joint − Exp")
+        ax_r.set_xlabel(xlbl, fontsize=8.4); ax_r.set_ylabel("Residual (Sim − Exp)", fontsize=8.4)
+        ax_r.set_title("(b) Signed Residual Audit Across Full Scan Range", fontweight="bold", fontsize=8.8, pad=6)
+        ax_r.legend(fontsize=6.8, loc="best", frameon=True, framealpha=0.94); ax_r.grid(alpha=0.22)
 
-        # Col 1: Experimental data + fits
-        if k in ("ws2", "mos2"):
-            ax1 = fig.add_axes([col_x[0], y0, col_w[0], row_h], projection="polar")
-            th, ph = mp[f"{k}_th"], mp[f"{k}_ph"]
-            opt_m = mp[f"{k}_opt"]
-            exp_m = mp[f"{k}_exp"]
-            # Display Joint-opt stereo map masked gently? Better: show FULL Joint map + red contour of measured sector edge!
-            r_1d = np.tan(np.radians(th / 2.0))
-            ph_e = np.radians(np.append(ph, 360.0))
-            g_e = np.hstack([opt_m, opt_m[:, :1]])
-            PM, RM = np.meshgrid(ph_e, r_1d)
-            vmax = max(float(np.nanpercentile(np.abs(opt_m), 97)), 1e-3)
-            ax1.pcolormesh(PM, RM, g_e, shading="gouraud", cmap="RdBu_r", vmin=-vmax, vmax=vmax)
-            mask_f = np.isfinite(exp_m).astype(np.float64)
-            m_e = np.hstack([mask_f, mask_f[:, :1]])
-            ax1.contour(PM, RM, m_e, levels=[0.5], colors=["#0f172a"], linewidths=0.85, linestyles="--")
-            ax1.set_theta_zero_location("N"); ax1.set_theta_direction(-1)
-            ax1.set_rlim(0.0, math.tan(math.radians(71.0 / 2.0)))
-            ax1.set_rticks([math.tan(math.radians(t / 2.0)) for t in (30.0, 60.0)])
-            ax1.set_yticklabels(["30°", "60°"], fontsize=5.6, color="#334155")
-            ax1.set_xticks(np.radians([0, 90, 180, 270])); ax1.set_xticklabels(["0°", "90°", "180°", "270°"], fontsize=6.0)
-            ax1.set_title(
-                f"{d['system']} — Joint Map\n[r: {sc['init']['r_corr']:+.2f}→{sc['joint']['r_corr']:+.2f}, exp {sc['exp_only']['r_corr']:+.2f}]",
-                fontsize=7.6, fontweight="bold", pad=6,
-            )
-        else:
-            ax1 = fig.add_axes([col_x[0], y0, col_w[0], row_h])
-            xv = mp[f"{k}_x"]
-            ax1.plot(xv, mp[f"{k}_exp"], "o-", color="#0f172a", lw=1.2, ms=2.4, label="Exp")
-            ax1.plot(xv, mp[f"{k}_init"], ":", color="#94a3b8", lw=1.1, label=f"Init ({sc['init']['r_corr']:+.2f})")
-            ax1.plot(xv, mp[f"{k}_exp_opt"], "--", color="#2563eb", lw=1.1, label=f"Exp-only ({sc['exp_only']['r_corr']:+.2f})")
-            ax1.plot(xv, mp[f"{k}_opt"], "-", color="#dc2626", lw=1.4, label=f"Joint ({sc['joint']['r_corr']:+.2f})")
-            xlbl = {"coni": "Kinetic energy E_k (eV)", "cofe": "Polar angle θ (°)", "sbag": "Azimuth φ (°)"}[k]
-            ax1.set_xlabel(xlbl, fontsize=7.4)
-            ax1.set_ylabel("χ / Norm. I", fontsize=7.4)
-            ax1.set_title(
-                f"{d['system']}\n[{d['loss_name']}: {sc['init']['r_loss']:.2f}→{sc['joint']['r_loss']:.2f}]",
-                fontsize=7.6, fontweight="bold", pad=5,
-            )
-            ax1.legend(fontsize=5.3, loc="best", ncol=2, frameon=True, framealpha=0.92)
-            ax1.tick_params(labelsize=6.6); ax1.grid(alpha=0.22)
+    # ── Row 2: MACE Landscape | Joint BOSS GP Contour (1->2->3) | Pareto Front ──
+    y2, h2 = 0.354, 0.228
+    ax_e = fig.add_axes([0.068, y2, 0.232, h2])
+    if "mlip_grid" in d:
+        mg = d["mlip_grid"]
+        gx, gy, de = np.asarray(mg["x"]), np.asarray(mg["y"]), np.asarray(mg["de"])
+        GX, GY = np.meshgrid(gx, gy, indexing="ij")
+        cf_e = ax_e.contourf(GX, GY, np.clip(de, 0.0, max(float(np.percentile(de, 92)), 1e-6)), levels=20, cmap="magma_r")
+        cax_e = fig.add_axes([0.306, y2, 0.009, h2])
+        cbe = fig.colorbar(cf_e, cax=cax_e); cbe.set_label(f"ΔE ({d['energy_unit']})", fontsize=7.4)
+        ax_e.scatter([d["mace_only"][0]], [d["mace_only"][1]], s=65, c="#f59e0b", marker="^", edgecolor="#0f172a", zorder=5, label="MACE min")
+        ax_e.scatter([d["lit"][0]], [d["lit"][1]], s=60, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit")
+        _annotate_123(ax_e, d["init"], d["exp_only"], d["joint"])
+        ax_e.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
+        ax_e.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=8.2)
+        ax_e.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92)
+    else:
+        mc = d["mlip_curve"]
+        ax_e.plot(mc["x"], mc["de"], "-o", color="#7c3aed", lw=1.7, ms=4.0, label="MACE ΔE")
+        ax_e.axvline(d["init"][0], color="#64748b", ls=":", lw=1.2, label=f"1: Init {d['init'][0]:+.2f}")
+        ax_e.axvline(d["exp_only"][0], color="#2563eb", ls="--", lw=1.2, label=f"2: Exp-only {d['exp_only'][0]:+.2f}")
+        ax_e.axvline(d["joint"][0], color="#dc2626", ls="-", lw=1.5, label=f"3: Joint {d['joint'][0]:+.2f}")
+        ax_e.axvline(d["lit"][0], color="#16a34a", ls="-.", lw=1.3, label=f"Lit {d['lit'][0]:+.2f}")
+        ax_e.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
+        ax_e.set_ylabel(f"ΔE ({d['energy_unit']})", fontsize=8.2)
+        ax_e.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92)
+    ax_e.set_title("(e) MACE-MP-0+D3 Energy Landscape", fontweight="bold", fontsize=8.6, pad=6)
+    ax_e.grid(alpha=0.22)
 
-        # Col 2: MACE-MP-0+D3 surface / curve + 5 markers
-        ax2 = fig.add_axes([col_x[1], y0, col_w[1], row_h])
-        if "mlip_grid" in d:
-            mg = d["mlip_grid"]
-            gx, gy, de = np.asarray(mg["x"]), np.asarray(mg["y"]), np.asarray(mg["de"])
-            GX, GY = np.meshgrid(gx, gy, indexing="ij")
-            vmax_de = max(float(np.percentile(de, 90)), 1e-6)
-            cf = ax2.contourf(GX, GY, np.clip(de, 0.0, vmax_de), levels=18, cmap="magma_r")
-            cax = fig.add_axes([col_x[1] + col_w[1] + 0.005, y0, 0.008, row_h])
-            cb = fig.colorbar(cf, cax=cax)
-            cb.ax.tick_params(labelsize=5.8)
-            cb.set_label(f"ΔE ({d['energy_unit']})", fontsize=6.4, labelpad=1.5)
-            ax2.scatter([d["init"][0]], [d["init"][1]], s=40, c="#cbd5e1", marker="s", edgecolor="#0f172a", zorder=4, label="Init")
-            ax2.scatter([d["mace_only"][0]], [d["mace_only"][1]], s=54, c="#f59e0b", marker="^", edgecolor="#0f172a", zorder=5, label="MACE")
-            ax2.scatter([d["exp_only"][0]], [d["exp_only"][1]], s=52, c="#2563eb", marker="o", edgecolor="white", zorder=5, label="Exp-only")
-            ax2.annotate("", xy=(d["joint"][0], d["joint"][1]), xytext=(d["init"][0], d["init"][1]), arrowprops=dict(arrowstyle="->", color="#ef4444", lw=1.2))
-            ax2.scatter([d["joint"][0]], [d["joint"][1]], s=105, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="Joint")
-            ax2.scatter([d["lit"][0]], [d["lit"][1]], s=46, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit")
-            ax2.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=7.3)
-            ax2.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=7.3)
-            ax2.legend(fontsize=5.0, loc="best", ncol=2, frameon=True, framealpha=0.92)
-        else:
-            mc = d["mlip_curve"]
-            ax2.plot(mc["x"], mc["de"], "-o", color="#7c3aed", lw=1.6, ms=3.5, label="MACE ΔE")
-            ax2.axvline(d["init"][0], color="#94a3b8", ls=":", lw=1.1, label=f"Init {d['init'][0]:+.2f}")
-            ax2.axvline(d["exp_only"][0], color="#2563eb", ls="--", lw=1.1, label=f"Exp {d['exp_only'][0]:+.2f}")
-            ax2.axvline(d["joint"][0], color="#dc2626", ls="-", lw=1.4, label=f"Joint {d['joint'][0]:+.2f}")
-            ax2.axvline(d["lit"][0], color="#16a34a", ls="-.", lw=1.2, label=f"Lit {d['lit'][0]:+.2f}")
-            ax2.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=7.3)
-            ax2.set_ylabel(f"ΔE ({d['energy_unit']})", fontsize=7.3)
-            ax2.legend(fontsize=5.1, loc="best", frameon=True, framealpha=0.92)
-        ax2.set_title("MACE-MP-0+D3 Energy Landscape", fontsize=7.7, fontweight="bold", pad=5)
-        ax2.tick_params(labelsize=6.6); ax2.grid(alpha=0.22)
+    s = d["boss_surrogate"]
+    g0, g1 = np.asarray(s["grid_2d_axes"][0]), np.asarray(s["grid_2d_axes"][1])
+    mu2 = np.asarray(s["mu_2d"]); Xo = np.asarray(s["X_obs"])
+    GG0, GG1 = np.meshgrid(g0, g1, indexing="ij")
+    ax_g = fig.add_axes([0.394, y2, 0.222, h2])
+    cf_g = ax_g.contourf(GG0, GG1, mu2, levels=20, cmap="viridis_r")
+    cax_g = fig.add_axes([0.622, y2, 0.009, h2])
+    cbg = fig.colorbar(cf_g, cax=cax_g); cbg.set_label("Joint J_total", fontsize=7.4)
+    ax_g.scatter(Xo[:, 0], Xo[:, 1], s=20, c="white", edgecolor="#0f172a", lw=0.55, alpha=0.85)
+    ax_g.scatter([d["lit"][0]], [d["lit"][1]], s=58, c="#22c55e", marker="D", edgecolor="#0f172a", zorder=5, label="Lit")
+    _annotate_123(ax_g, d["init"], d["exp_only"], d["joint"])
+    ax_g.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
+    ax_g.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=8.2)
+    ax_g.set_title("(f) Joint BOSS GP Contour (1→2→3)", fontweight="bold", fontsize=8.6, pad=6)
+    ax_g.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92); ax_g.grid(alpha=0.22)
 
-        # Col 3: Exp vs MLIP Pareto Front
-        ax3 = fig.add_axes([col_x[2], y0, col_w[2], row_h])
-        tr = d["trace"]
-        de_tr = np.array([t["delta_e"] for t in tr])
-        rx_tr = np.array([t["r_exp"] for t in tr])
-        ax3.scatter(de_tr, rx_tr, s=22, c="#cbd5e1", edgecolor="#475569", lw=0.45, label="BOSS evals")
-        pf = sorted(d["pareto_indices"], key=lambda idx: de_tr[idx])
-        if pf:
-            ax3.plot(de_tr[pf], rx_tr[pf], "-o", color="#0f172a", lw=1.4, ms=3.8, label="Pareto front")
-        ax3.scatter([d["joint_de"]], [sc["joint"]["r_loss"]], s=95, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="Joint")
-        ax3.scatter([d["exp_only_de"]], [sc["exp_only"]["r_loss"]], s=42, c="#2563eb", marker="o", edgecolor="white", zorder=5, label="Exp-only")
-        ax3.set_xlabel(f"ΔE_MLIP ({d['energy_unit']})", fontsize=7.3)
-        ax3.set_ylabel(f"{d['loss_name']} (lower = better)", fontsize=7.3)
-        ax3.set_title(f"Exp vs. MLIP Pareto ({d['n_evals']} ev, {d['boss_wall_s']:.0f}s)", fontsize=7.7, fontweight="bold", pad=5)
-        ax3.legend(fontsize=5.2, loc="best", frameon=True, framealpha=0.92)
-        ax3.tick_params(labelsize=6.6); ax3.grid(alpha=0.22)
+    ax_p = fig.add_axes([0.716, y2, 0.244, h2])
+    tr = d["trace"]
+    de_tr = np.array([t["delta_e"] for t in tr])
+    rx_tr = np.array([t["r_exp"] for t in tr])
+    ax_p.scatter(de_tr, rx_tr, s=26, c="#cbd5e1", edgecolor="#475569", lw=0.5, label="BOSS evals")
+    pf = sorted(d["pareto_indices"], key=lambda idx: de_tr[idx])
+    if pf:
+        ax_p.plot(de_tr[pf], rx_tr[pf], "-o", color="#0f172a", lw=1.6, ms=4.2, label="Pareto front")
+    ax_p.scatter([d["exp_only_de"]], [sc["exp_only"]["r_loss"]], s=60, c="#2563eb", marker="o", edgecolor="#0f172a", zorder=5, label="2: Exp-only")
+    ax_p.scatter([d["joint_de"]], [sc["joint"]["r_loss"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="3: Joint")
+    ax_p.set_xlabel(f"ΔE_MLIP ({d['energy_unit']})", fontsize=8.2)
+    ax_p.set_ylabel(f"{d['loss_name']} (lower = better)", fontsize=8.2)
+    ax_p.set_title(f"(g) Exp vs. MLIP Pareto (λ_E={d['lambda_e']:.2f}, {d['boss_wall_s']:.0f}s)", fontweight="bold", fontsize=8.6, pad=6)
+    ax_p.legend(fontsize=6.4, loc="best", frameon=True, framealpha=0.92); ax_p.grid(alpha=0.22)
 
-        # Col 4: VESTA 3D render of Joint-optimized structure
-        ax4 = fig.add_axes([col_x[3], y0, col_w[3], row_h])
-        p0, p1 = d["joint"]
-        if k == "ws2":
-            cl_v = b_ext._build_ws2(p0, p1, radius_A=5.8, l_max=10)
-            elev, azim = 20.0, -35.0
-        elif k == "mos2":
-            cl_v = b_ps._build_mos2(p0, p1, radius_A=6.2, l_max=10)
-            elev, azim = 20.0, -35.0
-        elif k == "coni":
-            cl_v = b_phd._build_coni100_geom(p0, p1, radius_A=5.8, l_max=6)
-            elev, azim = 14.0, -35.0
-        elif k == "cofe":
-            cl_v = b_ps._build_cofe001(p0, p1, radius_A=4.5, l_max=10)
-            elev, azim = 12.0, -35.0
-        else:
-            cl_v = b_ext._build_sbag111(p0, p1, radius_A=6.5, l_max=6)
-            elev, azim = 16.0, -35.0
+    # ── Row 3: 1: Init VESTA | 3: Joint VESTA (with bulk/substrate) | Edge-On Cutaway ──
+    y3, h3 = 0.042, 0.236
+    vi, elev_v, azim_v, lbl_i = _build_vesta_obj(kind, d["init"][0], d["init"][1])
+    vo, _, _, lbl_o = _build_vesta_obj(kind, d["joint"][0], d["joint"][1])
+    vc = _make_cutaway(vo, y_half=2.6)
+    dp0 = d["joint"][0] - d["init"][0]
+    dp1 = d["joint"][1] - d["init"][1]
+    cut_note = {
+        "ws2": f"z_S={d['joint'][1]:.3f} Å (lit 1.571), Au(111) bulk below",
+        "mos2": f"z_S={d['joint'][1]:.3f} Å (lit 1.585), Au(111) bulk below",
+        "coni": f"d_C-Ni={d['joint'][0]:.3f} Å, d_C-O={d['joint'][1]:.3f} Å",
+        "cofe": f"τ={d['joint'][0]:.1f}° (lit 53.2°), z_C={d['joint'][1]:.3f} Å",
+        "sbag": f"Δz_Sb={d['joint'][0]:+.3f} Å (lit +0.05 Å)",
+    }[kind]
+
+    for xi, wv, v_cl, el, az, ttl in (
+        (0.062, 0.272, vi, elev_v, azim_v, f"(h) 1: Initial Structure\n[{lbl_i}]"),
+        (0.368, 0.272, vo, elev_v, azim_v, f"(i) 3: Joint BOSS+MACE Structure\n[{lbl_o} | Δ=({dp0:+.2f}, {dp1:+.2f})]"),
+        (0.674, 0.286, vc, 4.0, -90.0, f"(j) Edge-On Cutaway\n[{cut_note}]"),
+    ):
+        axv = fig.add_axes([xi, y3, wv, h3])
         kvs.render_vesta_panel(
-            ax4, cl_v, elev_deg=elev, azim_deg=azim, width=680, height=440,
+            axv, v_cl, elev_deg=el, azim_deg=az, width=760, height=500,
             supersample=2, show_bonds=True, show_emitter=True, show_legend=True,
             atom_radius_scale=0.84, bond_radius_scale=0.76,
-            title=f"Joint: {d['params'][0]}={p0:.2f}, {d['params'][1]}={p1:.2f}\n[Lit: {d['lit'][0]:.2f}, {d['lit'][1]:.2f}]",
-            title_fontsize=7.3, axis_labels=("a", "b", "c"),
+            title=ttl, title_fontsize=8.1, axis_labels=("a", "b", "c"),
         )
 
-    out_png = OUT_DIR / "fig_boss_mlip_5modalities.png"
-    for p in (out_png, ART_DIR / "fig_boss_mlip_5modalities.png"):
+    fname = _out_name_for(kind)
+    for p in (OUT_DIR / fname, ART_DIR / fname):
         fig.savefig(p, dpi=180)
     plt.close(fig)
-    print(f"Saved: {out_png}", flush=True)
+    print(f"Saved: {OUT_DIR / fname}", flush=True)
+
+
+def plot_all_dedicated_figures(res_all: dict[str, Any]) -> None:
+    mp = np.load(MAPS_CACHE)
+    for k in ("ws2", "mos2", "coni", "cofe", "sbag"):
+        plot_dedicated_3row_figure(k, res_all[k], mp)
 
 
 def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
@@ -1008,15 +1153,28 @@ def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--replot", action="store_true")
+    ap.add_argument("--only-cofe", action="store_true")
     args = ap.parse_args()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if args.replot:
         res_5 = json.loads((OUT_DIR / "boss_mlip_5modalities.json").read_text(encoding="utf-8"))
-        plot_5modalities_figure(res_5)
+        plot_all_dedicated_figures(res_5)
         build_and_plot_8systems_master(res_5)
         return
 
     refs = _load_plain_boss_refs()
+    if args.only_cofe:
+        res_5 = json.loads((OUT_DIR / "boss_mlip_5modalities.json").read_text(encoding="utf-8"))
+        prev_maps = dict(np.load(MAPS_CACHE))
+        d_cf, mp_cf = _run_cofe(refs["cofe"])
+        res_5["cofe"] = d_cf
+        prev_maps.update(mp_cf)
+        np.savez_compressed(MAPS_CACHE, **prev_maps)
+        (OUT_DIR / "boss_mlip_5modalities.json").write_text(json.dumps(res_5, indent=2), encoding="utf-8")
+        plot_all_dedicated_figures(res_5)
+        build_and_plot_8systems_master(res_5)
+        return
+
     res_5: dict[str, Any] = {}
     maps_all: dict[str, np.ndarray] = {}
 
@@ -1029,7 +1187,7 @@ def main() -> None:
 
     np.savez_compressed(MAPS_CACHE, **maps_all)
     (OUT_DIR / "boss_mlip_5modalities.json").write_text(json.dumps(res_5, indent=2), encoding="utf-8")
-    plot_5modalities_figure(res_5)
+    plot_all_dedicated_figures(res_5)
     build_and_plot_8systems_master(res_5)
 
 
