@@ -840,6 +840,11 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
         ax_r.legend(fontsize=6.6, loc="best", frameon=True, framealpha=0.94); ax_r.grid(alpha=0.22)
 
     # Row 2: MACE-D3 landscape, posterior mean (1->2->3), Pareto front
+    p_e, p_f, p_g, p_h, p_i, p_j = (
+        ("(e)", "(f)", "(g)", "(h)", "(i)", "(j)")
+        if kind in ("ws2", "mos2")
+        else ("(c)", "(d)", "(e)", "(f)", "(g)", "(h)")
+    )
     y2, h2 = 0.374, 0.236
     ax_e = fig.add_axes([0.068, y2, 0.232, h2])
     if "mlip_grid" in d:
@@ -865,7 +870,7 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
         ax_e.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
         ax_e.set_ylabel(f"ΔE ({d['energy_unit']})", fontsize=8.2)
         ax_e.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92)
-    ax_e.set_title("(e) MACE-D3 potential-energy surface", fontweight="bold", fontsize=8.6, pad=6)
+    ax_e.set_title(f"{p_e} MACE-D3 potential-energy surface", fontweight="bold", fontsize=8.6, pad=6)
     ax_e.grid(alpha=0.22)
 
     s = d["boss_surrogate"]
@@ -881,7 +886,7 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
     _annotate_123(ax_g, d["init"], d["exp_only"], d["joint"])
     ax_g.set_xlabel(f"{d['params'][0]} ({d['units'][0]})", fontsize=8.2)
     ax_g.set_ylabel(f"{d['params'][1]} ({d['units'][1]})", fontsize=8.2)
-    ax_g.set_title("(f) Posterior mean (1→2→3)", fontweight="bold", fontsize=8.6, pad=6)
+    ax_g.set_title(f"{p_f} Posterior mean (1→2→3)", fontweight="bold", fontsize=8.6, pad=6)
     ax_g.legend(fontsize=6.2, loc="best", frameon=True, framealpha=0.92); ax_g.grid(alpha=0.22)
 
     ax_p = fig.add_axes([0.716, y2, 0.244, h2])
@@ -896,7 +901,7 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
     ax_p.scatter([d["joint_de"]], [sc["joint"]["r_loss"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label="3: + MACE-D3")
     ax_p.set_xlabel(f"ΔE ({d['energy_unit']})", fontsize=8.2)
     ax_p.set_ylabel(f"{d['loss_name']}", fontsize=8.2)
-    ax_p.set_title("(g) Objective–energy Pareto front", fontweight="bold", fontsize=8.6, pad=6)
+    ax_p.set_title(f"{p_g} Objective–energy Pareto front", fontweight="bold", fontsize=8.6, pad=6)
     ax_p.legend(fontsize=6.4, loc="best", frameon=True, framealpha=0.92); ax_p.grid(alpha=0.22)
 
     # Row 3: Initial structure, refined structure (with substrate), cross section
@@ -915,9 +920,9 @@ def plot_dedicated_3row_figure(kind: str, d: dict[str, Any], mp: Any) -> None:
     }[kind]
 
     for xi, wv, v_cl, el, az, ttl in (
-        (0.062, 0.272, vi, elev_v, azim_v, f"(h) 1: Initial structure\n({lbl_i})"),
-        (0.368, 0.272, vo, elev_v, azim_v, f"(i) 3: Refined structure\n({lbl_o}, Δ=({dp0:+.2f}, {dp1:+.2f}))"),
-        (0.674, 0.286, vc, 4.0, -90.0, f"(j) Cross section\n({cut_note})"),
+        (0.062, 0.272, vi, elev_v, azim_v, f"{p_h} 1: Initial structure\n({lbl_i})"),
+        (0.368, 0.272, vo, elev_v, azim_v, f"{p_i} 3: Refined structure\n({lbl_o}, Δ=({dp0:+.2f}, {dp1:+.2f}))"),
+        (0.674, 0.286, vc, 4.0, -90.0, f"{p_j} Cross section\n({cut_note})"),
     ):
         axv = fig.add_axes([xi, y3, wv, h3])
         kvs.render_vesta_panel(
@@ -1076,11 +1081,11 @@ def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
     ax_b.bar(x + bw3, np.minimum(ej_v, cap), width=bw3, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="XPD/PhD + MACE-D3")
     for i in range(len(rows)):
         if ee_v[i] > cap:
-            ax_b.text(x[i], cap - 2.0, f"{ee_v[i]:.0f}%", ha="center", va="top", fontsize=5.2, color="white", fontweight="bold")
+            ax_b.text(x[i], cap - 2.0, f"{ee_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
         if em_v[i] > cap:
-            ax_b.text(x[i] - bw3, cap - 2.0, f"{em_v[i]:.0f}%", ha="center", va="top", fontsize=5.2, color="#0f172a", fontweight="bold")
+            ax_b.text(x[i] - bw3, cap - 2.0, f"{em_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="#0f172a", fontweight="bold")
         if ej_v[i] > cap:
-            ax_b.text(x[i] + bw3, cap - 2.0, f"{ej_v[i]:.0f}%", ha="center", va="top", fontsize=5.2, color="white", fontweight="bold")
+            ax_b.text(x[i] + bw3, cap - 2.0, f"{ej_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
     ax_b.set_xticks(x); ax_b.set_xticklabels(labels, fontsize=6.4)
     ax_b.set_ylim(0.0, 74.0)
     ax_b.set_ylabel("Mean |p − p_lit| / |p_lit| (%)", fontsize=8.2)
