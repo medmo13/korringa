@@ -316,10 +316,6 @@ def plot_figure(data: dict[str, Any]) -> None:
         "grid.alpha": 0.25,
     })
     fig, axes = plt.subplots(2, 2, figsize=(13.2, 9.2), dpi=200)
-    fig.suptitle(
-        "Korringa v0.5.0 + Taris v0.2.0 — HPC Profiling, Memory Ceiling & Hero-Scale Benchmarks",
-        fontsize=13, fontweight="bold", y=0.985,
-    )
 
     # Panel A: Stacked stage breakdown
     ax = axes[0, 0]
@@ -346,7 +342,7 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.set_xticklabels(labels)
     ax.set_ylabel("Wall Time (ms)")
     ax.set_ylim(0, max(bottom) * 1.24)
-    ax.set_title("A. Stage-by-Stage Time Breakdown (Cu(111), l_max=6, 71 angles)")
+    ax.set_title("(a) Stage-by-stage wall time (Cu(111), l_max=6, 71 angles)")
     ax.legend(loc="upper left", frameon=True, ncol=2)
 
     # Panel B: OpenMP Strong Scaling + CUDA GPU Speedup
@@ -365,7 +361,7 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.set_xlabel("CPU Threads (OMP/BLAS)")
     ax.set_ylabel("Speedup vs 1-Thread CPU SymLDL")
     ax.set_xticks(th)
-    ax.set_title("B. SymLDL Scaling: CPU Threads vs CUDA GPU (N=217, l=6)")
+    ax.set_title("(b) SymLDL strong scaling: CPU threads vs. GPU (N=217, l=6)")
     ax.legend(loc="upper left", frameon=True, fontsize=7.6)
 
     # Panel C: Memory Scaling vs RTX A500 Ceiling
@@ -380,11 +376,11 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.semilogy(ns, d16, "^--", color="#f59e0b", lw=1.6, label="Dense LU FP16 (matrix footprint)")
     ax.semilogy(ns, fgm, "o-", color="#0284c7", lw=2.2, label="FGMRES matrix-free (meas. VmHWM)")
     ax.scatter([h1["n_atoms"]], [h1["dense_fp64_mib"]], s=75, color="#ef4444", marker="X", zorder=5)
-    ax.scatter([h1["n_atoms"]], [h1["host_rss_mib"]], s=85, color="#10b981", marker="*", zorder=6, label=f"Hero FMM N={h1['n_atoms']} ({h1['host_rss_mib']:.0f} MiB)")
+    ax.scatter([h1["n_atoms"]], [h1["host_rss_mib"]], s=85, color="#10b981", marker="*", zorder=6, label=f"FMM N={h1['n_atoms']} ({h1['host_rss_mib']:.0f} MiB)")
     ax.axhline(VRAM_CEILING_MIB, color="#1e293b", ls=":", lw=1.8, label=f"RTX A500 VRAM ceiling ({VRAM_CEILING_MIB:.0f} MiB)")
     ax.set_xlabel("Cluster Size N (atoms)")
     ax.set_ylabel("Memory Footprint (MiB, log scale)")
-    ax.set_title("C. Memory Scaling: Dense O(N²) vs Matrix-Free / FMM (l_max=6)")
+    ax.set_title("(c) Memory footprint: dense O(N²) vs. matrix-free/FMM (l_max=6)")
     ax.legend(loc="lower right", frameon=True, fontsize=7.6)
 
     # Panel D: Hero-Scale HAXPED Si(100) 5,880 eV (l_max=8..20) + Hero 1 callout
@@ -404,17 +400,17 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.set_xticklabels([f"l_max={l}" for l in ls])
     ax.set_ylabel("Wall Time (s)")
     ax.set_ylim(0, max(ws) * 1.32)
-    ax.set_title("D. Hero Runs: Si(100) 5.88 keV SymLDL (Auto CPU/GPU)")
+    ax.set_title("(d) High-energy Si(100) 5.88 keV SymLDL (CPU/GPU)")
     ax.text(
         0.03, 0.94,
-        f"Hero 1 (Large-N): Cu(111) N={h1['n_atoms']} (M={h1['n_unknowns']:,}, l=6)\n"
+        f"Large cluster: Cu(111) N={h1['n_atoms']} (M={h1['n_unknowns']:,}, l=6)\n"
         f"FMM/{h1['method']}: {h1['wall_s']:.1f} s | {h1['iterations']} iters | res={h1['final_rel_residual']:.1e}\n"
-        f"(Dense FP64 would require {h1['dense_fp64_mib']/1024:.1f} GiB!)",
+        f"(Dense FP64 requires {h1['dense_fp64_mib']/1024:.1f} GiB)",
         transform=ax.transAxes, va="top", ha="left", fontsize=7.8,
         bbox=dict(boxstyle="round,pad=0.35", facecolor="#ecfdf5", edgecolor="#10b981", alpha=0.95),
     )
 
-    plt.tight_layout(rect=[0, 0, 1, 0.962])
+    plt.tight_layout()
     fig.savefig(OUT_PNG, dpi=200)
     ARTIFACT_PNG.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(ARTIFACT_PNG, dpi=200)
@@ -423,7 +419,13 @@ def plot_figure(data: dict[str, Any]) -> None:
 
 
 def main() -> None:
-    print("=== Phase 1: HPC Profiling & Hero-Scale Benchmarks ===", flush=True)
+    import sys
+
+    if "--replot" in sys.argv:
+        data = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+        plot_figure(data)
+        return
+    print("=== HPC Profiling & Large-Scale Benchmarks ===", flush=True)
     data = {
         "panel_a_stage_breakdown": bench_stage_breakdown(),
         "panel_b_strong_scaling": bench_strong_scaling(),
