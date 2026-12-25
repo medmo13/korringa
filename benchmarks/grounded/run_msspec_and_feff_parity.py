@@ -21,6 +21,10 @@ Strictly debug/grounding output (zero manuscript content, zero autodiff).
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import datetime
 import json
 import math
@@ -49,7 +53,7 @@ import korringa as kp
 from korringa import io_legacy, metrics
 from korringa.slab import tpp2m_imfp_A
 
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 _FEFF6L_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l"
 _KE_EV = 150.0
 _L_MAX = 6
@@ -474,8 +478,7 @@ def main() -> int:
                     ax.text(j, i, txt, ha="center", va="center", fontsize=7.6, color="black", fontweight="bold")
         if im is not None:
             cbar = fig.colorbar(im, ax=axes.ravel().tolist(), shrink=0.85, pad=0.02)
-            cbar.set_label("log10(Pendry R_P vs MsSpec IPOTC=1)")
-        fig.suptitle("4×3 T-Matrix × Radial-Integral Interchange Matrix vs MsSpec (E_k = 150 eV, matched k & V_0)", fontsize=11.5, fontweight="bold")
+            cbar.set_label(r"$\log_{10} R_P$ vs. MsSpec")
         fig.savefig(p_hm, dpi=155)
         plt.close(fig)
 

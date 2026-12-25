@@ -1,0 +1,7 @@
+system,lit_edac_vs_exp,edac_fixed_vs_exp,korringa_fixed_vs_exp,korringa_refined_vs_exp,korringa_vs_edac
+hbn_pore,,,0.7415,0.7678,
+hbn_wire,,,0.7987,0.7898,
+blg_sic,,,0.9317,,
+fe3o4_s2,0.7055,0.7318,0.7064,0.7231,0.9804
+fe3o4_s6,0.7014,0.7183,0.7150,0.7211,0.9761
+snse_sn3d,0.7093,0.6663,0.5925,0.7120,0.9690

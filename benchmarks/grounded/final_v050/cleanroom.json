@@ -1,0 +1,65 @@
+{
+  "passed": true,
+  "repo_root": "/home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa",
+  "checks": {
+    "licenses": {
+      "passed": true,
+      "license_gpl3": true,
+      "pyproject_gpl3": true,
+      "citation_gpl3": true,
+      "spdx_mismatches": [],
+      "errors": []
+    },
+    "cleanroom_tokens": {
+      "passed": true,
+      "files_scanned": 135,
+      "hits": []
+    },
+    "propagator_dag": {
+      "passed": true,
+      "forbidden_includes": []
+    },
+    "thermal_mc_dag": {
+      "passed": true,
+      "file": "python/korringa/thermal_mc.py",
+      "violations": []
+    },
+    "numpy_only_import": {
+      "passed": true,
+      "version": "0.5.0",
+      "compiled": true,
+      "numpy_loaded": true,
+      "forbidden_loaded": []
+    },
+    "library_linkage": {
+      "passed": true,
+      "artifacts_checked": 3,
+      "results": [
+        {
+          "artifact": "build/cpu-release/libkorringa.so",
+          "expect_no_cuda": true,
+          "passed": true,
+          "taris_hits": [],
+          "cuda_hits": [],
+          "errors": []
+        },
+        {
+          "artifact": "build/cpu-release/_korringa.so",
+          "expect_no_cuda": true,
+          "passed": true,
+          "taris_hits": [],
+          "cuda_hits": [],
+          "errors": []
+        },
+        {
+          "artifact": "build/cpu-release/test_oracles",
+          "expect_no_cuda": true,
+          "passed": true,
+          "taris_hits": [],
+          "cuda_hits": [],
+          "errors": []
+        }
+      ]
+    }
+  }
+}

@@ -5,14 +5,18 @@ and oblique linear light polarization (theta_p = 45 deg, phi_p = 30 deg).
 Includes full component-by-component swap decomposition inside korringa using
 T-matrix, radial dipole integrals, and wavevector k from:
   - Taris v0.2.0 (bundled)
-  - EDAC (compiled fresh from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES)
-  - MsSpec/Phagen (fresh from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES)
-  - FEFF6L (compiled fresh from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES)
+  - EDAC (compiled fresh from KORRINGA_SPEC_CODES_ROOT)
+  - MsSpec/Phagen (fresh from KORRINGA_SPEC_CODES_ROOT)
+  - FEFF6L (compiled fresh from KORRINGA_SPEC_CODES_ROOT)
 
 Strictly debug/grounding output (NOT part of any manuscript).
 """
 
 from __future__ import annotations
+
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
 
 import csv
 import datetime
@@ -47,7 +51,7 @@ import test_tier_a_parity as ttp
 
 _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
 _FEFF6L_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l"
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 
 # Shared physics parameters for Row #1
 _RADIUS_A = 4.5

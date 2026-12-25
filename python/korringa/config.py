@@ -107,7 +107,7 @@ class PropagatorConfig:
 class FmmConfig:
     """Damped-Helmholtz O(N log N) Fast Multipole Method octree & MAC parameters."""
 
-    leaf_max_atoms: int = 48
+    leaf_max_atoms: int = 16
     multipole_order: int = 12
     fmm_eps: float = 0.0
     mac_theta: float = 0.55

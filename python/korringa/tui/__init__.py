@@ -4,7 +4,7 @@ Core imports of ``korringa``, ``korringa.viz``, ``korringa.tui.builder``, and
 ``korringa.tui.renderers`` never import ``textual``. Install the optional UI extra
 with ``pip install "korringa[tui]"`` to launch the interactive workbench.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations

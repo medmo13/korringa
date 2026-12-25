@@ -9154,8 +9154,10 @@ void populate_certificate_and_timings(const ClusterSpec& cluster,
     out.certificate.lmax_truncation_bound = l_bound;
     out.certificate.fmm_multipole_bound =
         (target.fmm_plan != nullptr) ? target.fmm_plan->multipole_error_bound : 0.0;
+    const double rho_clamped = std::clamp(std::isfinite(est_rho) ? est_rho : 0.0, 0.0, 0.95);
+    const double resolvent_gain = 1.0 / std::max(0.05, 1.0 - rho_clamped);
     out.certificate.total_estimated_bound =
-        rel_res + l_bound + out.certificate.fmm_multipole_bound;
+        2.0 * resolvent_gain * (rel_res + l_bound + out.certificate.fmm_multipole_bound);
     out.certificate.dof_compression_ratio = target.near_plan.dof_compression_ratio;
     out.certificate.lmax_min_used = lmin;
     out.certificate.lmax_max_used = lmax;
@@ -9932,7 +9934,7 @@ bool solve_dense_lu_gpu_fp32(const ClusterSpec& cluster,
                 double prev_rel = rel_blk;
                 rel_blk = next_rel;
                 r_norm = next_norm;
-                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-4) break;
+                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-6) break;
             }
         }
         sum_b2 += b_norm * b_norm;
@@ -9954,6 +9956,13 @@ bool solve_dense_lu_gpu_fp32(const ClusterSpec& cluster,
     }
 
     double rel_res = (sum_b2 > 0.0) ? std::sqrt(sum_r2 / sum_b2) : 0.0;
+    const double accept_tol_32 = (cfg.precision == PrecisionMode::FP32)
+                                     ? 1e-4
+                                     : std::min(1e-5, std::max(1e-10, std::max(cfg.tol, cfg.refinement_tol * 10.0)));
+    if (!std::isfinite(rel_res) || rel_res > accept_tol_32) {
+        out_res.timings.fallback_reason = "fp32_lu_residual_exceeded";
+        return false;
+    }
     populate_certificate_and_timings(cluster, atom_lmax_in, target, tmat, energy_idx, rel_res, est_rho,
                                      "DenseLU", 1 + max_ref_steps, 0, 0.0, elapsed_ms(t0), out);
     out.timings.precision_used = (cfg.precision == PrecisionMode::FP32) ? "FP32" : "FP32_IR";
@@ -10401,7 +10410,7 @@ bool solve_dense_lu_gpu_fp16(const ClusterSpec& cluster,
                 double prev_rel = rel_blk;
                 rel_blk = next_rel;
                 r_norm = next_norm;
-                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-4) break;
+                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-6) break;
             }
         }
         sum_b2 += b_norm * b_norm;
@@ -10423,6 +10432,13 @@ bool solve_dense_lu_gpu_fp16(const ClusterSpec& cluster,
     }
 
     double rel_res = (sum_b2 > 0.0) ? std::sqrt(sum_r2 / sum_b2) : 0.0;
+    const double accept_tol_16 = cfg.fp16_refine
+                                     ? std::min(1e-5, std::max(1e-10, std::max(cfg.tol, cfg.refinement_tol * 10.0)))
+                                     : 1e-3;
+    if (!std::isfinite(rel_res) || rel_res > accept_tol_16) {
+        out_res.timings.fallback_reason = "fp16_residual_exceeded";
+        return false;
+    }
     populate_certificate_and_timings(cluster, atom_lmax_in, target, tmat, energy_idx, rel_res, est_rho,
                                      "DenseLU_FP16", 1 + max_ref_steps, 0, 0.0, elapsed_ms(t0), out);
     out.timings.precision_used = "FP16_FP64";
@@ -10617,7 +10633,12 @@ void solve_fgmres_gpu_panel(const GpuPropTarget& target,
             }
             KORRINGA_CUDA_CHECK_LAST();
             KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_Z_row32, d_V_row32, sz * sizeof(DevC32), cudaMemcpyDeviceToDevice, stream));
-            int p_ord = std::max(0, cfg.p3_order);
+            const bool skip_f32_pre =
+                target.near_plan.gax_f32_overflow ||
+                (target.fmm_plan != nullptr &&
+                 (target.fmm_plan->m2l_f32_overflow ||
+                  (target.fmm_plan->near_plan != nullptr && target.fmm_plan->near_plan->gax_f32_overflow)));
+            int p_ord = skip_f32_pre ? 0 : std::max(0, cfg.p3_order);
             if (!target.is_reciprocity) {
                 for (int s = 0; s < p_ord; ++s) {
                     prop_apply_device<float, DevC32>(target, d_Z_row32, d_P1_32, q, true, stream);
@@ -10959,7 +10980,12 @@ SolverOutput solve_fgmres_gpu_driver(const ClusterSpec& cluster,
 
     auto t_pre0 = std::chrono::steady_clock::now();
     P2CoreGPU p2_gpu;
-    if (method == SolverMethod::FGMRES_P2_Core) {
+    const bool p2_skip_ovf =
+        target.near_plan.gax_f32_overflow ||
+        (target.fmm_plan != nullptr &&
+         (target.fmm_plan->m2l_f32_overflow ||
+          (target.fmm_plan->near_plan != nullptr && target.fmm_plan->near_plan->gax_f32_overflow)));
+    if (method == SolverMethod::FGMRES_P2_Core && !p2_skip_ovf) {
         p2_gpu.init(cluster, anchor_atom, target.near_plan, d_t32.ptr,
                     std::min(q_total, batch_cap), cfg.p2_core_atoms, target.is_reciprocity, stream);
     }
@@ -11009,8 +11035,9 @@ SolverOutput solve_fgmres_gpu_driver(const ClusterSpec& cluster,
                                   : nullptr;
         solve_fgmres_gpu_panel<TBasis>(
             target, N, qb, d_t64.ptr, d_t32.ptr, B_ptr, w_ptr,
-            (method == SolverMethod::FGMRES_P2_Core) ? &p2_gpu : nullptr,
-            method, cfg, W_ptr_in, iters_b, cyc_b, b2, r2, h_X_blk);
+            (method == SolverMethod::FGMRES_P2_Core && !p2_skip_ovf) ? &p2_gpu : nullptr,
+            (method == SolverMethod::FGMRES_P2_Core && p2_skip_ovf) ? SolverMethod::FGMRES_P3_Ord2 : method,
+            cfg, W_ptr_in, iters_b, cyc_b, b2, r2, h_X_blk);
 
         max_iters_used = std::max(max_iters_used, iters_b);
         max_cycles_used = std::max(max_cycles_used, cyc_b);
@@ -11648,6 +11675,12 @@ bool solve_reflection_sectors_gpu_impl(const ClusterSpec& cluster,
     }
     if (fmm_plan != nullptr || rtr_plan == nullptr) {
         return fail_sym("no_2d_reflection_symmetry");
+    }
+    if (rtr_plan->gax_f32_overflow) {
+        return fail_sym("fp32_hankel_overflow_promoted_fp64");
+    }
+    if (cfg.method == SolverMethod::DenseLU_FP16 && cfg.precision == PrecisionMode::FP16_FP64) {
+        return fail_sym("explicit_fp16_lu_requested");
     }
     const int n_atoms = cluster.n_atoms();
     const int N = rtr_plan->n_dim;
@@ -12460,11 +12493,9 @@ bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
     const size_t sz = static_cast<size_t>(N) * q_total;
 
     std::vector<int> atom_off(n_atoms + 1, 0);
-    std::vector<int> perm(N), active(N, 0);
+    std::vector<int> perm(N);
     std::vector<double> sgn(N, 1.0);
-    std::vector<c64> t_diag(N), t_inv(N, c64(0.0, 0.0));
-    const double rt_cut = std::max(0.0, cfg.ramsauer_t_cutoff);
-    bool all_inactive = true;
+    std::vector<c64> t_diag(N), sqrt_t(N, c64(0.0, 0.0));
     int off = 0;
     for (int a = 0; a < n_atoms; ++a) {
         atom_off[a] = off;
@@ -12476,35 +12507,26 @@ bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
                 perm[r] = pr;
                 sgn[r] = (std::abs(m) & 1) ? -1.0 : 1.0;
                 t_diag[r] = c64(t_diag_dev[r].re, t_diag_dev[r].im);
-                if (std::abs(t_diag[r]) >= rt_cut) {
-                    active[r] = 1;
-                    t_inv[r] = c64(1.0, 0.0) / t_diag[r];
-                    all_inactive = false;
-                }
+                sqrt_t[r] = std::sqrt(t_diag[r]);
             }
         }
         off += (lmax_a + 1) * (lmax_a + 1);
     }
     atom_off[n_atoms] = off;
-    if (all_inactive) {
-        out.n_atoms = n_atoms;
-        out.n_dim = N;
-        out.q_rhs = q_total;
-        out.formulation_used = target.is_reciprocity ? Formulation::Reciprocity : Formulation::Forward;
-        out.C_direct.assign(B_row_full, B_row_full + sz);
-        out.C_total.assign(B_row_full, B_row_full + sz);
-        out.timings.method_used = "Block_PCOCR";
-        out.timings.device_used = "CUDA";
-        out.timings.precision_used = "FP64";
-        out.timings.estimated_spectral_radius = est_rho;
-        return true;
-    }
+    // Division-free scattered-wave formulation: S0 = P_tilde - L P_tilde G L (L = T^{1/2}); every
+    // row participates, so Ramsauer-Townsend zeros need neither a cutoff nor T^{-1}.
+    (void)cfg.ramsauer_t_cutoff;
 
     if (target.fmm_plan != nullptr && !target.fmm_plan->m2l_pairs.empty()) {
         (void)ensure_fmm_gpu(*target.fmm_plan, *target.cluster);
     }
 
-    const bool use_inner_f64 = (cfg.precision == PrecisionMode::FP64);
+    const bool force_f64 =
+        target.near_plan.gax_f32_overflow ||
+        (target.fmm_plan != nullptr &&
+         (target.fmm_plan->m2l_f32_overflow ||
+          (target.fmm_plan->near_plan != nullptr && target.fmm_plan->near_plan->gax_f32_overflow)));
+    const bool use_inner_f64 = (cfg.precision == PrecisionMode::FP64) || force_f64;
     const double eff_tol = (!use_inner_f64 && cfg.precision == PrecisionMode::FP32)
                                ? std::max(cfg.tol, 1e-6)
                                : std::max(1e-13, cfg.tol);
@@ -12529,68 +12551,98 @@ bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
 
     std::vector<DevC64> h_in64, h_out64;
     std::vector<DevC32> h_in32, h_out32;
-    std::vector<c64> g_tmp;
 
-    auto apply_anat_gpu = [&](const c64* u_in, c64* y_out, int b) {
+    // Raw propagator application g = G u (row-major [N x b], b <= blk_sz) on the device.
+    auto apply_g_gpu = [&](const c64* u_in, c64* g_out, int b, bool transpose) {
         size_t s = static_cast<size_t>(N) * b;
-        g_tmp.resize(s);
         if (use_inner_f64) {
             h_in64.resize(s);
             h_out64.resize(s);
             for (size_t i = 0; i < s; ++i) h_in64[i] = DevC64(u_in[i].real(), u_in[i].imag());
             KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_in64, h_in64.data(), s * sizeof(DevC64), cudaMemcpyHostToDevice, stream));
-            prop_apply_device<double, DevC64>(target, d_in64, d_out64, b, false, stream);
+            prop_apply_device<double, DevC64>(target, d_in64, d_out64, b, transpose, stream);
             KORRINGA_CUDA_CHECK(cudaMemcpyAsync(h_out64.data(), d_out64, s * sizeof(DevC64), cudaMemcpyDeviceToHost, stream));
             KORRINGA_CUDA_CHECK(cudaStreamSynchronize(stream));
-            for (size_t i = 0; i < s; ++i) g_tmp[i] = c64(h_out64[i].re, h_out64[i].im);
+            for (size_t i = 0; i < s; ++i) g_out[i] = c64(h_out64[i].re, h_out64[i].im);
         } else {
             h_in32.resize(s);
             h_out32.resize(s);
             for (size_t i = 0; i < s; ++i) h_in32[i] = DevC32(static_cast<float>(u_in[i].real()), static_cast<float>(u_in[i].imag()));
             KORRINGA_CUDA_CHECK(cudaMemcpyAsync(d_in32, h_in32.data(), s * sizeof(DevC32), cudaMemcpyHostToDevice, stream));
-            prop_apply_device<float, DevC32>(target, d_in32, d_out32, b, false, stream);
+            prop_apply_device<float, DevC32>(target, d_in32, d_out32, b, transpose, stream);
             KORRINGA_CUDA_CHECK(cudaMemcpyAsync(h_out32.data(), d_out32, s * sizeof(DevC32), cudaMemcpyDeviceToHost, stream));
             KORRINGA_CUDA_CHECK(cudaStreamSynchronize(stream));
-            for (size_t i = 0; i < s; ++i) g_tmp[i] = c64(static_cast<double>(h_out32[i].re), static_cast<double>(h_out32[i].im));
+            for (size_t i = 0; i < s; ++i) g_out[i] = c64(static_cast<double>(h_out32[i].re), static_cast<double>(h_out32[i].im));
         }
+    };
+
+    // Applies G (or G^T) to a full [N x q_total] row-major array in column chunks of <= blk_sz.
+    auto apply_g_all = [&](const c64* in_row, c64* out_row, bool transpose) {
+        std::vector<c64> cin, cout_;
+        for (int c0 = 0; c0 < q_total; c0 += blk_sz) {
+            int b = std::min(blk_sz, q_total - c0);
+            cin.resize(static_cast<size_t>(N) * b);
+            cout_.resize(static_cast<size_t>(N) * b);
+            for (int r = 0; r < N; ++r) {
+                std::copy_n(in_row + static_cast<size_t>(r) * q_total + c0, b,
+                            cin.data() + static_cast<size_t>(r) * b);
+            }
+            apply_g_gpu(cin.data(), cout_.data(), b, transpose);
+            for (int r = 0; r < N; ++r) {
+                std::copy_n(cout_.data() + static_cast<size_t>(r) * b, b,
+                            out_row + static_cast<size_t>(r) * q_total + c0);
+            }
+        }
+    };
+
+    // Exact complex-symmetric operator S0 u = P_tilde (u - L G L u) = S0^T (t_l = 0 rows are P_tilde u)
+    std::vector<c64> g_tmp, lu_tmp;
+    auto apply_anat_gpu = [&](const c64* u_in, c64* y_out, int b) {
+        size_t s = static_cast<size_t>(N) * b;
+        g_tmp.resize(s);
+        lu_tmp.resize(s);
+        for (int r = 0; r < N; ++r) {
+            for (int c = 0; c < b; ++c) lu_tmp[static_cast<size_t>(r) * b + c] = sqrt_t[r] * u_in[static_cast<size_t>(r) * b + c];
+        }
+        apply_g_gpu(lu_tmp.data(), g_tmp.data(), b, false);
         for (int r = 0; r < N; ++r) {
             int pr = perm[r];
             double sr = sgn[r];
             c64* dst = y_out + static_cast<size_t>(r) * b;
             const c64* us = u_in + static_cast<size_t>(pr) * b;
-            if (!active[pr]) {
-                for (int c = 0; c < b; ++c) dst[c] = sr * us[c];
-            } else {
-                c64 ti = t_inv[pr];
-                const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
-                for (int c = 0; c < b; ++c) dst[c] = sr * (ti * us[c] - gs[c]);
-            }
+            const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
+            for (int c = 0; c < b; ++c) dst[c] = sr * (us[c] - sqrt_t[r] * gs[c]);
         }
     };
 
+    // Jacobi symmetric preconditioner: atom-diagonal block of S0 is exactly P_tilde (= its own inverse).
     auto apply_precond = [&](const c64* r_in, c64* z_out, int b) {
         for (int r = 0; r < N; ++r) {
             int pr = perm[r];
-            c64 fac = active[r] ? (t_diag[r] * sgn[r]) : c64(sgn[r], 0.0);
+            double sr = sgn[r];
             const c64* src = r_in + static_cast<size_t>(pr) * b;
             c64* dst = z_out + static_cast<size_t>(r) * b;
-            for (int c = 0; c < b; ++c) dst[c] = fac * src[c];
+            for (int c = 0; c < b; ++c) dst[c] = sr * src[c];
         }
     };
 
+    // Scattered-wave source:  Forward S0 Y = P_tilde L G B ,  Reciprocity S0 Y = L B
     std::vector<c64> B_nat(sz, c64(0.0, 0.0));
     if (!target.is_reciprocity) {
+        std::vector<c64> GB(sz);
+        apply_g_all(B_row_full, GB.data(), false);
         for (int r = 0; r < N; ++r) {
             int pr = perm[r];
-            c64 fac = active[pr] ? (sgn[r] * t_inv[pr]) : c64(0.0, 0.0);
-            const c64* src = B_row_full + static_cast<size_t>(pr) * q_total;
+            c64 fac = sqrt_t[r] * sgn[r];
+            const c64* src = GB.data() + static_cast<size_t>(pr) * q_total;
             c64* dst = B_nat.data() + static_cast<size_t>(r) * q_total;
             for (int c = 0; c < q_total; ++c) dst[c] = fac * src[c];
         }
     } else {
         for (int r = 0; r < N; ++r) {
-            size_t r_off = static_cast<size_t>(r) * q_total;
-            if (active[r]) std::copy_n(B_row_full + r_off, q_total, B_nat.data() + r_off);
+            const c64* src = B_row_full + static_cast<size_t>(r) * q_total;
+            c64* dst = B_nat.data() + static_cast<size_t>(r) * q_total;
+            for (int c = 0; c < q_total; ++c) dst[c] = sqrt_t[r] * src[c];
         }
     }
 
@@ -12769,27 +12821,66 @@ bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
     out.formulation_used = target.is_reciprocity ? Formulation::Reciprocity : Formulation::Forward;
     out.C_direct.assign(B_row_full, B_row_full + sz);
     out.C_total.assign(sz, c64(0.0, 0.0));
-    if (!target.is_reciprocity) {
+    {
+        // Scattered-wave recovery:  Forward X = B + L Y ,  Reciprocity W = B + P_tilde G (L Y)
+        std::vector<c64> ly(sz);
         for (int r = 0; r < N; ++r) {
-            size_t r_off = static_cast<size_t>(r) * q_total;
-            if (!active[r]) {
-                std::copy_n(B_row_full + r_off, q_total, out.C_total.data() + r_off);
-            } else {
-                std::copy_n(Z_out.data() + r_off, q_total, out.C_total.data() + r_off);
+            for (int c = 0; c < q_total; ++c) {
+                ly[static_cast<size_t>(r) * q_total + c] = sqrt_t[r] * Z_out[static_cast<size_t>(r) * q_total + c];
             }
         }
-    } else {
-        for (int r = 0; r < N; ++r) {
-            int pr = perm[r];
-            c64 fac = active[r] ? (sgn[r] * t_inv[r]) : c64(0.0, 0.0);
-            const c64* zsrc = Z_out.data() + static_cast<size_t>(pr) * q_total;
-            const c64* bsrc = B_row_full + static_cast<size_t>(r) * q_total;
-            c64* dst = out.C_total.data() + static_cast<size_t>(r) * q_total;
-            if (active[r]) {
-                for (int c = 0; c < q_total; ++c) dst[c] = fac * zsrc[c];
-            } else {
-                for (int c = 0; c < q_total; ++c) dst[c] = bsrc[c];
+        if (!target.is_reciprocity) {
+            for (size_t i = 0; i < sz; ++i) out.C_total[i] = B_row_full[i] + ly[i];
+        } else {
+            std::vector<c64> gy(sz);
+            apply_g_all(ly.data(), gy.data(), false);
+            for (int r = 0; r < N; ++r) {
+                int pr = perm[r];
+                for (int c = 0; c < q_total; ++c) {
+                    out.C_total[static_cast<size_t>(r) * q_total + c] =
+                        B_row_full[static_cast<size_t>(r) * q_total + c] +
+                        sgn[r] * gy[static_cast<size_t>(pr) * q_total + c];
+                }
             }
+        }
+    }
+
+    // True physical residual of (I - T G) X = B (or (I - G^T T) W = P) using the same propagator
+    {
+        std::vector<c64> tx(sz), gtx(sz);
+        if (!target.is_reciprocity) {
+            apply_g_all(out.C_total.data(), gtx.data(), false);
+            double b2 = 0.0, r2 = 0.0;
+            for (int r = 0; r < N; ++r) {
+                for (int c = 0; c < q_total; ++c) {
+                    size_t i = static_cast<size_t>(r) * q_total + c;
+                    c64 res = B_row_full[i] - (out.C_total[i] - t_diag[r] * gtx[i]);
+                    b2 += std::norm(B_row_full[i]);
+                    r2 += std::norm(res);
+                }
+            }
+            out.timings.final_rel_residual = (b2 > 0.0) ? std::sqrt(r2 / b2) : 0.0;
+        } else {
+            for (int r = 0; r < N; ++r) {
+                for (int c = 0; c < q_total; ++c) {
+                    size_t i = static_cast<size_t>(r) * q_total + c;
+                    tx[i] = t_diag[r] * out.C_total[i];
+                }
+            }
+            apply_g_all(tx.data(), gtx.data(), true);
+            double b2 = 0.0, r2 = 0.0;
+            for (size_t i = 0; i < sz; ++i) {
+                c64 res = B_row_full[i] - (out.C_total[i] - gtx[i]);
+                b2 += std::norm(B_row_full[i]);
+                r2 += std::norm(res);
+            }
+            out.timings.final_rel_residual = (b2 > 0.0) ? std::sqrt(r2 / b2) : 0.0;
+        }
+        const double res_thr = use_inner_f64 ? std::max(10.0 * cfg.tol, 1e-9)
+                                             : std::max(10.0 * eff_tol, 1e-4);
+        if (!std::isfinite(out.timings.final_rel_residual) || out.timings.final_rel_residual > res_thr) {
+            out.timings.fallback_reason = "gpu_pcocr_residual_exceeded";
+            return false;
         }
     }
     double solve_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -12801,7 +12892,9 @@ bool solve_block_pcocr_gpu(const ClusterSpec& cluster,
     out.timings.device_used = "CUDA";
     out.timings.precision_used = use_inner_f64 ? "FP64" : (cfg.precision == PrecisionMode::FP32 ? "FP32" : "MixedFP32_FP64");
     out.timings.propagator_used = (target.fmm_plan != nullptr) ? "FmmOctree" : "PairRTR";
-    out.timings.fallback_reason = "";
+    out.timings.fallback_reason = (force_f64 && cfg.precision != PrecisionMode::FP64)
+                                      ? "fp32_hankel_overflow_promoted_fp64"
+                                      : "";
     return true;
 }
 } // namespace
@@ -12881,6 +12974,12 @@ bool solve_ms_target_gpu_impl(const ClusterSpec& cluster,
     const c64* B_solve = B_scaled.data();
     const std::vector<c64>* warm_solve = warm_scaled.empty() ? nullptr : &warm_scaled;
 
+    const bool force_f64 =
+        target.near_plan.gax_f32_overflow ||
+        (target.fmm_plan != nullptr &&
+         (target.fmm_plan->m2l_f32_overflow ||
+          (target.fmm_plan->near_plan != nullptr && target.fmm_plan->near_plan->gax_f32_overflow)));
+
     bool solved = false;
     switch (chosen) {
         case SolverMethod::SingleScattering:
@@ -12889,22 +12988,54 @@ bool solve_ms_target_gpu_impl(const ClusterSpec& cluster,
             solved = true;
             break;
         case SolverMethod::DenseLU:
-            if (cfg.precision == PrecisionMode::FP64) {
+            if (cfg.precision == PrecisionMode::FP64 || force_f64) {
                 solved = solve_dense_lu_gpu_f64(
                     cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, est_rho, out);
+                if (solved && force_f64 && cfg.precision != PrecisionMode::FP64) {
+                    out.timings.fallback_reason = "fp32_hankel_overflow_promoted_fp64";
+                }
             } else {
                 solved = solve_dense_lu_gpu_fp32(
                     cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, cfg, est_rho, out);
+                if (!solved) {
+                    solved = solve_dense_lu_gpu_f64(
+                        cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, est_rho, out);
+                    if (solved) {
+                        out.timings.fallback_reason = "fp32_lu_residual_exceeded_fallback_fp64";
+                    }
+                }
             }
             break;
         case SolverMethod::DenseLU_FP16:
-            solved = solve_dense_lu_gpu_fp16(
-                cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, cfg, est_rho, out);
+            if (!force_f64) {
+                solved = solve_dense_lu_gpu_fp16(
+                    cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, cfg, est_rho, out);
+            }
+            if (!solved && !force_f64) {
+                solved = solve_dense_lu_gpu_fp32(
+                    cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, cfg, est_rho, out);
+                if (solved) {
+                    out.timings.fallback_reason = "fp16_residual_exceeded_fallback_fp32";
+                }
+            }
+            if (!solved) {
+                solved = solve_dense_lu_gpu_f64(
+                    cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total, est_rho, out);
+                if (solved) {
+                    out.timings.fallback_reason = force_f64
+                                                      ? "fp32_hankel_overflow_promoted_fp64"
+                                                      : "fp16_residual_exceeded_fallback_fp64";
+                }
+            }
             break;
         case SolverMethod::FGMRES_P3_Ord2:
         case SolverMethod::FGMRES_P2_Core: {
-            const bool inner_f64 = (cfg.precision == PrecisionMode::FP64);
+            const bool inner_f64 = (cfg.precision == PrecisionMode::FP64) || force_f64;
             SolverConfig eff_cfg = cfg;
+            if (force_f64) {
+                eff_cfg.precision = PrecisionMode::FP64;
+                eff_cfg.p3_order = 0;
+            }
             std::string shrink_reason;
             if (b_vram > 0 && estimate_fgmres_bytes(N, 1, std::max(1, eff_cfg.gmres_restart), inner_f64) > b_vram) {
                 const int m_ladder[] = {6, 4, 2};
@@ -12934,7 +13065,12 @@ bool solve_ms_target_gpu_impl(const ClusterSpec& cluster,
                     cluster, atom_lmax_in, target, tmat, energy_idx, t_diag, B_solve, q_total,
                     anchor_atom, chosen, eff_cfg, warm_solve, est_rho, &col_weights);
             }
-            if (!shrink_reason.empty() && out.timings.fallback_reason.empty()) {
+            if (force_f64 && cfg.precision != PrecisionMode::FP64) {
+                out.timings.fallback_reason =
+                    shrink_reason.empty()
+                        ? "fp32_hankel_overflow_promoted_fp64"
+                        : ("fp32_hankel_overflow_promoted_fp64;" + shrink_reason);
+            } else if (!shrink_reason.empty() && out.timings.fallback_reason.empty()) {
                 out.timings.fallback_reason = shrink_reason;
             }
             solved = true;
@@ -13530,7 +13666,7 @@ SymLdlStatus solve_sym_ldl_gpu_typed(const ClusterSpec& cluster,
                 double prev_rel = rel_blk;
                 rel_blk = next_rel;
                 r_norm = next_norm;
-                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-4) break;
+                if (next_rel > prev_rel * 0.99 && prev_rel < 1e-6) break;
             }
         }
         sum_b2 += b_norm * b_norm;
@@ -13552,7 +13688,10 @@ SymLdlStatus solve_sym_ldl_gpu_typed(const ClusterSpec& cluster,
     }
 
     double rel_res = (sum_b2 > 0.0) ? std::sqrt(sum_r2 / sum_b2) : 0.0;
-    if (!std::isfinite(rel_res) || rel_res > 1e-2) return SymLdlStatus::Fallback;
+    const double accept_tol_sym = (cfg.precision == PrecisionMode::FP32)
+                                      ? 1e-4
+                                      : std::min(1e-5, std::max(1e-10, std::max(cfg.tol, cfg.refinement_tol * 10.0)));
+    if (!std::isfinite(rel_res) || rel_res > accept_tol_sym) return SymLdlStatus::Fallback;
 
     const char* label = use_fp16 ? "SymLDL_FP16" : "SymLDL";
     populate_certificate_and_timings(cluster, plan.atom_lmax, target, tmat, energy_idx,
@@ -13598,6 +13737,10 @@ bool solve_sym_ldl_gpu_impl(const ClusterSpec& cluster,
         return false;
     }
     if (plan.atom_offset[n_atoms] != N) return false;
+    if (plan.gax_f32_overflow) {
+        out.timings.fallback_reason = "fp32_hankel_overflow_fallback_cpu_fp64";
+        return false;
+    }
     if (cfg.device == DeviceMode::Auto && N < 128) return false;
 
     int q = 0;

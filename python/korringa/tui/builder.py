@@ -4,7 +4,7 @@ Strictly free of ``textual`` and ``matplotlib`` imports so every preset, cluster
 builder, memory estimate, simulation pipeline, result loader, and reproducible script
 generator can run headless and be unit-tested cleanly.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations

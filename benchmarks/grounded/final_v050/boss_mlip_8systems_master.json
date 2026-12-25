@@ -1,0 +1,282 @@
+{
+  "title": "8-System Real-Experiment MF-BOSS + MACE-MP-0+D3 Optimization Master Summary",
+  "systems": [
+    {
+      "id": "hbn",
+      "label": "h-BN/Rh(111)\n(Stereo+PhD)",
+      "modality": "2D+PhD",
+      "metric": "1\u2212R_SI(4-obs)",
+      "init_fit": 0.6008,
+      "mace_fit": 0.6008,
+      "exp_fit": 0.721,
+      "joint_fit": 0.7227,
+      "param_lbl": "z_pore / z_wire",
+      "lit": [
+        2.2,
+        2.98
+      ],
+      "mace": [
+        2.55,
+        2.65
+      ],
+      "exp": [
+        2.209,
+        2.903
+      ],
+      "joint": [
+        2.212,
+        2.927
+      ],
+      "unit": "\u00c5",
+      "err_mace_pct": 13.49,
+      "err_exp_pct": 1.51,
+      "err_joint_pct": 1.15,
+      "wall_s": 406.2,
+      "n_evals": 29,
+      "n_boss_evals": 29,
+      "n_total_evals": 29
+    },
+    {
+      "id": "taskin",
+      "label": "Fe\u2083O\u2084(001)\n(Stereo AG+PA)",
+      "modality": "2D Stereo",
+      "metric": "Avg r(AG,PA)",
+      "init_fit": 0.7273,
+      "mace_fit": 0.7169,
+      "exp_fit": 0.7282,
+      "joint_fit": 0.7221,
+      "param_lbl": "\u0394z_S0 / f_deep",
+      "lit": null,
+      "mace": [
+        -0.115,
+        0.5
+      ],
+      "exp": [
+        0.041,
+        0.408
+      ],
+      "joint": [
+        -0.091,
+        0.428
+      ],
+      "unit": "\u00c5 / frac",
+      "err_mace_pct": null,
+      "err_exp_pct": null,
+      "err_joint_pct": null,
+      "wall_s": 189.5,
+      "n_evals": 14,
+      "n_boss_evals": 14,
+      "n_total_evals": 75
+    },
+    {
+      "id": "frezza",
+      "label": "\u03b2-SnSe/Au\n(2D Stereo)",
+      "modality": "2D Stereo",
+      "metric": "r",
+      "init_fit": 0.5913,
+      "mace_fit": 0.7111,
+      "exp_fit": 0.7171,
+      "joint_fit": 0.712,
+      "param_lbl": "\u0394z_Se-Sn / z_Au",
+      "lit": [
+        1.61,
+        2.4
+      ],
+      "mace": [
+        1.426,
+        2.389
+      ],
+      "exp": [
+        1.399,
+        2.965
+      ],
+      "joint": [
+        1.406,
+        2.389
+      ],
+      "unit": "\u00c5",
+      "err_mace_pct": 5.95,
+      "err_exp_pct": 18.32,
+      "err_joint_pct": 6.55,
+      "wall_s": 84.8,
+      "n_evals": 14,
+      "n_boss_evals": 14,
+      "n_total_evals": 205
+    },
+    {
+      "id": "ws2",
+      "label": "1H-WS\u2082\n(2D Stereo)",
+      "modality": "2D Stereo",
+      "metric": "r",
+      "init_fit": 0.3635,
+      "mace_fit": 0.9009,
+      "exp_fit": 0.9004,
+      "joint_fit": 0.908,
+      "param_lbl": "a / z_S",
+      "lit": [
+        3.17,
+        1.585
+      ],
+      "mace": [
+        3.1605,
+        1.58
+      ],
+      "exp": [
+        3.0871,
+        1.6376
+      ],
+      "joint": [
+        3.1395,
+        1.591
+      ],
+      "unit": "\u00c5/\u00c5",
+      "err_mace_pct": 0.31,
+      "err_exp_pct": 2.97,
+      "err_joint_pct": 0.67,
+      "wall_s": 8.9,
+      "n_evals": 18,
+      "n_boss_evals": 18,
+      "n_total_evals": 174
+    },
+    {
+      "id": "mos2",
+      "label": "1H-MoS\u2082\n(2D Stereo)",
+      "modality": "2D Stereo",
+      "metric": "r",
+      "init_fit": 0.4625,
+      "mace_fit": 0.8653,
+      "exp_fit": 0.8681,
+      "joint_fit": 0.8662,
+      "param_lbl": "a / z_S",
+      "lit": [
+        3.17,
+        1.585
+      ],
+      "mace": [
+        3.1475,
+        1.5804
+      ],
+      "exp": [
+        3.1542,
+        1.6077
+      ],
+      "joint": [
+        3.1467,
+        1.586
+      ],
+      "unit": "\u00c5/\u00c5",
+      "err_mace_pct": 0.5,
+      "err_exp_pct": 0.97,
+      "err_joint_pct": 0.4,
+      "wall_s": 7.6,
+      "n_evals": 18,
+      "n_boss_evals": 18,
+      "n_total_evals": 109
+    },
+    {
+      "id": "coni",
+      "label": "CO/Ni(100)\n(1D PhD)",
+      "modality": "1D PhD",
+      "metric": "r",
+      "init_fit": 0.617,
+      "mace_fit": 0.5931,
+      "exp_fit": 0.6099,
+      "joint_fit": 0.6,
+      "param_lbl": "d_Ni-C / d_C-O",
+      "lit": [
+        1.73,
+        1.13
+      ],
+      "mace": [
+        1.7259,
+        1.168
+      ],
+      "exp": [
+        1.7234,
+        1.2678
+      ],
+      "joint": [
+        1.727,
+        1.1746
+      ],
+      "unit": "\u00c5/\u00c5",
+      "err_mace_pct": 1.8,
+      "err_exp_pct": 6.29,
+      "err_joint_pct": 2.06,
+      "wall_s": 129.9,
+      "n_evals": 18,
+      "n_boss_evals": 18,
+      "n_total_evals": 114
+    },
+    {
+      "id": "cofe",
+      "label": "CO/Fe(001)\n(1D Polar)",
+      "modality": "1D Polar",
+      "metric": "r",
+      "init_fit": -0.3157,
+      "mace_fit": -0.3863,
+      "exp_fit": 0.8258,
+      "joint_fit": 0.8334,
+      "param_lbl": "\u03c4 / z_C",
+      "lit": [
+        55.0,
+        null
+      ],
+      "mace": [
+        0.05,
+        0.6948
+      ],
+      "exp": [
+        57.73,
+        0.6913
+      ],
+      "joint": [
+        57.01,
+        0.6908
+      ],
+      "unit": "\u00b0/\u00c5",
+      "err_mace_pct": 99.91,
+      "err_exp_pct": 4.96,
+      "err_joint_pct": 3.65,
+      "wall_s": 179.1,
+      "n_evals": 18,
+      "n_boss_evals": 18,
+      "n_total_evals": 154
+    },
+    {
+      "id": "sbag",
+      "label": "Sb/Ag(111)\n(1D Azim)",
+      "modality": "1D Azim",
+      "metric": "r",
+      "init_fit": -0.2272,
+      "mace_fit": 0.706,
+      "exp_fit": 0.7637,
+      "joint_fit": 0.7538,
+      "param_lbl": "\u0394z_Sb",
+      "lit": [
+        0.05
+      ],
+      "mace": [
+        0.2514
+      ],
+      "exp": [
+        0.0956
+      ],
+      "joint": [
+        0.1461
+      ],
+      "unit": "\u00c5",
+      "err_mace_pct": 8.54,
+      "err_exp_pct": 1.93,
+      "err_joint_pct": 4.07,
+      "wall_s": 14.0,
+      "n_evals": 18,
+      "n_boss_evals": 18,
+      "n_total_evals": 131
+    }
+  ],
+  "mean_pearson_init": 0.317,
+  "mean_pearson_joint": 0.7708,
+  "note": "Pearson means exclude the h-BN/Rh(111) system, which is scored with 1-R_SI; None entries were not run.",
+  "total_boss_wall_s": 1020.0
+}

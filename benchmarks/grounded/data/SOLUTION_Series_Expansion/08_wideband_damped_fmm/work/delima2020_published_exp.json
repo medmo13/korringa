@@ -1,0 +1,148 @@
+{
+  "source_main_pdf": "de_Lima_2020_2D_Mater._7_035006.pdf",
+  "source_si_pdf": "Supplementary_Information.pdf",
+  "fig1b_xps": {
+    "hnu_ev": 565.0,
+    "be_pore_ev": 398.60489331007915,
+    "be_wire_ev": 397.8964335764297,
+    "chemical_shift_ev": 0.7084597336494767,
+    "ek_pore_vacuum_approx_ev": 162.0,
+    "ek_wire_from_shift_ev": 162.70845973364948,
+    "pore_wire_area_ratio": 2.0
+  },
+  "table2": {
+    "d_n_rh_pore_xpd": {
+      "R_min": 0.11,
+      "d0": 2.19,
+      "delta_d": 0.06
+    },
+    "d_n_rh_pore_phd": {
+      "R_min": 0.23,
+      "d0": 2.2,
+      "delta_d": 0.03
+    },
+    "d_n_rh_pore_combined": {
+      "d0": 2.2,
+      "delta_d": 0.03
+    },
+    "d_n_rh_wire_xpd": {
+      "R_min": 0.1,
+      "d0": 2.94,
+      "delta_d": 0.17
+    },
+    "d_n_rh_wire_phd": {
+      "R_min": 0.42,
+      "d0": 3.03,
+      "delta_d": 0.05
+    },
+    "d_n_rh_wire_combined": {
+      "d0": 2.98,
+      "delta_d": 0.09
+    },
+    "corrugation_combined": {
+      "d0": 0.8,
+      "delta_d": 0.1
+    },
+    "d_nb_pore_xpd": {
+      "R_min": 0.11,
+      "d0": 0.07,
+      "delta_d": 0.1
+    },
+    "d_nb_wire_xpd": {
+      "R_min": 0.1,
+      "d0": 0.01,
+      "delta_d": 0.16
+    }
+  },
+  "si_table1": {
+    "pore_top_fcc_xpd": {
+      "d_n_rh": 2.19,
+      "d_nb": 0.07,
+      "a_bn": 2.502,
+      "v0_ev": 24.0,
+      "theta_debye_k": 496.0,
+      "max_path_ang": 4.33,
+      "zsurf_ang": 0.95,
+      "twin_frac": 0.3
+    },
+    "pore_top_fcc_phd": {
+      "d_n_rh": 2.2,
+      "a_bn": 2.504,
+      "v0_ev": 22.0,
+      "theta_debye_k": 397.0,
+      "max_path_ang": 4.25,
+      "zsurf_ang": 0.91
+    },
+    "wire_hcp_top_xpd": {
+      "d_n_rh": 2.94,
+      "d_nb": 0.01,
+      "a_bn": 2.501,
+      "v0_ev": 25.0,
+      "theta_debye_k": 248.0,
+      "max_path_ang": 3.81,
+      "zsurf_ang": 0.95
+    },
+    "wire_hcp_top_phd": {
+      "d_n_rh": 3.03,
+      "a_bn": 2.507,
+      "v0_ev": 21.0,
+      "theta_debye_k": 164.0,
+      "max_path_ang": 4.42,
+      "zsurf_ang": 0.93
+    },
+    "wire_fcc_hcp_xpd": {
+      "d_n_rh": 2.94,
+      "d_nb": 0.01,
+      "a_bn": 2.505,
+      "v0_ev": 18.0,
+      "theta_debye_k": 181.0,
+      "max_path_ang": 3.69,
+      "zsurf_ang": 0.94
+    },
+    "wire_fcc_hcp_phd": {
+      "d_n_rh": 3.03,
+      "a_bn": 2.509,
+      "v0_ev": 21.0,
+      "theta_debye_k": 152.0,
+      "max_path_ang": 4.53,
+      "zsurf_ang": 0.93
+    }
+  },
+  "edac_digitized_benchmarks": {
+    "pore": {
+      "rot_deg_best_cal": 300,
+      "r_cal": 0.8509225426487643,
+      "R_SI_cal": 0.11860136818926305,
+      "rot_deg_best_ring": 300,
+      "r_ring": 0.8747256067206455,
+      "R_SI_ring": 0.10503648149256938
+    },
+    "wire": {
+      "rot_deg_best_cal": 300,
+      "r_cal": 0.9013985672384155,
+      "R_SI_cal": 0.08682446608368274,
+      "rot_deg_best_ring": 300,
+      "r_ring": 0.9129976604269157,
+      "R_SI_ring": 0.0766352199518139
+    },
+    "pore_phd_1d": {
+      "r": 0.7128106888595624,
+      "R_SI": 0.2938215232806714
+    },
+    "wire_phd_1d": {
+      "r": 0.5796010300189702,
+      "R_SI": 0.4221809524627619
+    },
+    "pore_phd_2d": {
+      "r": 0.5857760622922733,
+      "R_SI": 0.415219069732302,
+      "max_rgb_err": [
+        0.0,
+        0.0
+      ]
+    },
+    "si2a_vs_fig2c_overlap_r": 0.7081280639471499,
+    "si2a_vs_fig2c_hi200_r": 0.9110256659185106,
+    "si2b_vs_fig2c_edac_r": 0.9613291266766862
+  }
+}

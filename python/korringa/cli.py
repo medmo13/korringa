@@ -836,7 +836,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 },
                 "potential": {"xc_model": "hedin_lundqvist_complex", "imfp_model": "tpp2m", "adaptive_lmax": False},
                 "propagator": {"mode": "auto", "enable_k3_dedup": True},
-                "fmm": {"leaf_max_atoms": 48, "multipole_order": 12, "imfp_prune_tau": 1e-5},
+                "fmm": {"leaf_max_atoms": 16, "multipole_order": 12, "imfp_prune_tau": 1e-5},
                 "solver": {"formulation": "auto", "method": "auto", "device": "auto", "tol": 1e-4},
                 "post": {"pol_mode": "fixed_linear", "barrier_model": "sharp_snell"},
                 "output": "korringa_result.json",
@@ -1012,14 +1012,22 @@ def _cmd_doctor(*, as_json: bool = False) -> int:
 
     # 3. Taris bridge + MT/T-matrix + optical theorem
     try:
-        import taris
+        try:
+            import taris
+        except ModuleNotFoundError:
+            _tp = Path(__file__).resolve().parents[2] / "extern" / "taris" / "python"
+            if (_tp / "taris" / "__init__.py").is_file() and str(_tp) not in sys.path:
+                sys.path.insert(0, str(_tp))
+            import taris
         cl_t = kg.cu_111(radius=4.0, depth=3.0, l_max=4)
         tc = taris.Cluster([str(s) for s in cl_t.symbols], np.asarray(cl_t.positions, dtype=np.float64), absorber_index=int(cl_t.emitter_index))
         mt = taris.build_muffintin(tc, xc="hl", mt_mode="norman")
         tm = taris.compute_tmatrix(mt, np.array([100.0, 150.0]), relativity="sr", lmax_mode="imposed", imposed_lmax=4)
         dl = np.asarray(tm.delta_all, dtype=np.complex128)
         t_vals = np.exp(1j * dl) * np.sin(dl)
-        viol = float(workflow.audit_optical_theorem(t_vals))
+        k_eff = getattr(tm, "k_eff", None)
+        k_ang = (np.asarray(k_eff, dtype=np.complex128) / 0.529177210903) if k_eff is not None else None
+        viol = float(workflow.audit_optical_theorem(t_vals, k_tilde=k_ang))
         _rec("taris_bridge", viol < 0.1, f"taris={taris.version()} n_proto={len(mt.prototypes)} opt_thm_viol={viol:.2e}")
     except Exception as exc:
         _rec("taris_bridge", False, str(exc), required=False)

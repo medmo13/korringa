@@ -8,6 +8,10 @@ and updates solver_scaling.{json,csv}, thermal_audit.json, and fig_solver_scalin
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import csv
 import datetime
 import json
@@ -28,10 +32,10 @@ _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _OUT_DIR = _SCRIPT_DIR / "final_v050"
-_MSCD_BIN = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/build_mscd/mscd")
-_MSCD_PS = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/pscu.txt")
-_MSCD_RM = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/rmcu3p.txt")
-_MSCD_IN = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/mscdin.txt")
+_MSCD_BIN = Path(_EXT + "my_OWN_MsSpec/work/build_mscd/mscd")
+_MSCD_PS = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/pscu.txt")
+_MSCD_RM = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/rmcu3p.txt")
+_MSCD_IN = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/mscdin.txt")
 
 for _p in (str(_PY_DIR), str(_TARIS_PY_DIR)):
     if _p not in sys.path:
@@ -431,17 +435,17 @@ def main() -> int:
         "ht_batch": ht_batch,
         "rows": rows,
     }
-    (_OUT_DIR / "solver_scaling.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (_OUT_DIR / "solver_stress_35eV_and_fmm.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     if rows:
         cols = list(rows[0].keys())
-        with open(_OUT_DIR / "solver_scaling.csv", "w", newline="", encoding="utf-8") as fh:
+        with open(_OUT_DIR / "solver_stress_35eV_and_fmm.csv", "w", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=cols)
             w.writeheader()
             for r in rows:
                 w.writerow({c: r.get(c, "") for c in cols})
 
-    _plot_scaling(rows, ht_batch, _OUT_DIR / "fig_solver_scaling.png")
-    print(f"\n[Wave C] Saved {len(rows)} rows to {_OUT_DIR / 'solver_scaling.json'} and fig_solver_scaling.png", flush=True)
+    _plot_scaling(rows, ht_batch, _OUT_DIR / "fig_solver_stress_35eV_and_fmm.png")
+    print(f"\n[Wave C] Saved {len(rows)} stress rows to {_OUT_DIR / 'solver_stress_35eV_and_fmm.json'}", flush=True)
     return 0
 
 

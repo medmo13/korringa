@@ -18,6 +18,10 @@ Usage:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import json
 import math
 from pathlib import Path
@@ -41,7 +45,7 @@ for _p in (str(_SCRIPT_DIR), str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR)):
         sys.path.insert(0, _p)
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 HBN_CACHE = OUT_DIR / "hbn_moire_opt_map.npz"
 
 
@@ -260,9 +264,11 @@ def build_summary_dict(raw: dict[str, Any]) -> dict[str, Any]:
                     "z_pore_opt_A": float(hb_joint["z_pore"]),
                     "z_pore_lit_A": 2.20,
                     "z_wire_opt_A": float(hb_joint["z_wire"]),
-                    "z_wire_lit_A": 3.02,
+                    "z_wire_lit_A": 2.98,
                     "corrug_opt_A": float(hb_joint["corrug_A"]),
                     "delta_e_bn_mev": round(float(hb_joint["delta_e_bn"]) * 1000.0, 2),
+                    "init_pore_win_rw": float(hb_flat["pore_win"]["rw"]),
+                    "init_wire_full_rw": float(hb_flat["wire_full"]["rw"]),
                     "pore_win_rw": float(hb_joint["pore_win"]["rw"]),
                     "wire_full_rw": float(hb_joint["wire_full"]["rw"]),
                     "init_4obs_rsi": float(hb_flat["r_exp_4obs"]),
@@ -382,53 +388,53 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
     ax_a = fig.add_axes([xs4[0], y1, w1, h1], projection="polar")
     pcm_a = _plot_stereo(
         ax_a, hw["th_f"], hw["ph_f"], hw["chi_wire"], "RdBu_r", -1.0, 1.0,
-        f"(a) h-BN/Rh(111) wire N 1s\n(N={p1['n_atoms']:,}, z={p1['boss_mlip']['z_wire_opt_A']:.2f} Å)",
+        f"(a) h-BN/Rh(111) wire N 1s\n($N={p1['n_atoms']:,}$, $z={p1['boss_mlip']['z_wire_opt_A']:.2f}$ Å)",
         th_max=80.0, ticks_th=(30.0, 60.0),
     )
     cax_a = fig.add_axes([xs4[0] + w1 + 0.022, y1 + 0.025, 0.008, h1 - 0.050])
     cb_a = fig.colorbar(pcm_a, cax=cax_a)
     cb_a.ax.tick_params(labelsize=6.0)
-    cb_a.set_label("χ_wire", fontsize=6.4, labelpad=1.5)
+    cb_a.set_label(r"$\chi_{\mathrm{wire}}$", fontsize=6.4, labelpad=1.5)
 
     ax_b = fig.add_axes([xs4[1], y1, w1, h1], projection="polar")
     _plot_stereo(
         ax_b, tk_m["th_f"], tk_m["ph_f"], tk_m["sim_ag"], "gray", -1.0, 1.0,
-        f"(b) Fe₃O₄(001) S-2 (as-grown)\n(r_exp={p2['boss_mlip']['opt_ag_r']:+.3f}, r_EDAC={p2['s2_as_grown']['kor_vs_fedac_r']:+.3f})",
+        f"(b) Fe$_3$O$_4$(001) S-2 (as-grown)\n($r_{{\\mathrm{{fixed}}}}={p2['s2_as_grown']['kor_vs_exp_audit_r']:+.3f}$, $r_{{\\mathrm{{EDAC}}}}={p2['s2_as_grown']['kor_vs_fedac_r']:+.3f}$)",
         th_max=80.0, ticks_th=(30.0, 60.0),
     )
 
     ax_c = fig.add_axes([xs4[2], y1, w1, h1], projection="polar")
     pcm_c = _plot_stereo(
         ax_c, tk_m["th_f"], tk_m["ph_f"], tk_m["sim_pa"], "gray", -1.0, 1.0,
-        f"(c) Fe₃O₄(001) S-4/S-6 (annealed)\n(r_exp={p2['boss_mlip']['opt_pa_r']:+.3f}, r_EDAC={p2['s6_post_annealed']['kor_vs_fedac_r']:+.3f})",
+        f"(c) Fe$_3$O$_4$(001) S-4/S-6 (annealed)\n($r_{{\\mathrm{{fixed}}}}={p2['s6_post_annealed']['kor_vs_exp_audit_r']:+.3f}$, $r_{{\\mathrm{{EDAC}}}}={p2['s6_post_annealed']['kor_vs_fedac_r']:+.3f}$)",
         th_max=80.0, ticks_th=(30.0, 60.0),
     )
     cax_c = fig.add_axes([xs4[2] + w1 + 0.022, y1 + 0.025, 0.008, h1 - 0.050])
     cb_c = fig.colorbar(pcm_c, cax=cax_c)
     cb_c.ax.tick_params(labelsize=6.0)
-    cb_c.set_label("χ_log", fontsize=6.4, labelpad=1.5)
+    cb_c.set_label(r"$\chi_{\log}$", fontsize=6.4, labelpad=1.5)
 
     ax_d = fig.add_axes([xs4[3], y1, w1, h1], projection="polar")
     pcm_d = _plot_polar_lin(
         ax_d, fz_m["th_f"], fz_m["ph_f"], fz_m["opt"], "RdBu_r", -1.0, 1.0,
-        f"(d) β-SnSe/Au(111) Sn 3d\n(r_exp={p3['boss_mlip']['opt_r']:+.3f}, r_EDAC={p3['edac_parity']['kor_vs_fedac_r']:+.3f})",
+        f"(d) $\\beta$-SnSe/Au(111) Sn 3d\n($r_{{\\mathrm{{fixed}}}}={p3['edac_parity']['kor_vs_exp_audit_r']:+.3f}$, $r_{{\\mathrm{{ref}}}}={p3['boss_mlip']['opt_r']:+.3f}$)",
         th_max=78.0, ticks_th=(30.0, 54.0, 70.0), tick_color="#334155",
     )
     cax_d = fig.add_axes([xs4[3] + w1 + 0.022, y1 + 0.025, 0.008, h1 - 0.050])
     cb_d = fig.colorbar(pcm_d, cax=cax_d)
     cb_d.ax.tick_params(labelsize=6.0)
-    cb_d.set_label("χ_ring", fontsize=6.4, labelpad=1.5)
+    cb_d.set_label(r"$\chi_{\mathrm{ring}}$", fontsize=6.4, labelpad=1.5)
 
     # Row 2: agreement/parity, wall time, memory footprint
     y2, h2 = 0.376, 0.250
     rx3 = [0.058, 0.386, 0.706]
     rw3 = [0.268, 0.258, 0.254]
 
-    # (e) Accuracy vs. Experiment & Cross-Code Parity
+    # (e) Accuracy vs. Experiment & Cross-Code Parity (fixed vs. refined explicitly separated)
     ax_e = fig.add_axes([rx3[0], y2, rw3[0], h2])
-    cats_e = ["h-BN\nPore", "h-BN\nWire", "BLG/SiC\nRazado", "Taskin\nS-2 (AG)", "Taskin\nS-6 (PA)", "Frezza\nSn 3d"]
+    cats_e = ["h-BN\nPore", "h-BN\nWire", "BLG/SiC\n(C 1s)", "Fe$_3$O$_4$\nS-2", "Fe$_3$O$_4$\nS-6", "SnSe\nSn 3d"]
     xe = np.arange(len(cats_e))
-    bw = 0.19
+    bw = 0.16
     pub_exp = [
         np.nan, np.nan, np.nan,
         p2["s2_as_grown"]["pub_vs_exp_r"],
@@ -441,10 +447,18 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
         p2["s6_post_annealed"]["fedac_vs_exp_r"],
         p3["edac_parity"]["fedac_vs_exp_r"],
     ]
-    kor_exp = [
+    kor_fixed = [
+        p1["boss_mlip"]["init_pore_win_rw"],
+        p1["boss_mlip"]["init_wire_full_rw"],
+        p4["convergence"][-1]["r_5polar"],
+        p2["s2_as_grown"]["kor_vs_exp_audit_r"],
+        p2["s6_post_annealed"]["kor_vs_exp_audit_r"],
+        p3["edac_parity"]["kor_vs_exp_audit_r"],
+    ]
+    kor_ref = [
         p1["boss_mlip"]["pore_win_rw"],
         p1["boss_mlip"]["wire_full_rw"],
-        p4["convergence"][-1]["r_5polar"],
+        np.nan,
         p2["boss_mlip"]["opt_ag_r"],
         p2["boss_mlip"]["opt_pa_r"],
         p3["boss_mlip"]["opt_r"],
@@ -456,36 +470,38 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
         p3["edac_parity"]["kor_vs_fedac_r"],
     ]
     for off, vals, col in (
-        (-1.5 * bw, pub_exp, "#64748b"),
-        (-0.5 * bw, fed_exp, "#f59e0b"),
-        (+0.5 * bw, kor_exp, "#2563eb"),
-        (+1.5 * bw, kor_peer, "#0f766e"),
+        (-2.0 * bw, pub_exp, "#64748b"),
+        (-1.0 * bw, fed_exp, "#f59e0b"),
+        (0.0 * bw, kor_fixed, "#93c5fd"),
+        (+1.0 * bw, kor_ref, "#2563eb"),
+        (+2.0 * bw, kor_peer, "#0f766e"),
     ):
         clean = [0.0 if not np.isfinite(v) else v for v in vals]
-        bars = ax_e.bar(xe + off, clean, width=bw, color=col, edgecolor="#0f172a", lw=0.45)
+        bars = ax_e.bar(xe + off, clean, width=bw, color=col, edgecolor="#0f172a", lw=0.42)
         for bi, orig in enumerate(vals):
             if not np.isfinite(orig):
                 bars[bi].set_visible(False)
     ax_e.set_xticks(xe)
-    ax_e.set_xticklabels(cats_e, fontsize=6.2)
-    ax_e.set_ylim(0.0, 1.24)
+    ax_e.set_xticklabels(cats_e, fontsize=6.1)
+    ax_e.set_ylim(0.0, 1.28)
     ax_e.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    ax_e.set_ylabel("Agreement (r or 1−R_SI)", fontsize=7.9)
+    ax_e.set_ylabel(r"Agreement ($r$ or $1 - R_{\mathrm{SI}}$)", fontsize=7.9)
     ax_e.set_title("(e) Experimental agreement and code parity", fontweight="bold", fontsize=8.8, pad=6)
     ax_e.legend(
         handles=[
-            Patch(facecolor="#64748b", edgecolor="#0f172a", lw=0.45, label="Lit. EDAC vs. Exp."),
-            Patch(facecolor="#f59e0b", edgecolor="#0f172a", lw=0.45, label="EDAC vs. Exp."),
-            Patch(facecolor="#2563eb", edgecolor="#0f172a", lw=0.45, label="Korringa vs. Exp."),
-            Patch(facecolor="#0f766e", edgecolor="#0f172a", lw=0.45, label="Korringa vs. EDAC"),
+            Patch(facecolor="#64748b", edgecolor="#0f172a", lw=0.42, label="Lit. EDAC vs. Exp."),
+            Patch(facecolor="#f59e0b", edgecolor="#0f172a", lw=0.42, label="EDAC (fixed) vs. Exp."),
+            Patch(facecolor="#93c5fd", edgecolor="#0f172a", lw=0.42, label="Korringa (fixed) vs. Exp."),
+            Patch(facecolor="#2563eb", edgecolor="#0f172a", lw=0.42, label="Korringa (refined) vs. Exp."),
+            Patch(facecolor="#0f766e", edgecolor="#0f172a", lw=0.42, label="Korringa vs. EDAC"),
         ],
-        fontsize=5.6, loc="upper center", ncol=2, frameon=True, framealpha=0.94,
+        fontsize=5.3, loc="upper center", ncol=2, frameon=True, framealpha=0.94,
     )
     ax_e.grid(axis="y", alpha=0.22)
 
-    # (f) Wall-Time Speedup (Fresh CPU EDAC vs Korringa GPU FMM)
+    # (f) Wall-Time Comparison (CPU EDAC vs Korringa GPU FMM)
     ax_f = fig.add_axes([rx3[1], y2, rw3[1], h2])
-    cats_f = ["Taskin S-2\n(406 at., l=12)", "Taskin S-6\n(530 at., l=12)", "Frezza Sn 3d\n(167 at., l=14)", f"h-BN Moiré\n({p1['n_atoms']:,} at., l={p1['l_max']})"]
+    cats_f = ["Fe$_3$O$_4$ S-2\n(406 at., $\\ell=12$)", "Fe$_3$O$_4$ S-6\n(530 at., $\\ell=12$)", "SnSe Sn 3d\n(167 at., $\\ell=14$)", f"h-BN Moir\\'e\n({p1['n_atoms']:,} at., $\\ell={p1['l_max']}$)""".replace("\\'", "é")]
     xf = np.arange(len(cats_f))
     bwf = 0.34
     t_edac = [
@@ -502,38 +518,37 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
     ax_f.bar(xf[:3] - 0.5 * bwf, t_edac, width=bwf, color="#dc2626", edgecolor="#0f172a", lw=0.5, label="EDAC (CPU)")
     ax_f.bar(xf[:3] + 0.5 * bwf, t_kor[:3], width=bwf, color="#2563eb", edgecolor="#0f172a", lw=0.5, label="Korringa (GPU)")
     ax_f.bar([xf[3]], [t_kor[3]], width=bwf, color="#2563eb", edgecolor="#0f172a", lw=0.5)
-    for i, spx in enumerate((p2["s2_as_grown"]["speedup_x"], p2["s6_post_annealed"]["speedup_x"], p3["edac_parity"]["speedup_x"])):
-        ax_f.text(xf[i], max(t_edac[i], t_kor[i]) * 1.24, f"{spx:.1f}×", ha="center", va="bottom", fontsize=7.2, fontweight="bold", color="#b91c1c")
-        ax_f.text(xf[i] - 0.5 * bwf, t_edac[i] * 0.5, f"{t_edac[i]:.0f}s", ha="center", va="center", fontsize=5.8, color="white", fontweight="bold")
-        ax_f.text(xf[i] + 0.5 * bwf, t_kor[i] * 1.18, f"{t_kor[i]:.2f}s", ha="center", va="bottom", fontsize=5.4, color="#1d4ed8", fontweight="bold")
-    ax_f.text(xf[3], t_kor[3] * 1.25, f"{t_kor[3]:.1f} s\nFMM", ha="center", va="bottom", fontsize=5.4, color="#1d4ed8", fontweight="bold")
+    for i in range(3):
+        ax_f.text(xf[i] - 0.5 * bwf, t_edac[i] * 1.15, f"{t_edac[i]:.0f} s", ha="center", va="bottom", fontsize=5.8, color="#991b1b", fontweight="bold")
+        ax_f.text(xf[i] + 0.5 * bwf, t_kor[i] * 1.18, f"{t_kor[i]:.2f} s", ha="center", va="bottom", fontsize=5.6, color="#1d4ed8", fontweight="bold")
+    ax_f.text(xf[3], t_kor[3] * 1.22, f"{t_kor[3]:.1f} s\nFMM", ha="center", va="bottom", fontsize=5.6, color="#1d4ed8", fontweight="bold")
     ax_f.set_yscale("log")
     ax_f.set_ylim(0.2, 650.0)
     ax_f.set_xticks(xf)
-    ax_f.set_xticklabels(cats_f, fontsize=6.3)
-    ax_f.set_ylabel("Wall time (s, log scale)", fontsize=8.2)
+    ax_f.set_xticklabels(cats_f, fontsize=6.2)
+    ax_f.set_ylabel("Wall time [s]", fontsize=8.2)
     ax_f.set_title("(f) Wall-clock time comparison", fontweight="bold", fontsize=8.8, pad=6)
     ax_f.legend(fontsize=6.0, loc="upper right", frameon=True, framealpha=0.94)
     ax_f.grid(axis="y", which="both", alpha=0.20)
 
-    # (g) Memory Compression (Dense MI FP64 vs Korringa GPU VRAM)
+    # (g) Memory Footprint (Dense MI FP64 vs Korringa GPU VRAM)
     ax_g = fig.add_axes([rx3[2], y2, rw3[2], h2])
     raz = p4["convergence"]
-    mem_labels = [f"BLG {int(r['radius_A'])}Å\n({r['n_atoms']})" for r in raz] + [f"h-BN\n({p1['n_atoms']:,})"]
+    mem_labels = [f"BLG {int(r['radius_A'])} Å\n({r['n_atoms']})" for r in raz] + [f"h-BN\n({p1['n_atoms']:,})"]
     dense_vals = [r["dense_mi_fp64_gib"] for r in raz] + [p1["dense_mi_fp64_gib"]]
     vram_vals = [r["gpu_vram_gib"] for r in raz] + [p1["gpu_vram_gib"]]
-    comp_vals = [r["compression_x"] for r in raz] + [p1["compression_x"]]
     xg = np.arange(len(mem_labels))
     bwg = 0.36
-    ax_g.bar(xg - 0.5 * bwg, dense_vals, width=bwg, color="#7c3aed", edgecolor="#0f172a", lw=0.45, label="Dense MI (FP64 GiB)")
-    ax_g.bar(xg + 0.5 * bwg, vram_vals, width=bwg, color="#0f766e", edgecolor="#0f172a", lw=0.45, label="Korringa GPU VRAM")
+    ax_g.bar(xg - 0.5 * bwg, dense_vals, width=bwg, color="#7c3aed", edgecolor="#0f172a", lw=0.45, label="Dense FP64 [GiB]")
+    ax_g.bar(xg + 0.5 * bwg, vram_vals, width=bwg, color="#0f766e", edgecolor="#0f172a", lw=0.45, label="Korringa GPU VRAM [GiB]")
     for i in (0, 2, 4, 5):
-        ax_g.text(xg[i], dense_vals[i] * 1.22, f"{comp_vals[i]:.0f}×", ha="center", va="bottom", fontsize=6.4, fontweight="bold", color="#5b21b6")
+        ax_g.text(xg[i] - 0.5 * bwg, dense_vals[i] * 1.18, f"{dense_vals[i]:.0f}", ha="center", va="bottom", fontsize=5.6, fontweight="bold", color="#5b21b6")
+        ax_g.text(xg[i] + 0.5 * bwg, vram_vals[i] * 1.18, f"{vram_vals[i]:.2f}", ha="center", va="bottom", fontsize=5.3, fontweight="bold", color="#0f766e")
     ax_g.set_yscale("log")
     ax_g.set_ylim(0.3, 1800.0)
     ax_g.set_xticks(xg)
     ax_g.set_xticklabels(mem_labels, fontsize=6.0)
-    ax_g.set_ylabel("Memory (GiB, log scale)", fontsize=8.2)
+    ax_g.set_ylabel("Memory [GiB]", fontsize=8.2)
     ax_g.set_title("(g) Memory footprint", fontweight="bold", fontsize=8.8, pad=6)
     ax_g.legend(fontsize=6.0, loc="upper left", frameon=True, framealpha=0.94)
     ax_g.grid(axis="y", which="both", alpha=0.20)
@@ -549,14 +564,14 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
     l1 = ax_h.plot(ns, r5, "-o", color="#2563eb", lw=1.7, ms=5.0, label="5-polar r")
     l2 = ax_h.plot(ns, r37, "--s", color="#0f766e", lw=1.4, ms=4.2, label="θ=37.5° r")
     ax_h.set_ylim(0.89, 0.96)
-    ax_h.set_xlabel("Cluster size N (atoms, R = 13 → 25 Å)", fontsize=8.0)
-    ax_h.set_ylabel("Pearson r", fontsize=8.0, color="#1d4ed8")
+    ax_h.set_xlabel(r"Cluster size $N$ [atoms] ($R = 13 \to 25$ Å)", fontsize=8.0)
+    ax_h.set_ylabel(r"Pearson $r$", fontsize=8.0, color="#1d4ed8")
     ax_h.tick_params(axis="y", labelcolor="#1d4ed8", labelsize=7.0)
     ax_h.set_title("(h) Cluster-size convergence (BLG/SiC)", fontweight="bold", fontsize=8.8, pad=6)
     ax_h2 = ax_h.twinx()
-    l3 = ax_h2.plot(ns, vgs, ":^", color="#dc2626", lw=1.5, ms=4.8, label="GPU VRAM (GiB)")
+    l3 = ax_h2.plot(ns, vgs, ":^", color="#dc2626", lw=1.5, ms=4.8, label="GPU VRAM [GiB]")
     ax_h2.set_ylim(0.6, 1.5)
-    ax_h2.set_ylabel("GPU VRAM (GiB)", fontsize=7.8, color="#dc2626")
+    ax_h2.set_ylabel("GPU VRAM [GiB]", fontsize=7.8, color="#dc2626")
     ax_h2.tick_params(axis="y", labelcolor="#dc2626", labelsize=7.0)
     lns = l1 + l2 + l3
     ax_h.legend(lns, [l.get_label() for l in lns], fontsize=5.9, loc="lower right", frameon=True, framealpha=0.94)
@@ -564,7 +579,7 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
 
     # (i) Joint BOSS + MACE-MP-0+D3 Experimental Fit Gain (R_SI: Init -> Opt)
     ax_i = fig.add_axes([rx3[1], y3, rw3[1], h3])
-    cats_i = ["h-BN\n4-obs", "h-BN\nPhD Pore", "Taskin AG\n(S-2 dom.)", "Taskin PA\n(S-4/S-6)", "Frezza\nSn 3d"]
+    cats_i = ["h-BN\n4-obs", "h-BN\nPhD Pore", "Fe$_3$O$_4$\nS-2", "Fe$_3$O$_4$\nS-6", "SnSe\nSn 3d"]
     xi = np.arange(len(cats_i))
     rsi_init = [
         p1["boss_mlip"]["init_4obs_rsi"],
@@ -589,19 +604,19 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
     ax_i.set_xticks(xi)
     ax_i.set_xticklabels(cats_i, fontsize=6.2)
     ax_i.set_ylim(0.0, 0.64)
-    ax_i.set_ylabel("R_SI", fontsize=8.2)
-    ax_i.set_title("(i) Structure-refinement R_SI", fontweight="bold", fontsize=8.8, pad=6)
+    ax_i.set_ylabel(r"$R_{\mathrm{SI}}$", fontsize=8.2)
+    ax_i.set_title(r"(i) Structure-refinement $R_{\mathrm{SI}}$", fontweight="bold", fontsize=8.8, pad=6)
     ax_i.legend(fontsize=6.2, loc="upper right", frameon=True, framealpha=0.94)
     ax_i.grid(axis="y", alpha=0.22)
 
     # (j) Recovered Experimental Geometry vs Literature
     ax_j = fig.add_axes([rx3[2], y3, rw3[2], h3])
     geom_labels = [
-        "h-BN\nz_pore (Å)",
-        "h-BN\nz_wire (Å)",
-        "Frezza\nz_Sn-Au (Å)",
-        "Frezza\nΔz (Å)",
-        "Frezza\nθ₁ (°)",
+        "h-BN\n$z_{\\mathrm{pore}}$ [Å]",
+        "h-BN\n$z_{\\mathrm{wire}}$ [Å]",
+        "SnSe\n$z_{\\mathrm{Sn-Au}}$ [Å]",
+        "SnSe\n$\\Delta z$ [Å]",
+        "SnSe\n$\\theta_1$ [°]",
     ]
     opt_abs = [
         p1["boss_mlip"]["z_pore_opt_A"],
@@ -622,29 +637,38 @@ def plot_unified_summary(raw: dict[str, Any], s: dict[str, Any]) -> None:
     ax_j.axhline(100.0, color="#0f172a", ls="--", lw=1.0, label="Literature = 100%")
     ax_j.bar(xj, ratio_pct, width=0.56, color=["#2563eb", "#60a5fa", "#0f766e", "#f59e0b", "#dc2626"], edgecolor="#0f172a", lw=0.5, alpha=0.90)
     for k, (ov, lv, rp) in enumerate(zip(opt_abs, lit_abs, ratio_pct)):
-        unit = "°" if "θ" in geom_labels[k] else " Å"
+        unit = "°" if "theta_1" in geom_labels[k] else " Å"
         ax_j.text(xj[k], rp + 1.8, f"{ov:.2f}{unit}\n(lit {lv:.2f})", ha="center", va="bottom", fontsize=5.1, fontweight="bold", color="#0f172a")
-    ax_j.text(
-        0.98, 0.97,
-        f"Taskin Fe₃O₄: Δz_S0={p2['boss_mlip']['dz_s0_opt_A']:+.3f} Å, f_deep={p2['boss_mlip']['f_deep_opt']:.2f}\n"
-        f"MACE min: S-4/S-6 oct = 0.00 eV (+{p2['boss_mlip']['best_delta_e_mev_per_atom']:.2f} meV/at.)",
-        transform=ax_j.transAxes, ha="right", va="top", fontsize=5.0,
-        bbox=dict(boxstyle="round,pad=0.22", facecolor="#f8fafc", edgecolor="#cbd5e1", alpha=0.96),
-    )
     ax_j.set_xticks(xj)
     ax_j.set_xticklabels(geom_labels, fontsize=5.9)
-    ax_j.set_ylim(0.0, 148.0)
+    ax_j.set_ylim(0.0, 132.0)
     ax_j.set_yticks([0, 25, 50, 75, 100, 125])
-    ax_j.set_ylabel("Recovered / Literature (%)", fontsize=8.0)
+    ax_j.set_ylabel("Recovered / Literature [%]", fontsize=8.0)
     ax_j.set_title("(j) Recovered geometry vs. literature", fontweight="bold", fontsize=8.8, pad=6)
     ax_j.legend(fontsize=5.5, loc="upper left", frameon=True, framealpha=0.94)
     ax_j.grid(axis="y", alpha=0.22)
 
+    import csv
     out_png = OUT_DIR / "fig_modern_3papers_unified_summary.png"
+    out_pdf = OUT_DIR / "fig_modern_3papers_unified_summary.pdf"
+    out_csv = OUT_DIR / "fig_modern_3papers_unified_summary.csv"
+    fig.savefig(out_pdf)
     for p in (out_png, ART_DIR / "fig_modern_3papers_unified_summary.png"):
         fig.savefig(p, dpi=200)
     plt.close(fig)
-    print(f"Saved: {out_png}", flush=True)
+    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=["system", "lit_edac_vs_exp", "edac_fixed_vs_exp", "korringa_fixed_vs_exp", "korringa_refined_vs_exp", "korringa_vs_edac"])
+        w.writeheader()
+        for k, name in enumerate(["hbn_pore", "hbn_wire", "blg_sic", "fe3o4_s2", "fe3o4_s6", "snse_sn3d"]):
+            w.writerow({
+                "system": name,
+                "lit_edac_vs_exp": "" if not np.isfinite(pub_exp[k]) else f"{pub_exp[k]:.4f}",
+                "edac_fixed_vs_exp": "" if not np.isfinite(fed_exp[k]) else f"{fed_exp[k]:.4f}",
+                "korringa_fixed_vs_exp": "" if not np.isfinite(kor_fixed[k]) else f"{kor_fixed[k]:.4f}",
+                "korringa_refined_vs_exp": "" if not np.isfinite(kor_ref[k]) else f"{kor_ref[k]:.4f}",
+                "korringa_vs_edac": "" if not np.isfinite(kor_peer[k]) else f"{kor_peer[k]:.4f}",
+            })
+    print(f"Saved: {out_png}, {out_pdf}, {out_csv}", flush=True)
 
 
 def main() -> None:

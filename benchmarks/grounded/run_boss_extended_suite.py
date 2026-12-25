@@ -19,6 +19,10 @@ rerunning BOSS optimization.
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import json
 import math
 from pathlib import Path
@@ -37,7 +41,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
-_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
+_RVE_DIR = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
 for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
@@ -51,12 +55,12 @@ import run_vdw_2d_experiments as rve
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
 OUT_JSON = OUT_DIR / "boss_extended_suite.json"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 
-DATA_WS2_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_ws2/ws2_exp_luma.npz")
-DATA_DELIMA_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/delima2020_published_exp.npz")
-PEARL_PORE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P1_oct16.etpi")
-PEARL_WIRE_ETPI = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P2_oct16.etpi")
+DATA_WS2_NPZ = Path(_EXT + "Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_ws2/ws2_exp_luma.npz")
+DATA_DELIMA_NPZ = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/delima2020_published_exp.npz")
+PEARL_PORE_ETPI = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P1_oct16.etpi")
+PEARL_WIRE_ETPI = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/pearl_raw_data/extracted/data/N1s_P2_oct16.etpi")
 EXP_GROUNDED_JSON = OUT_DIR / "experimental_grounded.json"
 
 
@@ -240,7 +244,7 @@ def run_suite_c_ws2() -> dict[str, Any]:
         FitParameter("z_S_A", value=zs_init, bounds=(1.25, 1.90), is_spatial=True),
     ])
     cfg = FitConfig(
-        loss_mode="r_chi", use_boss=True, use_lbfgs=False,
+        loss_mode="r_chi", use_boss=True, use_lbfgs=True, lbfgs_max_iters=8,
         boss_initpts=8, boss_iterpts=18, boss_yrange=(0.0, 1.3),
         enforce_wavelength_step_cap=False, seed=42,
     )
@@ -252,16 +256,18 @@ def run_suite_c_ws2() -> dict[str, Any]:
     chi_o, _ = _sim_ws2_chi(a_opt, zs_opt, th_src, ph_w, th_f, imfp_w)
     map_o = _align(chi_o)
     rchi_o, r_o = _rchi(map_o[mask], exp_o1[mask]), _pearson(map_o[mask], exp_o1[mask])
-    print(f"[Suite C DONE] a={a_opt:.3f} A (lit 3.153), z_S={zs_opt:.3f} A (lit 1.571) | R_chi: {rchi_i:.3f}->{rchi_o:.3f} | r: {r_i:.3f}->{r_o:.3f} | {len(trace_rchi)} evals in {wall_s:.1f}s", flush=True)
+    surr_xw = np.asarray((res.boss_surrogate or {}).get("X_obs", []), dtype=np.float64)
+    n_boss_w = int(len(surr_xw)) if len(surr_xw) > 0 else min(len(trace_rchi), 26)
+    print(f"[Suite C DONE] a={a_opt:.3f} A (lit 3.170), z_S={zs_opt:.3f} A (lit 1.585) | R_chi: {rchi_i:.3f}->{rchi_o:.3f} | r: {r_i:.3f}->{r_o:.3f} | {n_boss_w} BOSS evals in {wall_s:.1f}s", flush=True)
     return {
-        "system": "2H-WS2/Au(111) W 4f7/2 (Bignardi 2019, 137 eV)",
+        "system": "1H-WS2 W 4f7/2 (Bignardi 2019, 137 eV)",
         "a_init": a_init, "zs_init": zs_init,
         "a_opt": round(a_opt, 4), "zs_opt": round(zs_opt, 4),
-        "a_lit": 3.153, "zs_lit": 1.571,
+        "a_lit": 3.170, "zs_lit": 1.585,
         "rchi_init": round(rchi_i, 4), "r_init": round(r_i, 4),
         "rchi_opt": round(rchi_o, 4), "r_opt": round(r_o, 4),
         "align_shift_deg": int(sh_opt), "align_mirror": bool(mir_opt),
-        "n_evals": len(trace_rchi), "wall_s": round(wall_s, 2),
+        "n_evals": n_boss_w, "n_total_evals": len(trace_rchi), "wall_s": round(wall_s, 2),
         "mean_eval_s": round(float(np.mean(times)), 3),
         "trace_rchi": [round(float(v), 5) for v in trace_rchi],
         "boss_surrogate": res.boss_surrogate,
@@ -521,7 +527,8 @@ def run_suite_d2_hbn_wire() -> dict[str, Any]:
     )
 
 
-def _build_sbag111(dz_sb: float, v0_eV: float, radius_A: float = 6.5, l_max: int = 6) -> kg.Cluster:
+def _build_sbag111(dz_sb: float, v0_eV: float = 10.5, radius_A: float = 10.0, l_max: int = 6) -> kg.Cluster:
+    """Dilute substitutional Sb in top-layer Ag(111) with locked V0=10.5 eV (Cruguel et al., PRB 55, R16061, 1997; R=10.0 A, N=109)."""
     a_A = 4.0853
     d_nn = a_A / math.sqrt(2.0)
     d_z = a_A / math.sqrt(3.0)
@@ -530,95 +537,98 @@ def _build_sbag111(dz_sb: float, v0_eV: float, radius_A: float = 6.5, l_max: int
     b_shift = np.array([d_nn / math.sqrt(3.0), 0.0, 0.0])
     c_shift = -b_shift
     pts = []
-    for sh, z in ((np.zeros(3), 0.0), (b_shift, -d_z), (c_shift, -2.0 * d_z)):
-        for n1 in range(-5, 6):
-            for n2 in range(-5, 6):
-                p = n1 * a1 + n2 * a2 + sh + np.array([0.0, 0.0, z])
-                if float(np.linalg.norm(p)) <= radius_A:
+    syms = []
+    for layer, (sh, z) in enumerate(((np.zeros(3), 0.0), (b_shift, -d_z), (c_shift, -2.0 * d_z))):
+        for n1 in range(-10, 11):
+            for n2 in range(-10, 11):
+                is_sb = (layer == 0) and (n1 == 0) and (n2 == 0)
+                z_atom = z + (float(dz_sb) if is_sb else 0.0)
+                p = n1 * a1 + n2 * a2 + sh + np.array([0.0, 0.0, z_atom])
+                if float(np.linalg.norm(np.array([p[0], p[1], z]))) <= radius_A:
                     pts.append(p)
+                    syms.append("Sb" if is_sb else "Ag")
     pos = np.asarray(pts, dtype=np.float64)
-    em = int(np.argmin(np.linalg.norm(pos, axis=1)))
+    em = syms.index("Sb")
     pos -= pos[em]
-    pos[em, 2] += float(dz_sb)
-    syms = ["Ag"] * len(pos)
-    syms[em] = "Sb"
     return kg.Cluster(
         pos, syms, emitter_index=em, l_max=l_max,
-        z_surf=max(0.0, float(dz_sb)), V0_eV=float(v0_eV),
+        z_surf=max(0.0, -float(dz_sb)), V0_eV=float(v0_eV),
         temperature_K=300.0, debye_temp_K=225.0, core_level="4d",
     )
 
 
 def _sim_sbag_azim(dz_sb: float, v0_eV: float, ph: np.ndarray, imfp_ag: float) -> np.ndarray:
-    cl = _build_sbag111(dz_sb, v0_eV)
-    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=imfp_ag, l_max=6, device="cuda")
-    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="mixed", tol=1e-4, thermal_tmatrix=True, device="cuda")
-    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=0.0, device="cuda")
+    cl = _build_sbag111(dz_sb, 10.5)
+    dev = "cuda" if bool(kg.gpu_info().get("cuda_available", False)) else "cpu"
+    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=imfp_ag, l_max=6, thermal_model="brouder", include_zpm=True, device=dev)
+    solv = kg.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="mixed", tol=1e-4, thermal_tmatrix=True, device=dev)
+    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device=dev)
     res = kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post).run([45.0], np.full_like(ph, 40.0), ph)
     y = np.asarray(res.intensity, dtype=np.float64)
     return (y - np.min(y)) / max(float(np.max(y) - np.min(y)), 1e-30)
 
 
 def run_suite_e_sbag111() -> dict[str, Any]:
-    print("[Suite E — Azimuthal φ-Scan LEPD BOSS] Sb/Ag(111) Sb 4d (Cruguel 1997, 45 eV)...", flush=True)
+    print("[Suite E — Azimuthal φ-Scan LEPD BOSS] Substitutional Sb/Ag(111) Sb 4d (Cruguel 1997, 45 eV, R=10.0 A, N=109, V0=10.5 eV locked)...", flush=True)
     eg = json.loads(EXP_GROUNDED_JSON.read_text(encoding="utf-8"))["systems"]["sb_ag111"]
     ph = np.asarray(eg["x"], dtype=np.float64)
     y_exp = np.asarray(eg["exp"], dtype=np.float64)
     imfp_ag = float(tpp2m_imfp_A(45.0, material="Ag"))
 
-    dz_init, v0_init = 0.45, 7.0
-    yi = _sim_sbag_azim(dz_init, v0_init, ph, imfp_ag)
+    dz_init, v0_locked = 0.45, 10.5
+    yi = _sim_sbag_azim(dz_init, v0_locked, ph, imfp_ag)
     rp_i = float(kg.metrics.pendry_rp(ph, yi, y_exp, vi=10.0, axis="angle"))
     rchi_i = _rchi(yi, y_exp)
     r_i = _pearson(yi, y_exp)
-    print(f"  Initial displaced (dz_Sb={dz_init:+.2f} A, V0={v0_init:.1f} eV): R_I={rchi_i:.3f}, R_P={rp_i:.3f}, r={r_i:.3f}", flush=True)
+    print(f"  Initial displaced (dz_Sb={dz_init:+.2f} A, V0={v0_locked:.1f} eV locked): R_I={rchi_i:.3f}, R_P={rp_i:.3f}, r={r_i:.3f}", flush=True)
 
     trace_rp: list[float] = []
     times: list[float] = []
 
     def _obj(x: np.ndarray) -> float:
-        dz, vv = float(x[0]), float(x[1])
+        dz = float(x[0])
         t0 = time.perf_counter()
-        ys = _sim_sbag_azim(dz, vv, ph, imfp_ag)
+        ys = _sim_sbag_azim(dz, v0_locked, ph, imfp_ag)
         dt = time.perf_counter() - t0
         times.append(dt)
         rc = _rchi(ys, y_exp)
         rr = _pearson(ys, y_exp)
         rp = float(kg.metrics.pendry_rp(ph, ys, y_exp, vi=10.0, axis="angle"))
         trace_rp.append(rc)
-        print(f"  eval {len(trace_rp):2d}: dz_Sb={dz:+.3f} A, V0={vv:.2f} eV -> R_I={rc:.3f} R_P={rp:.3f} r={rr:.3f} ({dt:.2f}s)", flush=True)
+        print(f"  eval {len(trace_rp):2d}: dz_Sb={dz:+.3f} A (V0=10.5 locked) -> R_I={rc:.3f} R_P={rp:.3f} r={rr:.3f} ({dt:.2f}s)", flush=True)
         return rc
 
     tree = FitParameterTree([
         FitParameter("dz_Sb_A", value=dz_init, bounds=(-0.30, 0.60), is_spatial=True),
-        FitParameter("V0_eV", value=v0_init, bounds=(6.0, 15.0), is_spatial=False),
     ])
     cfg = FitConfig(
-        loss_mode="r_chi", use_boss=True, use_lbfgs=False,
-        boss_initpts=8, boss_iterpts=18, boss_yrange=(0.0, 1.0),
+        loss_mode="r_chi", use_boss=True, use_lbfgs=True, lbfgs_max_iters=6,
+        boss_initpts=6, boss_iterpts=12, boss_yrange=(0.0, 1.0),
         enforce_wavelength_step_cap=False, seed=42,
     )
     t0 = time.perf_counter()
     res = run_boss_fit(_obj, tree, config=cfg)
     wall_s = time.perf_counter() - t0
 
-    dz_opt, v0_opt = float(res.best_params["dz_Sb_A"]), float(res.best_params["V0_eV"])
-    yo = _sim_sbag_azim(dz_opt, v0_opt, ph, imfp_ag)
+    dz_opt = float(res.best_params["dz_Sb_A"])
+    yo = _sim_sbag_azim(dz_opt, v0_locked, ph, imfp_ag)
     rp_o = float(kg.metrics.pendry_rp(ph, yo, y_exp, vi=10.0, axis="angle"))
     rchi_o = _rchi(yo, y_exp)
     r_o = _pearson(yo, y_exp)
-    print(f"[Suite E DONE] dz_Sb={dz_opt:+.3f} A (lit ~0.00..+0.10), V0={v0_opt:.2f} eV (lit 10.5) | R_I: {rchi_i:.3f}->{rchi_o:.3f} | r: {r_i:.3f}->{r_o:.3f} | {len(trace_rp)} evals in {wall_s:.1f}s", flush=True)
+    surr_xs = np.asarray((res.boss_surrogate or {}).get("X_obs", []), dtype=np.float64)
+    n_boss_s = int(len(surr_xs)) if len(surr_xs) > 0 else min(len(trace_rp), 18)
+    print(f"[Suite E DONE] dz_Sb={dz_opt:+.3f} A (lit +0.05 A, V0=10.5 locked) | R_I: {rchi_i:.3f}->{rchi_o:.3f} | r: {r_i:.3f}->{r_o:.3f} | {n_boss_s} BOSS evals in {wall_s:.1f}s", flush=True)
     return {
-        "system": "Sb/Ag(111) Sb 4d Azim LEPD (Cruguel 1997, 45 eV)",
+        "system": "Substitutional Sb/Ag(111) Sb 4d Azim LEPD (Cruguel 1997, 45 eV, R=10.0 A, N=109, V0=10.5 eV locked)",
         "phi_deg": ph.tolist(), "y_exp": y_exp.tolist(),
         "y_init": yi.tolist(), "y_opt": yo.tolist(),
-        "dz_init": dz_init, "v0_init": v0_init,
-        "dz_opt": round(dz_opt, 4), "v0_opt": round(v0_opt, 3),
-        "dz_lit": 0.05, "v0_lit": 10.5,
+        "dz_init": dz_init, "v0_init": v0_locked,
+        "dz_opt": round(dz_opt, 4), "v0_opt": v0_locked,
+        "dz_lit": 0.05, "v0_lit": v0_locked,
         "rp_init": round(rchi_i, 4), "r_init": round(r_i, 4),
         "rp_opt": round(rchi_o, 4), "r_opt": round(r_o, 4),
         "pendry_rp_opt": round(rp_o, 4),
-        "n_evals": len(trace_rp), "wall_s": round(wall_s, 2),
+        "n_evals": n_boss_s, "n_total_evals": len(trace_rp), "wall_s": round(wall_s, 2),
         "mean_eval_s": round(float(np.mean(times)), 3),
         "trace_rp": [round(float(v), 5) for v in trace_rp],
         "boss_surrogate": res.boss_surrogate,
@@ -854,24 +864,32 @@ def plot_suite_d2_hbn_wire(d: dict[str, Any]) -> None:
 
 def plot_suite_e_sbag111(d: dict[str, Any]) -> None:
     fig = plt.figure(figsize=(14.4, 8.2), dpi=200)
-    fig.suptitle(
-        "Azimuthal φ-Scan LEPD BOSS Structure Determination: Sb/Ag(111) Sb 4d (Cruguel 1997, 45 eV, θ=40°)",
-        fontsize=12.4, fontweight="bold", y=0.985,
-    )
     s = d["boss_surrogate"]
-    g0, g1 = np.asarray(s["grid_2d_axes"][0]), np.asarray(s["grid_2d_axes"][1])
-    mu2 = np.asarray(s["mu_2d"]); Xo = np.asarray(s["X_obs"])
-    G0, G1 = np.meshgrid(g0, g1, indexing="ij")
 
     ax = fig.add_subplot(2, 3, 1)
-    cf = ax.contourf(G0, G1, mu2, levels=20, cmap="viridis_r")
-    fig.colorbar(cf, ax=ax, shrink=0.88).set_label("GP Intensity R_I")
-    ax.scatter(Xo[:, 0], Xo[:, 1], s=26, c="white", edgecolor="#0f172a", lw=0.6, label=f"Samples (n={len(Xo)})")
-    ax.scatter([d["dz_init"]], [d["v0_init"]], s=75, c="#94a3b8", marker="s", edgecolor="#0f172a", label=f"Init ({d['dz_init']:+.2f} Å, {d['v0_init']:.1f} eV)")
-    ax.scatter([d["dz_opt"]], [d["v0_opt"]], s=140, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"BOSS ({d['dz_opt']:+.3f} Å, {d['v0_opt']:.1f} eV)")
-    ax.scatter([d["dz_lit"]], [d["v0_lit"]], s=60, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Lit (~{d['dz_lit']:+.2f} Å, {d['v0_lit']:.1f} eV)")
-    ax.set_xlabel("Sb Vertical Offset Δz_Sb (Å)"); ax.set_ylabel("Inner Potential V₀ (eV)")
-    ax.set_title("(a) BOSS 2D GP Surrogate R_I(Δz_Sb, V₀)", fontweight="bold", fontsize=9.6)
+    if "grid_2d_axes" in s:
+        g0, g1 = np.asarray(s["grid_2d_axes"][0]), np.asarray(s["grid_2d_axes"][1])
+        mu2 = np.asarray(s["mu_2d"]); Xo = np.asarray(s["X_obs"])
+        G0, G1 = np.meshgrid(g0, g1, indexing="ij")
+        cf = ax.contourf(G0, G1, mu2, levels=20, cmap="viridis_r")
+        fig.colorbar(cf, ax=ax, shrink=0.88).set_label("GP Intensity R_I")
+        ax.scatter(Xo[:, 0], Xo[:, 1], s=26, c="white", edgecolor="#0f172a", lw=0.6, label=f"Samples (n={len(Xo)})")
+        ax.scatter([d["dz_init"]], [d["v0_init"]], s=75, c="#94a3b8", marker="s", edgecolor="#0f172a", label=f"Init ({d['dz_init']:+.2f} Å)")
+        ax.scatter([d["dz_opt"]], [d["v0_opt"]], s=140, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"Refined ({d['dz_opt']:+.3f} Å)")
+        ax.scatter([d["dz_lit"]], [d["v0_lit"]], s=60, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Lit (~{d['dz_lit']:+.2f} Å)")
+        ax.set_xlabel("Sb vertical offset Δz_Sb (Å)"); ax.set_ylabel("Inner potential V₀ (eV)")
+        ax.set_title("(a) 2D GP posterior R_I(Δz_Sb, V₀)", fontweight="bold", fontsize=9.6)
+    else:
+        gx = np.asarray(s["grid_1d"]); mu1 = np.asarray(s["mu_1d"]); sg1 = np.asarray(s["sigma_1d"])
+        xo = np.asarray(s["X_obs"]).ravel(); yo_s = np.asarray(s["Y_obs"]).ravel()
+        ax.fill_between(gx, mu1 - 2.0 * sg1, mu1 + 2.0 * sg1, color="#38bdf8", alpha=0.22, label="GP μ ± 2σ")
+        ax.plot(gx, mu1, "-", color="#0284c7", lw=2.0, label="GP posterior mean")
+        ax.scatter(xo, yo_s, s=28, c="#f59e0b", edgecolor="#0f172a", lw=0.6, zorder=5, label=f"Samples (n={len(xo)})")
+        ax.axvline(d["dz_init"], color="#64748b", ls=":", lw=1.3, label=f"Initial ({d['dz_init']:+.2f} Å)")
+        ax.axvline(d["dz_opt"], color="#ef4444", ls="-", lw=1.6, label=f"Refined ({d['dz_opt']:+.3f} Å)")
+        ax.axvline(d["dz_lit"], color="#16a34a", ls="-.", lw=1.4, label=f"Lit. (~{d['dz_lit']:+.2f} Å)")
+        ax.set_xlabel("Sb vertical offset Δz_Sb (Å)"); ax.set_ylabel("Intensity R-factor R_I")
+        ax.set_title("(a) 1D GP posterior R_I(Δz_Sb) (V₀=10.5 eV)", fontweight="bold", fontsize=9.6)
     ax.legend(loc="upper right", fontsize=6.6, frameon=True, framealpha=0.92); ax.grid(alpha=0.22)
 
     ax = fig.add_subplot(2, 3, 2)
@@ -963,6 +981,17 @@ def main() -> None:
         print(f"Updated JSON: {OUT_JSON}", flush=True)
         plot_suite_d1_hbn_pore(d1)
         plot_suite_d2_hbn_wire(d2)
+        return
+    if "--ws2-sbag-only" in sys.argv:
+        data = json.loads(OUT_JSON.read_text(encoding="utf-8")) if OUT_JSON.exists() else {}
+        dc = run_suite_c_ws2()
+        de = run_suite_e_sbag111()
+        data["suite_c_ws2"] = dc
+        data["suite_e_sbag111"] = de
+        OUT_JSON.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        print(f"Updated JSON: {OUT_JSON}", flush=True)
+        plot_suite_c_ws2(dc)
+        plot_suite_e_sbag111(de)
         return
     print("=== Extended BOSS + VESTA Suite (WS2, h-BN/Rh(111) Pore & Wire, Sb/Ag(111)) ===", flush=True)
     dc = run_suite_c_ws2()

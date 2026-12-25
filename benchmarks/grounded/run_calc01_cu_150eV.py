@@ -3,19 +3,23 @@
 
 Runs ONE canonical calculation side-by-side across:
   - korringa v0.5.0 (CPU DenseLU & Block_PCOCR_StarTree, plus bundled Taris v0.2.0)
-  - EDAC (compiled fresh from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES)
-  - MsSpec/Phagen (fresh MI + Phagen from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES)
-  - FEFF6L (compiled fresh from /home/mohammed/Desktop/REAL-WORK/000000spec_CODES, phase shifts & |f(theta)|)
+  - EDAC (compiled fresh from KORRINGA_SPEC_CODES_ROOT)
+  - MsSpec/Phagen (fresh MI + Phagen from KORRINGA_SPEC_CODES_ROOT)
+  - FEFF6L (compiled fresh from KORRINGA_SPEC_CODES_ROOT, phase shifts & |f(theta)|)
 
 Produces inside benchmarks/grounded/calc01_cu_150eV/:
   - manifest.json                  (full provenance, parameters, timings, R-factors, phase shifts)
   - curves.csv                     (all polar curves on identical theta grid)
   - calc01_cu_150eV_grounding.png  (3-panel comparison: phase shifts/|f|, Layer-1 matched, Layer-2 independent)
 
-Read-only on /home/mohammed/Desktop/REAL-WORK/000000spec_CODES.
+Read-only on KORRINGA_SPEC_CODES_ROOT.
 """
 
 from __future__ import annotations
+
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
 
 import csv
 import datetime
@@ -54,7 +58,7 @@ import test_tier_a_parity as ttp
 # Reference oracle binaries/sources (strictly read-only upstream)
 _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
 _FEFF6L_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l"
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 
 # Calculation #1 canonical parameters (shared across ALL codes)
 _CLUSTER_RADIUS_A = 4.5

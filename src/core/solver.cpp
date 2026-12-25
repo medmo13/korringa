@@ -35,6 +35,7 @@
 #include <cstring>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -216,7 +217,8 @@ ErrorCertificate compute_error_certificate(const ClusterSpec& cluster,
                                            int energy_idx,
                                            const RTRPlan& plan,
                                            const FmmPlan* fmm_plan,
-                                           double krylov_rel_residual) {
+                                           double krylov_rel_residual,
+                                           double est_rho = 0.0) {
     ErrorCertificate cert{};
     cert.krylov_rel_residual = krylov_rel_residual;
 
@@ -253,8 +255,12 @@ ErrorCertificate compute_error_certificate(const ClusterSpec& cluster,
     }
     cert.lmax_truncation_bound = max_tail;
     cert.fmm_multipole_bound = (fmm_plan != nullptr) ? fmm_plan->multipole_error_bound : 0.0;
+    const double rho_clamped = std::clamp(std::isfinite(est_rho) ? est_rho : 0.0, 0.0, 0.95);
+    const double resolvent_gain = 1.0 / std::max(0.05, 1.0 - rho_clamped);
+    // Factor of 2 converts relative wave-amplitude perturbation to quadratic intensity perturbation.
     cert.total_estimated_bound =
-        cert.krylov_rel_residual + cert.lmax_truncation_bound + cert.fmm_multipole_bound;
+        2.0 * resolvent_gain *
+        (cert.krylov_rel_residual + cert.lmax_truncation_bound + cert.fmm_multipole_bound);
     return cert;
 }
 
@@ -1362,6 +1368,9 @@ inline void planar_vec_axpy_dispatch(size_t n,
 // ============================================================================
 struct ScanWorkspace {
     P2CoreContextCPU p2_cpu;
+    std::vector<c64> pcocr_recycle_basis;
+    int pcocr_recycle_cols = 0;
+    int pcocr_recycle_dim = 0;
 };
 
 // ============================================================================
@@ -3158,6 +3167,15 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
         (warm_guess != nullptr && warm_guess->size() == expected_sz) ? warm_guess->data() : nullptr;
 
     std::string eff_fallback = fallback_reason;
+
+    // Pin BLAS to one thread for the whole solve of every OpenMP-parallel solver. The guard is
+    // reference counted, so nested guards inside parallel regions never touch the BLAS thread
+    // pool and OpenMP x OpenBLAS pool thrashing (deadlock) cannot occur.
+    std::optional<SingleThreadBlasGuard> outer_blas_guard;
+    if (chosen != SolverMethod::DenseLU && chosen != SolverMethod::DenseLU_FP16) {
+        outer_blas_guard.emplace();
+    }
+
     if (cfg.enable_reflection_symmetry &&
         chosen != SolverMethod::SingleScattering &&
         chosen != SolverMethod::EdgeDP &&
@@ -3186,7 +3204,7 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
             refl_out.timings.simd_isa_used = simd_isa_name(detect_cpu_capabilities().best_isa);
             refl_out.certificate = compute_error_certificate(
                 cluster, lay, tmat, energy_idx, plan, fmm_plan,
-                refl_out.timings.final_rel_residual);
+                refl_out.timings.final_rel_residual, est_rho);
             validate_solver_output_finite(refl_out, "dispatch_cpu_solver(Reflection2D)");
             return refl_out;
         }
@@ -3245,13 +3263,23 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
                                          is_reciprocity, x_init);
             break;
         case SolverMethod::Block_PCOCR:
+        case SolverMethod::Block_PCOCR_StarTree: {
+            const bool use_star = (chosen == SolverMethod::Block_PCOCR_StarTree);
+            std::vector<c64>* rec_b = nullptr;
+            int* rec_k = nullptr;
+            if (scan_ws != nullptr && cfg.pcocr_recycle_k > 0) {
+                if (scan_ws->pcocr_recycle_dim != lay.n_dim) {
+                    scan_ws->pcocr_recycle_basis.clear();
+                    scan_ws->pcocr_recycle_cols = 0;
+                    scan_ws->pcocr_recycle_dim = lay.n_dim;
+                }
+                rec_b = &scan_ws->pcocr_recycle_basis;
+                rec_k = &scan_ws->pcocr_recycle_cols;
+            }
             out = solve_block_pcocr_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
-                                        is_reciprocity, false, x_init);
+                                        is_reciprocity, use_star, x_init, rec_b, rec_k);
             break;
-        case SolverMethod::Block_PCOCR_StarTree:
-            out = solve_block_pcocr_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
-                                        is_reciprocity, true, x_init);
-            break;
+        }
         case SolverMethod::Tree_Cheb4_RRE:
             out = solve_tree_cheb4_rre_cpu(cluster, &plan, fmm_plan, tmat, energy_idx, B_row, q, cfg,
                                            is_reciprocity, x_init);
@@ -3278,7 +3306,7 @@ SolverOutput dispatch_cpu_solver(const ClusterSpec& cluster,
     out.timings.propagator_used = propagator_name(plan, fmm_plan);
     out.timings.simd_isa_used = simd_isa_name(detect_cpu_capabilities().best_isa);
     out.certificate = compute_error_certificate(
-        cluster, lay, tmat, energy_idx, plan, fmm_plan, out.timings.final_rel_residual);
+        cluster, lay, tmat, energy_idx, plan, fmm_plan, out.timings.final_rel_residual, est_rho);
     validate_solver_output_finite(out, "dispatch_cpu_solver");
     return out;
 }
@@ -3375,7 +3403,8 @@ bool try_forward_gpu_solve(const ClusterSpec& cluster,
     }
     if (gpu_out.timings.simd_isa_used.empty()) gpu_out.timings.simd_isa_used = "CUDA";
     gpu_out.certificate = compute_error_certificate(
-        cluster, lay, tmat, energy_idx, plan, fmm_plan, gpu_out.timings.final_rel_residual);
+        cluster, lay, tmat, energy_idx, plan, fmm_plan, gpu_out.timings.final_rel_residual,
+        gpu_out.timings.estimated_spectral_radius);
     validate_solver_output_finite(gpu_out, "try_forward_gpu_solve");
     return true;
 }
@@ -3433,7 +3462,8 @@ bool try_reciprocity_gpu_solve(const ClusterSpec& cluster,
     }
     if (gpu_out.timings.simd_isa_used.empty()) gpu_out.timings.simd_isa_used = "CUDA";
     gpu_out.certificate = compute_error_certificate(
-        cluster, lay, tmat, energy_idx, plan, fmm_plan, gpu_out.timings.final_rel_residual);
+        cluster, lay, tmat, energy_idx, plan, fmm_plan, gpu_out.timings.final_rel_residual,
+        gpu_out.timings.estimated_spectral_radius);
     validate_solver_output_finite(gpu_out, "try_reciprocity_gpu_solve");
     return true;
 }

@@ -13,6 +13,10 @@ Outputs under benchmarks/grounded/final_v050/:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import csv
 import datetime
 import json
@@ -33,7 +37,7 @@ _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _OUT_DIR = _SCRIPT_DIR / "final_v050"
 _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 
 for _p in (str(_PY_DIR), str(_TARIS_PY_DIR)):
     if _p not in sys.path:
@@ -166,42 +170,46 @@ def _run_edac_bench(
 
 def _run_msspec_mi_bench(
     cl: kp.Cluster, ke: float, th: np.ndarray, imfp: float, work_dir: Path, timeout_s: int = 60,
-) -> Tuple[Optional[np.ndarray], float, str]:
-    """Run MsSpec MI via the verified grounded wrapper."""
+) -> Tuple[Optional[np.ndarray], float, float, str]:
+    """Run MsSpec MI via the verified grounded wrapper, returning (intensity, total_ms, phagen_pot_ms, status)."""
     import run_full_benchmark_suite as rfs
     try:
-        inten, _, wall_ms = rfs._run_msspec(
+        t0 = time.perf_counter()
+        inten, _, solver_wall_ms = rfs._run_msspec(
             cl, "polar", [ke], th.tolist(), np.zeros_like(th).tolist(), imfp,
             work_dir, pol_mode="linear", pol_theta=0.0,
         )
-        return inten, wall_ms, "ok"
+        tot_ms = (time.perf_counter() - t0) * 1000.0
+        pot_ms = max(0.0, tot_ms - float(solver_wall_ms))
+        return inten, float(solver_wall_ms), float(pot_ms), "ok"
     except subprocess.TimeoutExpired:
-        return None, timeout_s * 1000.0, "timeout"
+        return None, timeout_s * 1000.0, 0.0, "timeout"
     except Exception as exc:
-        return None, 0.0, f"err:{str(exc)[:60]}"
+        return None, 0.0, 0.0, f"err:{str(exc)[:60]}"
 
 
 def _run_korringa_solver(
     cl_t: kp.Cluster, t_pt: Dict[str, Any], ke: float, th: np.ndarray, ph: np.ndarray,
-    imfp: float, method: str, device: str, precision: str,
+    imfp: float, method: str, device: str, precision: str, max_iters: int = 200,
 ) -> Tuple[Optional[np.ndarray], float, float, int, str]:
     form = "reciprocity" if "pcocr" in method else "forward"
     prop_mode = "pair_rtr"
     pot = kp.PotentialConfig(l_max=int(cl_t.l_max), imfp_override_A=imfp, thermal_model="static", include_zpm=False, device=device)
     prop = kp.PropagatorConfig(mode=prop_mode, device=device)
     tol = 1e-5 if precision == "fp32" else 1e-8
-    solv = kp.SolverConfig(formulation=form, method=method, precision=precision, tol=tol, thermal_tmatrix=False, device=device)
+    solv = kp.SolverConfig(formulation=form, method=method, precision=precision, tol=tol, max_iters=max_iters, thermal_tmatrix=False, device=device)
     post = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device=device)
     try:
         t0 = time.perf_counter()
         res = kp.Simulation(cl_t, external_phases=t_pt, potential_config=pot, propagator_config=prop, solver_config=solv, post_config=post).run(np.array([ke]), th, ph)
         wall_ms = (time.perf_counter() - t0) * 1000.0
-        tel = getattr(res, "telemetry", {}) or {}
-        iters = int(tel.get("iterations", tel.get("iters", -1)))
-        vram_mb = float(tel.get("peak_vram_mb", tel.get("vram_peak_mb", 0.0)))
+        tm0 = dict(res.timings[0]) if getattr(res, "timings", None) else {}
+        iters = int(tm0.get("iterations", getattr(res, "iterations", -1)))
+        vram_mb = float(tm0.get("gpu_vram_mib", getattr(res, "gpu_vram_mib", 0.0)))
         if device == "cuda" and vram_mb <= 0.0:
             vram_mb = _gpu_info().get("used_mb", 0.0)
-        return np.asarray(res.intensity, dtype=np.float64).ravel(), wall_ms, vram_mb, iters, "ok"
+        status = "max_iters" if (iters >= max_iters and method not in ("dense_lu", "sym_ldl")) else "ok"
+        return np.asarray(res.intensity, dtype=np.float64).ravel(), wall_ms, vram_mb, iters, status
     except Exception as exc:
         return None, 0.0, 0.0, -1, f"err:{type(exc).__name__}:{str(exc)[:80]}"
 
@@ -211,6 +219,10 @@ def main() -> int:
     ke = 150.0
     l_max = 6
     imfp = 5.5
+    max_iters = 200
+    n_repeats = max(3, int(_os.environ.get("KORRINGA_SCALING_REPEATS", "5")))
+    omp_threads = int(_os.environ.get("OMP_NUM_THREADS", "8"))
+    openblas_threads = int(_os.environ.get("OPENBLAS_NUM_THREADS", "1"))
     th = np.arange(0.0, 69.0, 4.0)
     ph = np.zeros_like(th)
     sizes = [18, 40, 75, 135, 225, 369, 600, 1000]
@@ -218,47 +230,70 @@ def main() -> int:
         sys.path.insert(0, str(_SCRIPT_DIR))
     cuda_ok = bool(kp.gpu_info().get("cuda_available", False))
 
-    print(f"[Block C] CPU={_cpu_info()} | GPU={_gpu_info()} | cuda_available={cuda_ok}", flush=True)
+    print(
+        f"[Block C] CPU={_cpu_info()} | GPU={_gpu_info()} | cuda_available={cuda_ok} | "
+        f"OMP={omp_threads} OPENBLAS={openblas_threads} repeats={n_repeats}",
+        flush=True,
+    )
     print(f"[Block C] Cu(001) 2p, Ek={ke} eV, l_max={l_max}, {th.size} polar angles, sizes={sizes}", flush=True)
 
-    # Precompute Taris Cu 2p phase shifts ONCE for 1-atom + Cu lattice (reused cleanly by species)
     rows: List[Dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="korringa_scaling_") as td_s:
         td = Path(td_s)
 
+        # Measure EDAC 1-atom single-site potential setup time (3 repeats)
+        cl_1 = _build_cu001_slab(1, l_max=l_max)
+        ed_pot_samples = []
+        if _EDAC_BIN.exists():
+            for rep in range(3):
+                _, w1, st1 = _run_edac_bench(cl_1, ke, th[:2], ph[:2], imfp, "recursion", td / f"ed_pot_{rep}", timeout_s=30)
+                if st1 == "ok":
+                    ed_pot_samples.append(w1)
+        edac_pot_ms = float(np.median(ed_pot_samples)) if ed_pot_samples else 0.0
+
         for n_at in sizes:
+            if n_at >= 135:
+                time.sleep(0.4)  # Brief thermal/turbo stabilization between larger cluster sizes
             cl = _build_cu001_slab(n_at, l_max=l_max)
-            # Compute Taris phase shifts on this cluster (cap Taris MT radius build at 75 atoms for speed; pure Cu)
+            # Time Taris single-site phase-shift build separately across 3 repeats (capped at 75-atom Cu neighborhood for N>135)
             cl_taris_src = cl if n_at <= 135 else _build_cu001_slab(75, l_max=l_max)
-            t_res = taris.Calculator(
-                spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=l_max,
-            ).calculate(cl_taris_src.to_taris(), kinetic_energy=[ke], level="2p")
+            taris_ts = []
+            t_res = None
+            for _ in range(3):
+                t0_pot = time.perf_counter()
+                t_res = taris.Calculator(
+                    spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=l_max,
+                ).calculate(cl_taris_src.to_taris(), kinetic_energy=[ke], level="2p")
+                taris_ts.append((time.perf_counter() - t0_pot) * 1000.0)
+            taris_pot_ms = float(np.median(taris_ts))
             cl_ref_t, t_pt = kp.from_taris((cl_taris_src, t_res), v0_eV=float(cl.V0_eV), imfp_A=imfp)
             cl_t = cl_ref_t if n_at <= 135 else cl
             if n_at > 135:
-                # Re-map single Cu species type across all n_at atoms
                 t_pt = dict(t_pt)
                 t_pt["atom_to_type"] = np.zeros(n_at, dtype=np.int32)
                 if np.asarray(t_pt["delta_l"]).shape[1] > 1:
                     t_pt["delta_l"] = np.asarray(t_pt["delta_l"])[:, :1, :]
 
-            # Matrix dimension N * (l_max+1)^2
             mat_dim = int(n_at * (l_max + 1) ** 2)
-            print(f"\n[Block C] === N={n_at} (matrix dim={mat_dim}) ===", flush=True)
+            print(f"\n[Block C] === N={n_at} (matrix dim={mat_dim}, taris_pot={taris_pot_ms:.1f} ms) ===", flush=True)
 
-            # Warmup on first size so JIT/CUDA init doesn't skew timing
+            # Warmup on first size so JIT/CUDA/OpenMP init doesn't skew timing
             if n_at == sizes[0]:
+                _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "dense_lu", "cpu", "fp64")
+                _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "sym_ldl", "cpu", "fp64")
                 _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "fgmres_p3_ord2", "cpu", "fp64")
                 _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "block_pcocr_startree", "cpu", "fp64")
                 if cuda_ok:
                     _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "fgmres_p3_ord2", "cuda", "fp64")
                     _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "fgmres_p3_ord2", "cuda", "fp32")
+                    _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, "dense_lu", "cuda", "fp64")
 
+            # Direct reference solvers run FIRST (DenseLU up to N=225, exact SymLDL up to N=369, CPU FGMRES-P3 up to N=1000)
             configs: List[Tuple[str, str, str, str, int]] = [
                 ("korringa_cpu_dense_lu", "dense_lu", "cpu", "fp64", 225),
-                ("korringa_cpu_sym_ldl", "sym_ldl", "cpu", "fp64", 225),
-                ("korringa_cpu_pcocr_startree", "block_pcocr_startree", "cpu", "fp64", 369),
+                ("korringa_cpu_sym_ldl", "sym_ldl", "cpu", "fp64", 369),
                 ("korringa_cpu_fgmres_p3_ord2", "fgmres_p3_ord2", "cpu", "fp64", 1000),
+                ("korringa_cpu_pcocr_startree", "block_pcocr_startree", "cpu", "fp64", 369),
                 ("korringa_cpu_bicgstab_tree", "bicgstab_tree", "cpu", "fp64", 369),
             ]
             if cuda_ok:
@@ -273,48 +308,104 @@ def main() -> int:
             for label, method, device, prec, max_n in configs:
                 if n_at > max_n:
                     continue
-                arr, w_ms, vram_mb, iters, status = _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, method, device, prec)
-                if status == "ok" and ref_curve is None and method in ("dense_lu", "fgmres_p3_ord2"):
+                n_rep = 3 if (n_at >= 369 and method == "sym_ldl") else n_repeats
+                samples_ms: List[float] = []
+                arr: Optional[np.ndarray] = None
+                vram_mb = 0.0
+                iters = -1
+                status = "ok"
+                for _ in range(n_rep):
+                    arr_i, w_i, v_i, it_i, st_i = _run_korringa_solver(cl_t, t_pt, ke, th, ph, imfp, method, device, prec, max_iters=max_iters)
+                    status = st_i
+                    iters = it_i
+                    vram_mb = max(vram_mb, v_i)
+                    if arr_i is not None:
+                        arr = arr_i
+                        samples_ms.append(float(w_i))
+                    if st_i.startswith("err:"):
+                        break
+                w_med = float(np.median(samples_ms)) if samples_ms else 0.0
+                w_iqr = float(np.percentile(samples_ms, 75) - np.percentile(samples_ms, 25)) if len(samples_ms) >= 2 else 0.0
+                if status == "ok" and ref_curve is None and method in ("dense_lu", "sym_ldl", "fgmres_p3_ord2"):
                     ref_curve = arr
                     ref_name = label
                 rp, pear = _compare_rp_r(th, arr, ref_curve) if (arr is not None and ref_curve is not None) else (float("nan"), float("nan"))
+                tol_val = 1e-5 if prec == "fp32" else 1e-8
                 rec = {
-                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "solver": label,
-                    "device": device, "precision": prec, "wall_ms": float(w_ms),
-                    "iters": int(iters), "rss_mb": _rss_mb(), "vram_mb": float(vram_mb),
+                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "ek_eV": ke, "solver": label,
+                    "device": device, "precision": prec, "tol": tol_val,
+                    "wall_ms": round(w_med, 2), "wall_iqr_ms": round(w_iqr, 2),
+                    "taris_pot_ms": round(taris_pot_ms, 2), "n_repeats": len(samples_ms),
+                    "iters": int(iters), "rss_mb": round(_rss_mb(), 1), "vram_mb": round(float(vram_mb), 1),
                     "rp_vs_ref": rp, "r_vs_ref": pear, "ref_solver": ref_name, "status": status,
                 }
                 rows.append(rec)
-                print(f"  {label:30s}: {w_ms:8.1f} ms | R_P={rp:.2e} | r={pear:.6f} | status={status}", flush=True)
+                print(f"  {label:30s}: {w_med:8.1f} ms (IQR {w_iqr:5.1f}, n={len(samples_ms)}) | it={iters:3d} | R_P={rp:.2e} | status={status}", flush=True)
 
-            # Peer codes (external processes)
-            if n_at <= 40:
-                arr_e, w_e, st_e = _run_edac_bench(cl, ke, th, ph, imfp, "exact", td / f"ed_ex_{n_at}", timeout_s=60)
+            # Peer codes (external processes, >=3 timed repeats when binary available)
+            if n_at <= 40 and _EDAC_BIN.exists():
+                ed_ts = []
+                st_e = "skip"
+                for rep in range(3):
+                    _, w_e, st_e = _run_edac_bench(cl, ke, th, ph, imfp, "exact", td / f"ed_ex_{n_at}_{rep}", timeout_s=60)
+                    if st_e == "ok":
+                        ed_ts.append(float(w_e))
+                    else:
+                        break
+                w_med = float(np.median(ed_ts)) if ed_ts else 0.0
+                w_iqr = float(np.percentile(ed_ts, 75) - np.percentile(ed_ts, 25)) if len(ed_ts) >= 2 else 0.0
                 rows.append({
-                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "solver": "edac_exact",
-                    "device": "cpu", "precision": "fp64", "wall_ms": float(w_e),
+                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "ek_eV": ke, "solver": "edac_exact",
+                    "device": "cpu", "precision": "fp64", "tol": 0.0,
+                    "wall_ms": round(w_med, 2), "wall_iqr_ms": round(w_iqr, 2),
+                    "taris_pot_ms": round(edac_pot_ms, 2), "n_repeats": len(ed_ts),
                     "iters": -1, "rss_mb": 0.0, "vram_mb": 0.0,
                     "rp_vs_ref": float("nan"), "r_vs_ref": float("nan"), "ref_solver": "peer_mt", "status": st_e,
                 })
-                print(f"  {'edac_exact':30s}: {w_e:8.1f} ms | status={st_e}", flush=True)
-            if n_at <= 369:
-                arr_r, w_r, st_r = _run_edac_bench(cl, ke, th, ph, imfp, "recursion", td / f"ed_rec_{n_at}", timeout_s=60)
+                print(f"  {'edac_exact':30s}: {w_med:8.1f} ms (IQR {w_iqr:5.1f}) | status={st_e}", flush=True)
+            if n_at <= 369 and _EDAC_BIN.exists():
+                ed_ts = []
+                st_r = "skip"
+                for rep in range(3):
+                    _, w_r, st_r = _run_edac_bench(cl, ke, th, ph, imfp, "recursion", td / f"ed_rec_{n_at}_{rep}", timeout_s=60)
+                    if st_r == "ok":
+                        ed_ts.append(float(w_r))
+                    else:
+                        break
+                w_med = float(np.median(ed_ts)) if ed_ts else 0.0
+                w_iqr = float(np.percentile(ed_ts, 75) - np.percentile(ed_ts, 25)) if len(ed_ts) >= 2 else 0.0
                 rows.append({
-                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "solver": "edac_recursion_ord6",
-                    "device": "cpu", "precision": "fp64", "wall_ms": float(w_r),
+                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "ek_eV": ke, "solver": "edac_recursion_ord6",
+                    "device": "cpu", "precision": "fp64", "tol": 0.0,
+                    "wall_ms": round(w_med, 2), "wall_iqr_ms": round(w_iqr, 2),
+                    "taris_pot_ms": round(edac_pot_ms, 2), "n_repeats": len(ed_ts),
                     "iters": -1, "rss_mb": 0.0, "vram_mb": 0.0,
                     "rp_vs_ref": float("nan"), "r_vs_ref": float("nan"), "ref_solver": "peer_mt", "status": st_r,
                 })
-                print(f"  {'edac_recursion_ord6':30s}: {w_r:8.1f} ms | status={st_r}", flush=True)
-            if n_at <= 135:
-                arr_m, w_m, st_m = _run_msspec_mi_bench(cl, ke, th, imfp, td / f"ms_mi_{n_at}", timeout_s=60)
+                print(f"  {'edac_recursion_ord6':30s}: {w_med:8.1f} ms (IQR {w_iqr:5.1f}) | status={st_r}", flush=True)
+            if n_at <= 135 and _MSSPEC_SRC.exists():
+                ms_ts = []
+                ms_pots = []
+                st_m = "skip"
+                for rep in range(3):
+                    _, w_m, p_m, st_m = _run_msspec_mi_bench(cl, ke, th, imfp, td / f"ms_mi_{n_at}_{rep}", timeout_s=60)
+                    if st_m == "ok":
+                        ms_ts.append(float(w_m))
+                        ms_pots.append(float(p_m))
+                    else:
+                        break
+                w_med = float(np.median(ms_ts)) if ms_ts else 0.0
+                w_iqr = float(np.percentile(ms_ts, 75) - np.percentile(ms_ts, 25)) if len(ms_ts) >= 2 else 0.0
+                p_med = float(np.median(ms_pots)) if ms_pots else 0.0
                 rows.append({
-                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "solver": "msspec_mi",
-                    "device": "cpu", "precision": "fp64", "wall_ms": float(w_m),
+                    "n_atoms": int(n_at), "matrix_dim": mat_dim, "ek_eV": ke, "solver": "msspec_mi",
+                    "device": "cpu", "precision": "fp64", "tol": 0.0,
+                    "wall_ms": round(w_med, 2), "wall_iqr_ms": round(w_iqr, 2),
+                    "taris_pot_ms": round(p_med, 2), "n_repeats": len(ms_ts),
                     "iters": -1, "rss_mb": 0.0, "vram_mb": 0.0,
                     "rp_vs_ref": float("nan"), "r_vs_ref": float("nan"), "ref_solver": "peer_mt", "status": st_m,
                 })
-                print(f"  {'msspec_mi':30s}: {w_m:8.1f} ms | status={st_m}", flush=True)
+                print(f"  {'msspec_mi':30s}: {w_med:8.1f} ms (IQR {w_iqr:5.1f}, phagen={p_med:.1f} ms) | status={st_m}", flush=True)
 
         # High-throughput korringa.batch benchmark: 24-job sweep (Cu(001) N=40, l_max=6)
         print("\n[Block C] === HT Batch Sweep: 24 jobs (Cu(001) N=40, l_max=6) ===", flush=True)
@@ -356,16 +447,24 @@ def main() -> int:
 
     payload = {
         "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "hardware": {"cpu": _cpu_info(), "gpu": _gpu_info(), "cuda_available": cuda_ok},
-        "conditions": {"system": "Cu(001) 2p", "ke_eV": ke, "l_max": l_max, "imfp_A": imfp, "n_polar_angles": int(th.size)},
+        "hardware": {
+            "cpu": _cpu_info(), "gpu": _gpu_info(), "cuda_available": cuda_ok,
+            "omp_num_threads": omp_threads, "openblas_num_threads": openblas_threads,
+        },
+        "conditions": {
+            "system": "Cu(001) 2p", "ke_eV": ke, "l_max": l_max, "imfp_A": imfp,
+            "n_polar_angles": int(th.size), "n_repeats": n_repeats, "max_iters": max_iters,
+            "tol_fp64": 1e-8, "tol_fp32": 1e-5,
+            "timing_scope": "wall_ms measures propagator + linear-solver execution; single-site potential generation is recorded separately in taris_pot_ms.",
+        },
         "rows": rows,
         "ht_batch": batch_rec,
     }
     (_OUT_DIR / "solver_scaling.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-    csv_fields = ["n_atoms", "matrix_dim", "solver", "device", "precision", "wall_ms", "iters", "rss_mb", "vram_mb", "rp_vs_ref", "r_vs_ref", "ref_solver", "status"]
+    csv_fields = ["n_atoms", "matrix_dim", "ek_eV", "solver", "device", "precision", "tol", "wall_ms", "wall_iqr_ms", "taris_pot_ms", "n_repeats", "iters", "rss_mb", "vram_mb", "rp_vs_ref", "r_vs_ref", "ref_solver", "status"]
     with open(_OUT_DIR / "solver_scaling.csv", "w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=csv_fields)
+        w = csv.DictWriter(fh, fieldnames=csv_fields, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
 
@@ -431,7 +530,6 @@ def main() -> int:
         bbox=dict(boxstyle="round,pad=0.35", fc="#f4f7fb", ec="#666666", alpha=0.92),
     )
 
-    fig.suptitle(f"korringa v0.5.0 Solver Scaling & High-Throughput Benchmark  [{_gpu_info()['name']}]", fontsize=11.5, fontweight="bold")
     p_png = _OUT_DIR / "fig_solver_scaling.png"
     fig.savefig(p_png, dpi=160)
     plt.close(fig)

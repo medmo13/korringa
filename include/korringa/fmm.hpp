@@ -43,7 +43,7 @@
 namespace korringa {
 
 struct FmmConfig {
-    int leaf_max_atoms       = 48;   // Max atoms per octree leaf box
+    int leaf_max_atoms       = 16;   // Max atoms per octree leaf box (activates V-list M2L for N > 128)
     int multipole_order      = 12;   // FMM expansion order p
     double mac_theta         = 0.55; // Multipole acceptance criterion ratio (box_diag / dist)
     double imfp_prune_tau    = 1e-5; // Skip M2L box pairs with exp(-k_i * d_min) < tau
@@ -117,6 +117,7 @@ struct FmmPlan {
 
     // Opaque device-resident FMM context (managed by cuda_backend.cu, freed in ~FmmPlan)
     mutable void* gpu_ctx = nullptr;
+    bool m2l_f32_overflow = false; // True when FMM FP32 axial/M2L tables overflow or exceed 1e30
 };
 
 // ============================================================================

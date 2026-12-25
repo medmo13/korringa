@@ -23,6 +23,10 @@ Outputs:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import datetime
 import json
 import math
@@ -40,7 +44,7 @@ _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _FINAL_DIR = _SCRIPT_DIR / "final_v050"
-_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
+_RVE_DIR = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
 for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
@@ -51,10 +55,10 @@ from korringa.slab import tpp2m_imfp_A
 import run_vdw_2d_experiments as rve
 import taris
 
-DATA_AG001_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Conv_EYE/results/exp_ag001/exp_ag001_processed.npz")
-DATA_DELIMA_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/delima2020_published_exp.npz")
-DATA_MOS2_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/release/msspec-fp/examples/data/mos2_bana2018_chi.npz")
-DATA_WS2_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_ws2/ws2_exp_luma.npz")
+DATA_AG001_NPZ = Path(_EXT + "Conv_EYE/results/exp_ag001/exp_ag001_processed.npz")
+DATA_DELIMA_NPZ = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/delima2020_published_exp.npz")
+DATA_MOS2_NPZ = Path(_EXT + "Full_Potential_MsSpec/release/msspec-fp/examples/data/mos2_bana2018_chi.npz")
+DATA_WS2_NPZ = Path(_EXT + "Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_ws2/ws2_exp_luma.npz")
 EXP_GROUNDED_JSON = _FINAL_DIR / "experimental_grounded.json"
 
 

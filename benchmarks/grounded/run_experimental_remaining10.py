@@ -31,6 +31,10 @@ Outputs:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import csv
 import datetime
 import json
@@ -59,11 +63,11 @@ from korringa.slab import tpp2m_imfp_A
 import taris
 
 # Read-only external data paths
-_EXP_ROOT = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec")
+_EXP_ROOT = Path(_EXT + "Full_Potential_MsSpec")
 _EX_REL = _EXP_ROOT / "release/msspec-fp-final/examples"
 _NMT_VAL = _EXP_ROOT / "03-07-2023--rad_tau/nmt_validation"
 
-DATA_BLG_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt")
+DATA_BLG_TXT = Path(_EXT + "research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt")
 DATA_HBN_OSTER_JSON = _NMT_VAL / "solid_hbn/score_hbn_kept_step3.json"
 DATA_MOS2_NPZ = _EXP_ROOT / "release/msspec-fp/examples/data/mos2_bana2018_chi.npz"
 DATA_WS2_NPZ = _NMT_VAL / "solid_ws2/ws2_exp_luma.npz"
@@ -485,7 +489,7 @@ def run_hbn_osterwalder() -> Dict[str, Any]:
     e_raw = np.asarray(c["E"], dtype=np.float64)
     exp_chi = np.asarray(c["exp"], dtype=np.float64)
     # Exact published Muntwiler/Osterwalder cluster (hbnni0027xpd399.xyz, same as hbn_ni111)
-    hbn_zip = Path("/home/mohammed/Desktop/REAL-WORK/new-mt-val/data/hbnni-data.zip")
+    hbn_zip = Path(_EXT + "new-mt-val/data/hbnni-data.zip")
     if not hbn_zip.exists():
         import run_experimental_grounded as _rg
         hbn_zip = _rg.DATA_HBNNI_ZIP

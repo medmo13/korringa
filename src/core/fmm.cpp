@@ -267,7 +267,16 @@ void apply_rect_rtr_block(int table_lmax,
     TScalar s_out = -s_in;
 
     constexpr int MAX_STACK_M = 128;
-    TComplex exp_in[MAX_STACK_M], exp_out[MAX_STACK_M];
+    TComplex exp_in_stack[MAX_STACK_M], exp_out_stack[MAX_STACK_M];
+    std::vector<TComplex> exp_in_heap, exp_out_heap;
+    TComplex* exp_in = exp_in_stack;
+    TComplex* exp_out = exp_out_stack;
+    if (2 * l_rot + 1 > MAX_STACK_M) {
+        exp_in_heap.resize(static_cast<size_t>(2 * l_rot + 1));
+        exp_out_heap.resize(static_cast<size_t>(2 * l_rot + 1));
+        exp_in = exp_in_heap.data();
+        exp_out = exp_out_heap.data();
+    }
     exp_in[l_rot] = TComplex(TScalar(1), TScalar(0));
     exp_out[l_rot] = TComplex(TScalar(1), TScalar(0));
     if (l_rot > 0) {
@@ -4300,6 +4309,14 @@ std::shared_ptr<RTRPlan> build_near_field_rtr_plan(const ClusterSpec& cluster,
 
     compute_fmm_d_tables(np->max_lmax, np->unique_cos_theta, np->d_tables_f64, &np->d_tables_f32);
     compute_axial_tables(np->max_lmax, k_tilde, np->unique_r, false, np->gax_tables_f64, &np->gax_tables_f32);
+    for (const auto& v : np->gax_tables_f64) {
+        float fre = static_cast<float>(v.real()), fim = static_cast<float>(v.imag());
+        if (!std::isfinite(fre) || !std::isfinite(fim) ||
+            std::abs(v.real()) > 1e30 || std::abs(v.imag()) > 1e30) {
+            np->gax_f32_overflow = true;
+            break;
+        }
+    }
 
     // Build reverse CSR for transpose sweep
     np->rev_col_ptr.assign(n_atoms + 1, 0);
@@ -4360,7 +4377,8 @@ FmmPlan::FmmPlan(FmmPlan&& other) noexcept
       m2l_unique_cos_theta(std::move(other.m2l_unique_cos_theta)),
       m2l_d_tables_f64(std::move(other.m2l_d_tables_f64)),
       m2l_gax_tables_f64(std::move(other.m2l_gax_tables_f64)),
-      gpu_ctx(std::exchange(other.gpu_ctx, nullptr)) {
+      gpu_ctx(std::exchange(other.gpu_ctx, nullptr)),
+      m2l_f32_overflow(other.m2l_f32_overflow) {
     rekey_fmm_aux(&other, *this);
 }
 
@@ -4388,6 +4406,7 @@ FmmPlan& FmmPlan::operator=(FmmPlan&& other) noexcept {
     m2l_d_tables_f64 = std::move(other.m2l_d_tables_f64);
     m2l_gax_tables_f64 = std::move(other.m2l_gax_tables_f64);
     gpu_ctx = std::exchange(other.gpu_ctx, nullptr);
+    m2l_f32_overflow = other.m2l_f32_overflow;
     rekey_fmm_aux(&other, *this);
     return *this;
 }
@@ -4661,6 +4680,11 @@ std::shared_ptr<FmmPlan> build_fmm_plan(const ClusterSpec& cluster,
             const auto& B = plan->boxes[bid];
             int p_eff = std::min(A.multipole_p, B.multipole_p);
             double bnd = std::pow(rho, p_eff + 1) / std::max(1.0 - rho, 1e-12) * imfp_att;
+            if (pw_ord > 0) {
+                double alpha_eb = std::max(0.5, 0.25 * static_cast<double>(p_eff) - 0.3);
+                double pw_tail = std::exp(-1.5 * alpha_eb * alpha_eb) * imfp_att;
+                bnd = std::max(bnd, pw_tail);
+            }
             max_pair_bound = std::max(max_pair_bound, bnd);
 
             FmmPlan::M2LPair mp;
@@ -4716,6 +4740,17 @@ std::shared_ptr<FmmPlan> build_fmm_plan(const ClusterSpec& cluster,
     // 4. Build Exact Near-Field U-list RTR Plan + Cache Tree Shift Auxiliary Tables
     plan->near_plan = build_near_field_rtr_plan(cluster, *plan, k_tilde, prop_cfg);
     auto aux = build_tree_aux(*plan, cluster, pair_pw_order, fmm_cfg.device);
+    plan->m2l_f32_overflow = (plan->near_plan && plan->near_plan->gax_f32_overflow);
+    if (!plan->m2l_f32_overflow) {
+        for (const auto& v : plan->m2l_gax_tables_f64) {
+            float fre = static_cast<float>(v.real()), fim = static_cast<float>(v.imag());
+            if (!std::isfinite(fre) || !std::isfinite(fim) ||
+                std::abs(v.real()) > 1e30 || std::abs(v.imag()) > 1e30) {
+                plan->m2l_f32_overflow = true;
+                break;
+            }
+        }
+    }
     store_fmm_aux(*plan, cluster, aux);
 
     if (timings) {
@@ -5009,6 +5044,14 @@ void apply_g0_fmm(const FmmPlan& plan, const c64* X, c64* Y, int q,
 
 void apply_g0_fmm_f32(const FmmPlan& plan, const c32* X, c32* Y, int q,
                       bool transpose, bool conjugate) {
+    if (plan.m2l_f32_overflow || (plan.near_plan && plan.near_plan->gax_f32_overflow)) {
+        size_t sz = static_cast<size_t>(plan.n_dim) * std::max(0, q);
+        std::vector<c64> X64(sz), Y64(sz);
+        for (size_t i = 0; i < sz; ++i) X64[i] = c64(X[i].real(), X[i].imag());
+        apply_g0_fmm_impl<double, c64>(plan, X64.data(), Y64.data(), q, transpose, conjugate);
+        for (size_t i = 0; i < sz; ++i) Y[i] = c32(static_cast<float>(Y64[i].real()), static_cast<float>(Y64[i].imag()));
+        return;
+    }
     apply_g0_fmm_impl<float, c32>(plan, X, Y, q, transpose, conjugate);
 }
 

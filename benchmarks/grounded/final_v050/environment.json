@@ -1,0 +1,11 @@
+{
+  "python": "3.14.4",
+  "platform": "Linux-7.0.0-56-generic-x86_64-with-glibc2.43",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+  "gpu": "NVIDIA RTX A500 Laptop GPU, 4096 MiB, 595.112.07",
+  "nvcc": "Build cuda_12.4.r12.4/compiler.34097967_0",
+  "gcc": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "cmake": "cmake version 4.2.3",
+  "git_commit": "77729ea",
+  "omp_num_threads": "8"
+}

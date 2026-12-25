@@ -17,6 +17,10 @@ Read-only peer codes:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime
 import json
@@ -46,7 +50,7 @@ _JSON_PATH = _OUT_DIR / "lit_bench_B1_B6.json"
 _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac_fast"
 if not _EDAC_BIN.exists():
     _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 _TIMEOUT_S = 120.0
 _N_WORKERS = 14
 _MSSPEC_MI_ENV = {"OMP_NUM_THREADS": "14", "OPENBLAS_NUM_THREADS": "14"}

@@ -651,6 +651,7 @@ struct SpanningTreePrecond {
         const RTRPlan* sub_plan = (rtr_plan != nullptr)
                                       ? rtr_plan
                                       : (fmm_plan != nullptr ? fmm_plan->near_plan.get() : nullptr);
+        SingleThreadBlasGuard precond_build_blas_guard;
         if (sub_plan != nullptr) {
             parallel_for(0, n_atoms, [&](int v) {
                 int p = parent[v];
@@ -729,6 +730,7 @@ struct SpanningTreePrecond {
     // Applies M_tree^{-1} to row-major [n_dim x q]
     void apply(const c64* R_row, c64* X_row, int q) const {
         if (n_atoms == 0 || n_dim == 0 || q == 0) return;
+        SingleThreadBlasGuard precond_apply_blas_guard;
         const c64 one(1.0, 0.0), neg_one(-1.0, 0.0);
         char trans_n = 'N';
 
@@ -871,6 +873,7 @@ struct PMultigridPrecond {
 
         ipiv_c.resize(n_coarse);
         int info = 0;
+        SingleThreadBlasGuard pmg_build_blas_guard;
         zgetrf_(&n_coarse, &n_coarse, A_c_LU.data(), &n_coarse, ipiv_c.data(), &info);
         has_coarse = (info == 0);
     }
@@ -883,6 +886,7 @@ struct PMultigridPrecond {
                const c64* R_row,
                c64* Z_row,
                int q) const {
+        SingleThreadBlasGuard pmg_apply_blas_guard;
         size_t sz = static_cast<size_t>(n_dim) * q;
         if (!has_coarse) {
             for (int r = 0; r < n_dim; ++r) {
@@ -964,6 +968,7 @@ SolverOutput solve_bicgstab_tree_cpu(const ClusterSpec& cluster,
                                      bool adjoint_transpose,
                                      const c64* X_init) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard krylov_blas_guard;  // reference counted; no OpenMP x BLAS pool thrash
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     int N = lay.n_dim;
     if (N == 0 || q_rhs == 0) {
@@ -1106,6 +1111,7 @@ SolverOutput solve_fgmres_tree_cpu(const ClusterSpec& cluster,
                                    bool adjoint_transpose,
                                    const c64* X_init) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard krylov_blas_guard;  // reference counted; no OpenMP x BLAS pool thrash
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     if (lay.n_dim == 0 || q_rhs == 0) {
         return make_empty_output(lay, rtr_plan, fmm_plan, q_rhs, adjoint_transpose, "FGMRES_Tree");
@@ -1143,6 +1149,7 @@ SolverOutput solve_fgmres_pmultigrid_cpu(const ClusterSpec& cluster,
                                          bool adjoint_transpose,
                                          const c64* X_init) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard krylov_blas_guard;  // reference counted; no OpenMP x BLAS pool thrash
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     if (lay.n_dim == 0 || q_rhs == 0) {
         return make_empty_output(lay, rtr_plan, fmm_plan, q_rhs, adjoint_transpose, "FGMRES_PMultigrid");
@@ -1181,6 +1188,7 @@ SolverOutput solve_tree_cheb4_rre_cpu(const ClusterSpec& cluster,
                                       bool adjoint_transpose,
                                       const c64* X_init) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard krylov_blas_guard;  // reference counted; no OpenMP x BLAS pool thrash
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     const int N = lay.n_dim;
     const size_t sz = static_cast<size_t>(N) * q_rhs;

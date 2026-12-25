@@ -157,15 +157,18 @@ void compute_all_gax_tables(int l_max,
                             c64 k_tilde,
                             const std::vector<double>& unique_r,
                             std::vector<c64>& gax_f64,
-                            std::vector<c32>& gax_f32) {
+                            std::vector<c32>& gax_f32,
+                            bool* overflow_out = nullptr) {
     int n_r = static_cast<int>(unique_r.size());
     int gax_stride = gax_size_per_r(l_max);
     gax_f64.assign(static_cast<size_t>(n_r) * gax_stride, c64(0.0, 0.0));
     gax_f32.assign(static_cast<size_t>(n_r) * gax_stride, c32(0.0f, 0.0f));
+    if (overflow_out) *overflow_out = false;
     if (n_r == 0) return;
 
     const GaxGauntCache& cache = get_gax_gaunt_cache(l_max);
     int n_ent = static_cast<int>(cache.entries.size());
+    std::vector<uint8_t> r_overflow(static_cast<size_t>(n_r), 0);
 
     parallel_for(0, n_r, [&](int ir) {
         std::vector<c64> h_buf(2 * l_max + 1);
@@ -173,6 +176,7 @@ void compute_all_gax_tables(int l_max,
         math::sph_hankel1_array(2 * l_max, z, h_buf.data());
         c64* out64 = gax_f64.data() + static_cast<size_t>(ir) * gax_stride;
         c32* out32 = gax_f32.data() + static_cast<size_t>(ir) * gax_stride;
+        uint8_t local_ovf = 0;
 
         for (int ie = 0; ie < n_ent; ++ie) {
             const auto& ent = cache.entries[ie];
@@ -183,14 +187,34 @@ void compute_all_gax_tables(int l_max,
                 sum += math::pow_i(cache.pow_i_phase[k]) * term;
             }
             out64[ent.offset_l_lp] = sum;
-            out32[ent.offset_l_lp] = c32(static_cast<float>(sum.real()), static_cast<float>(sum.imag()));
+            float f_re = static_cast<float>(sum.real());
+            float f_im = static_cast<float>(sum.imag());
+            if (!std::isfinite(f_re) || !std::isfinite(f_im) ||
+                std::abs(sum.real()) > 1e30 || std::abs(sum.imag()) > 1e30) {
+                local_ovf = 1;
+                f_re = static_cast<float>(std::clamp(sum.real(), -1e30, 1e30));
+                f_im = static_cast<float>(std::clamp(sum.imag(), -1e30, 1e30));
+            }
+            out32[ent.offset_l_lp] = c32(f_re, f_im);
             if (ent.l != ent.lp) {
                 c64 sym = (((ent.l - ent.lp) & 1) != 0) ? -sum : sum;
                 out64[ent.offset_lp_l] = sym;
-                out32[ent.offset_lp_l] = c32(static_cast<float>(sym.real()), static_cast<float>(sym.imag()));
+                float s_re = (((ent.l - ent.lp) & 1) != 0) ? -f_re : f_re;
+                float s_im = (((ent.l - ent.lp) & 1) != 0) ? -f_im : f_im;
+                out32[ent.offset_lp_l] = c32(s_re, s_im);
             }
         }
+        r_overflow[static_cast<size_t>(ir)] = local_ovf;
     }, 2);
+
+    if (overflow_out) {
+        for (uint8_t v : r_overflow) {
+            if (v != 0) {
+                *overflow_out = true;
+                break;
+            }
+        }
+    }
 }
 
 void deduplicate_values(const std::vector<double>& vals,
@@ -3706,7 +3730,8 @@ std::shared_ptr<RTRPlan> build_rtr_plan(const ClusterSpec& cluster,
         for (int k = 0; k < d_stride; ++k) d32[k] = static_cast<float>(d64[k]);
     }, 2);
 
-    compute_all_gax_tables(max_lmax, k_tilde, plan->unique_r, plan->gax_tables_f64, plan->gax_tables_f32);
+    compute_all_gax_tables(max_lmax, k_tilde, plan->unique_r, plan->gax_tables_f64, plan->gax_tables_f32,
+                           &plan->gax_f32_overflow);
     compute_born_edge_leff(cluster, *plan, tmat, energy_idx, cfg, plan->edge_l_eff);
     build_reverse_csr(n_atoms, plan->row_ptr, plan->col_idx,
                       plan->rev_col_ptr, plan->rev_target_a, plan->rev_edge_idx);
@@ -3759,7 +3784,8 @@ void update_rtr_energy(RTRPlan& plan,
     }
 
     plan.k_tilde = k_tilde;
-    compute_all_gax_tables(plan.max_lmax, k_tilde, plan.unique_r, plan.gax_tables_f64, plan.gax_tables_f32);
+    compute_all_gax_tables(plan.max_lmax, k_tilde, plan.unique_r, plan.gax_tables_f64, plan.gax_tables_f32,
+                           &plan.gax_f32_overflow);
     compute_born_edge_leff(cluster, plan, tmat, energy_idx, cfg, plan.edge_l_eff);
 
     if (!plan.bond_shells.empty()) {
@@ -3810,6 +3836,14 @@ void apply_g0_cpu_f32(const RTRPlan& plan, const c32* X, c32* Y, int q,
                       bool transpose, bool conjugate) {
     if (q <= 0) throw std::invalid_argument("apply_g0_cpu_f32: q must be > 0");
     if (plan.n_dim == 0 || plan.n_atoms == 0) return;
+    if (plan.gax_f32_overflow) {
+        size_t sz = static_cast<size_t>(plan.n_dim) * q;
+        std::vector<c64> X64(sz), Y64(sz);
+        for (size_t i = 0; i < sz; ++i) X64[i] = c64(X[i].real(), X[i].imag());
+        apply_g0_cpu_f64(plan, X64.data(), Y64.data(), q, transpose, conjugate);
+        for (size_t i = 0; i < sz; ++i) Y[i] = c32(static_cast<float>(Y64[i].real()), static_cast<float>(Y64[i].imag()));
+        return;
+    }
     std::fill_n(Y, static_cast<size_t>(plan.n_dim) * q, c32(0.0f, 0.0f));
     if (plan.n_edges == 0) return;
 
@@ -3835,6 +3869,14 @@ void apply_g0_near_cpu_f32(const RTRPlan& plan, const c32* X, c32* Y, int q,
     if (plan.n_dim == 0 || plan.n_atoms == 0) return;
     std::fill_n(Y, static_cast<size_t>(plan.n_dim) * q, c32(0.0f, 0.0f));
     if (plan.n_nn_edges == 0) return;
+    if (plan.gax_f32_overflow) {
+        size_t sz = static_cast<size_t>(plan.n_dim) * q;
+        std::vector<c64> X64(sz), Y64(sz, c64(0.0, 0.0));
+        for (size_t i = 0; i < sz; ++i) X64[i] = c64(X[i].real(), X[i].imag());
+        run_rtr_edges_impl<double, c64>(plan, X64.data(), false, Y64.data(), false, q, transpose, conjugate, true, false);
+        for (size_t i = 0; i < sz; ++i) Y[i] = c32(static_cast<float>(Y64[i].real()), static_cast<float>(Y64[i].imag()));
+        return;
+    }
 
     run_rtr_edges_impl<float, c32>(plan, X, false, Y, false, q, transpose, conjugate, true, false);
 }

@@ -13,20 +13,35 @@ def _locate_shared_library() -> pathlib.Path:
         p = pathlib.Path(env_path)
         if p.is_file():
             return p
+        raise RuntimeError(f"TARIS_LIB_PATH={env_path!r} does not point to an existing shared library.")
     here = pathlib.Path(__file__).resolve()
-    repo_root = here.parents[2]
-    candidates = [
-        repo_root / "build" / "libtaris.so",
-        repo_root / "libtaris.so",
-        here.parent / "libtaris.so",
-        here.parent.parent / "korringa" / "libtaris.so",
+    taris_root = here.parents[2]
+    korringa_root = here.parents[4] if len(here.parents) >= 5 else taris_root
+    names = ("libtaris.so", "libtaris.so.0", "libtaris.so.0.2.0")
+    search_dirs = [
+        here.parent,
+        korringa_root / "build" / "cuda-release" / "extern_taris",
+        korringa_root / "build" / "cpu-release" / "extern_taris",
+        korringa_root / "build" / "cpu-asan-ubsan" / "extern_taris",
+        korringa_root / "build" / "extern_taris",
+        taris_root / "build",
+        taris_root,
+        here.parent.parent / "korringa",
     ]
-    for cand in candidates:
-        if cand.is_file():
-            return cand
+    load_errors: list[str] = []
+    for sdir in search_dirs:
+        for name in names:
+            cand = sdir / name
+            if cand.is_file():
+                try:
+                    ctypes.CDLL(str(cand))
+                    return cand
+                except OSError as exc:
+                    load_errors.append(f"{cand}: {exc}")
+    detail = f" (load errors: {'; '.join(load_errors)})" if load_errors else ""
     raise RuntimeError(
-        "Could not locate libtaris.so. Build with `cmake -B build && cmake --build build` "
-        "or set TARIS_LIB_PATH."
+        "Could not locate a loadable libtaris.so. Build with `cmake --preset cpu-release && "
+        "cmake --build --preset cpu-release` (or `cuda-release`) or set TARIS_LIB_PATH." + detail
     )
 
 

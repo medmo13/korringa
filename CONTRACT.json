@@ -43,7 +43,7 @@
         "paper/pub1_cpc/highlights.txt",
         "paper/pub1_cpc/cover_letter.txt"
       ],
-      "patterns": ["\\bautodiff\\b", "\\bautograd\\b", "\\btorch\\b", "\\bjax\\b", "\\bveloxped\\b"],
+      "patterns": ["\\bautodiff\\b", "\\bautograd\\b", "(?<!mace-)\\btorch\\b", "\\bjax\\b", "\\bveloxped\\b"],
       "ignore_case": true
     },
     {

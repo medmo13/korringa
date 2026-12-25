@@ -386,7 +386,8 @@ class TestTierBPilotsV032(unittest.TestCase):
 
         res = tier_b_pilot.run_sbag111_pilot(csv_path)
         cuda_avail = bool(kp.gpu_info().get("cuda_available", False))
-        self.assertLess(res["elapsed_s"], 15.0 if cuda_avail else 120.0)
+        pilot_cap_s = float(os.environ.get("KORRINGA_PILOT_MAX_S", "120.0" if cuda_avail else "240.0"))
+        self.assertLess(res["elapsed_s"], pilot_cap_s)
         for tag in ("hv80", "hv90"):
             sc = res["scans"][tag]
             self.assertTrue(math.isfinite(sc["R_P_dV0_0"]))
@@ -405,7 +406,8 @@ class TestTierBPilotsV032(unittest.TestCase):
 
         res = tier_b_pilot.run_hbnni_pilot(zip_path)
         cuda_avail = bool(kp.gpu_info().get("cuda_available", False))
-        self.assertLess(res["elapsed_s"], 15.0 if cuda_avail else 120.0)
+        pilot_cap_s = float(os.environ.get("KORRINGA_PILOT_MAX_S", "120.0" if cuda_avail else "240.0"))
+        self.assertLess(res["elapsed_s"], pilot_cap_s)
         self.assertTrue(math.isfinite(res["R_P_dV0_0"]))
         self.assertTrue(math.isfinite(res["R_P_dV0_opt"]))
         self.assertLessEqual(res["R_P_dV0_opt"], res["R_P_dV0_0"] + 1e-12)

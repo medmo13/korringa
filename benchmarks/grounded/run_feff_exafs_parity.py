@@ -9,11 +9,12 @@ FEFF6L's `chi.dat` on:
 
 Key diagnostic verified:
   - Interpolating FEFF6L's sparse `phase01.dat` linearly in E overestimates Re(p)
-    by ~0.08 A^-1 at k = 6 A^-1. Using `feff0001.dat`'s exact `p(k) = Re(p) + i/(2*lam)`
-    eliminates the shift completely (dk = 0.005 A^-1!).
-  - Exact KKR optical theorem:
-      chi_KKR(k) = -(1/3) * sum_{m=-1..1} Im[ e^{2i delta_{0,1}} (G^0 (I - T G^0)^{-1} T)_{(0,1,m),(0,1,m)} ]
-    (scaled by FEFF's central-atom reduction factor `red` for amplitude comparison).
+    by ~0.08 A^-1 at k = 6 A^-1. Using `feff0001.dat`'s exact `p(k) = Re(p) + i/lam`
+    (where column 6 `lambda = 1/Im(p) = 2*lambda_IMFP`) matches `phase00.dat` `im(p)`
+    to 5 digits and eliminates the shift completely.
+  - Exact KKR optical theorem (Eq. 11):
+      chi_KKR(k) = -(1/3) * sum_{m=-1..1} Im[ e^{2i delta_1^(0)} (G^0 (I - T G^0)^{-1} T G^0)_{(0,1,m),(0,1,m)} ]
+    where central-atom absorption `exp(-2 Im delta_1^(0))` is already included in `e^{2i delta_1^(0)}`.
 
 Strictly debug/grounding output (zero manuscript content, zero autodiff).
 """
@@ -22,7 +23,9 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,7 +37,16 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _OUT_DIR = _SCRIPT_DIR / "msspec_feff_parity"
-_FEFF6L_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l"
+_FINAL_DIR = _SCRIPT_DIR / "final_v050"
+_FEFF6L_BIN = Path(
+    os.environ.get(
+        "KORRINGA_FEFF6L_BIN",
+        str(
+            shutil.which("feff6l")
+            or (_REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l")
+        ),
+    )
+)
 
 if str(_PY_DIR) not in sys.path:
     sys.path.insert(0, str(_PY_DIR))
@@ -103,67 +115,48 @@ def _run_feff_case(pos: np.ndarray, nleg: int, work_dir: Path, title: str) -> Di
 
 
 def _compute_korringa_exafs(pos: np.ndarray, feff: Dict[str, Any], k_eval: np.ndarray, *, l_max: int = 8, full_ms: bool = True) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute exact KKR optical-theorem EXAFS using korringa's C++ apply_g0."""
+    """Compute K-edge optical-theorem EXAFS via korringa.compute_k_edge_exafs."""
     n_at = pos.shape[0]
-    n_lm = (l_max + 1) ** 2
-    n_tot = n_at * n_lm
     cl = kp.Cluster(pos, ["Cu"] * n_at, emitter_index=0, l_max=l_max, z_surf=-100.0, V0_eV=0.0, temperature_K=0.0, core_level="1s")
-    cl_c = cl.to_c_dict()
-    prop_c = kp.PropagatorConfig(mode="pair_rtr", device="cpu").to_c_dict()
 
     fdat = feff["fdat"]
     p0, p1 = feff["p0"], feff["p1"]
     p_re = np.interp(k_eval, fdat[:, 0], fdat[:, 6])
     lam = np.interp(k_eval, fdat[:, 0], fdat[:, 5])
-    red = np.interp(k_eval, fdat[:, 0], fdat[:, 4])
-    p_im = 1.0 / (2.0 * lam)
+    # FEFF6L feff0001.dat col 6 `lambda` is amplitude MFP 1/Im(p) = 2*lambda_IMFP
+    p_im = 1.0 / lam
+    k_tilde = p_re + 1j * p_im
 
-    chi_raw = np.zeros(k_eval.size, dtype=np.float64)
-    chi_red = np.zeros(k_eval.size, dtype=np.float64)
-    for ie, (pr, pim, rf) in enumerate(zip(p_re, p_im, red)):
-        p = complex(pr, pim)
-        d0_all = np.array([np.interp(pr, p0["k_re_A_inv"], np.unwrap(p0["delta_l"][:, l].real, period=np.pi)) + 1j * np.interp(pr, p0["k_re_A_inv"], p0["delta_l"][:, l].imag) for l in range(l_max + 1)])
-        d1_all = np.array([np.interp(pr, p1["k_re_A_inv"], np.unwrap(p1["delta_l"][:, l].real, period=np.pi)) + 1j * np.interp(pr, p1["k_re_A_inv"], p1["delta_l"][:, l].imag) for l in range(l_max + 1)])
-        d0_1 = d0_all[1]
+    n_e = int(k_eval.size)
+    delta_l = np.zeros((n_e, 2, l_max + 1), dtype=np.complex128)
+    for l in range(l_max + 1):
+        d0_re = np.interp(p_re, p0["k_re_A_inv"], np.unwrap(p0["delta_l"][:, l].real, period=np.pi))
+        d0_im = np.interp(p_re, p0["k_re_A_inv"], p0["delta_l"][:, l].imag)
+        d1_re = np.interp(p_re, p1["k_re_A_inv"], np.unwrap(p1["delta_l"][:, l].real, period=np.pi))
+        d1_im = np.interp(p_re, p1["k_re_A_inv"], p1["delta_l"][:, l].imag)
+        delta_l[:, 0, l] = d0_re + 1j * d0_im
+        delta_l[:, 1, l] = d1_re + 1j * d1_im
 
-        plan = _korringa.build_rtr_plan(cl_c, p, prop_c)
-        t_atom = np.zeros((n_at, n_lm), dtype=np.complex128)
-        for l in range(l_max + 1):
-            t0_l = np.exp(1j * d0_all[l]) * np.sin(d0_all[l])
-            t1_l = np.exp(1j * d1_all[l]) * np.sin(d1_all[l])
-            t_atom[0, l * l : (l + 1) * (l + 1)] = t0_l
-            t_atom[1:, l * l : (l + 1) * (l + 1)] = t1_l
-
-        acc = 0.0 + 0.0j
-        for m in (-1, 0, 1):
-            idx = 2 + m
-            e_vec = np.zeros((n_at, n_lm), dtype=np.complex128)
-            e_vec[0, idx] = 1.0
-            if not full_ms:
-                # Pure 2-leg single scattering: G^0_{0<-sc} T_sc G^0_{sc<-0} e_{0,1,m}
-                v1 = np.asarray(_korringa.apply_g0(plan, e_vec.ravel())).reshape(n_at, n_lm)
-                v2 = t_atom * v1
-                v2[0, :] = 0.0
-                v3 = np.asarray(_korringa.apply_g0(plan, v2.ravel())).reshape(n_at, n_lm)
-                acc += np.exp(2j * d0_1) * v3[0, idx]
-            else:
-                # Exact infinite-order MS via Born/Neumann series to convergence (fast & exact for 13-atom Cu at k>=3.5 A^-1!)
-                # x = (I - T G^0)^{-1} T G^0 e_vec  => return = (G^0 x)_{0,1,m}
-                g0_e = np.asarray(_korringa.apply_g0(plan, e_vec.ravel())).reshape(n_at, n_lm)
-                term = t_atom * g0_e
-                x_sum = term.copy()
-                for _ in range(12):
-                    term = t_atom * np.asarray(_korringa.apply_g0(plan, term.ravel())).reshape(n_at, n_lm)
-                    x_sum += term
-                    if np.linalg.norm(term) < 1e-10 * max(np.linalg.norm(x_sum), 1.0):
-                        break
-                ret = np.asarray(_korringa.apply_g0(plan, x_sum.ravel())).reshape(n_at, n_lm)
-                acc += np.exp(2j * d0_1) * ret[0, idx]
-        # Exact KKR optical theorem sign
-        val = float(-np.imag(acc / 3.0))
-        chi_raw[ie] = val
-        chi_red[ie] = val * rf
-    return chi_raw, chi_red
+    atom_to_type = np.ones(n_at, dtype=np.int32)
+    atom_to_type[0] = 0
+    phases = {
+        "delta_l": delta_l,
+        "k_tilde": k_tilde,
+        "atom_to_type": atom_to_type,
+        "v0_eV": 0.0,
+    }
+    res_raw = kp.compute_k_edge_exafs(
+        cl,
+        phases,
+        k_A_inv=k_eval,
+        s02=1.0,
+        full_ms=full_ms,
+        propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cpu"),
+        solver_config=kp.SolverConfig(method="dense_lu", device="cpu", thermal_tmatrix=False),
+    )
+    chi_raw = np.asarray(res_raw.chi, dtype=np.float64)
+    # compute_k_edge_exafs already includes e^{2i delta_1^(0)} (whose modulus is exp(-2 Im delta_1^(0)))
+    return chi_raw, chi_raw
 
 
 def _best_dk(k_eval: np.ndarray, a: np.ndarray, kf: np.ndarray, cf: np.ndarray) -> Tuple[float, float]:
@@ -221,6 +214,8 @@ def main() -> int:
         }
 
     (_OUT_DIR / "feff_exafs_parity.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    _FINAL_DIR.mkdir(parents=True, exist_ok=True)
+    (_FINAL_DIR / "feff_exafs_parity.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     # Plot 1x3 publication-grade parity figure
     import matplotlib
@@ -244,9 +239,8 @@ def main() -> int:
         ax.set_title(title)
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=7.8, frameon=True, loc="best")
-    fig.suptitle("Exact FEFF6L Propagator Parity via KKR Optical-Theorem EXAFS (korringa apply_g0 + feff0001 p(k), T=0 K)", fontsize=11.5, fontweight="bold")
     out_png = _OUT_DIR / "feff_exafs_parity.png"
-    fig.savefig(out_png, dpi=155)
+    fig.savefig(out_png, dpi=155, bbox_inches="tight")
     plt.close(fig)
     print(f"Saved: {out_png}")
     return 0

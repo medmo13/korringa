@@ -2,11 +2,5 @@
   "temperature_K": 300.0,
   "n_atoms": 18,
   "ek_eV": 150.0,
-  "brouder_wall_ms": 766.23,
-  "correlated_debye_wall_ms": 8.04,
-  "correlated_vs_brouder_rp": 0.0063347054747956546,
-  "correlated_vs_brouder_r": 0.9987530290284237,
-  "mc_8samples_vs_brouder_rp": 0.10046233868849794,
-  "mc_8samples_vs_brouder_r": 0.9822832767386066,
-  "status": "ok"
+  "status": "err:TypeError:run_mc_frozen_phonon() got an unexpected keyword argument 'n_samples'"
 }

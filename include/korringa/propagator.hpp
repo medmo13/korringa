@@ -176,6 +176,7 @@ struct RTRPlan {
     std::vector<float> d_tables_f32;
     std::vector<c64> gax_tables_f64;  // [n_unique_r * gax_size_per_r(max_lmax)]
     std::vector<c32> gax_tables_f32;
+    bool gax_f32_overflow = false;    // True when |G_ax| > 1e30 or non-finite in FP32
 
     // Crystal Bond-Shell groups (populated when ShellGEMM or Auto selects shells)
     std::vector<BondShell> bond_shells;

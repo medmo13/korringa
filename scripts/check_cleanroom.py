@@ -82,11 +82,31 @@ def _check_licenses(repo_root: Path) -> dict[str, Any]:
         if not citation_gpl3:
             errors.append("CITATION.cff does not specify 'license: GPL-3.0-or-later'")
 
+    spdx_pat = re.compile(r"SPDX-License-Identifier:\s*([A-Za-z0-9.\-+]+)")
+    spdx_mismatches: list[str] = []
+    for rel_dir in ("include", "src", "python", "tests", "scripts"):
+        d = repo_root / rel_dir
+        if not d.is_dir():
+            continue
+        for p in sorted(d.rglob("*")):
+            if not p.is_file() or p.suffix.lower() in {".so", ".pyc", ".pyo", ".o", ".a", ".png", ".pdf", ".npz"}:
+                continue
+            if any(part in {"__pycache__", ".pytest_cache", "build"} for part in p.parts):
+                continue
+            head = p.read_text(encoding="utf-8", errors="replace")[:2048]
+            for m in spdx_pat.finditer(head):
+                spdx_id = m.group(1).strip()
+                if spdx_id != "GPL-3.0-or-later":
+                    spdx_mismatches.append(f"{p.relative_to(repo_root)}: {spdx_id}")
+    if spdx_mismatches:
+        errors.append(f"Non-GPL-3.0-or-later SPDX headers found: {', '.join(spdx_mismatches[:10])}")
+
     return {
         "passed": len(errors) == 0,
         "license_gpl3": license_is_gpl3,
         "pyproject_gpl3": pyproject_gpl3,
         "citation_gpl3": citation_gpl3,
+        "spdx_mismatches": spdx_mismatches,
         "errors": errors,
     }
 
@@ -350,6 +370,8 @@ def _discover_artifacts(
         for pat in patterns:
             for p in sorted(bdir.glob(pat)):
                 if not p.is_file():
+                    continue
+                if p.name.startswith("libkorringa.so.") and p.name not in ("libkorringa.so.0", "libkorringa.so.0.5.0"):
                     continue
                 resolved = p.resolve()
                 if resolved in seen:

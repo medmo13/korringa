@@ -23,6 +23,10 @@ Outputs:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import concurrent.futures as cf
 import datetime
 import json
@@ -43,7 +47,7 @@ _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _FINAL_DIR = _SCRIPT_DIR / "final_v050"
-_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
+_RVE_DIR = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
 for _p in (str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
@@ -58,10 +62,10 @@ import taris
 EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
 ZMAP = {"H": 1, "B": 5, "C": 6, "N": 7, "O": 8, "S": 16, "Mo": 42, "Rh": 45, "Ag": 47, "W": 74}
 
-AG_MAPS_NPZ = Path("/home/mohammed/Desktop/REAL-WORK/Conv_EYE/results/exp_ag001/exp_vs_sim_maps.npz")
-HBN_BOSS_JSON = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/hbn_boss_opt.json")
-FP_MOS2_CACHE = Path("/home/mohammed/Desktop/REAL-WORK/FULL_POTENTIAL/benchmarks/figures/exp_validation_cache.npz")
-FP_WS2_CACHE = Path("/home/mohammed/Desktop/REAL-WORK/FULL_POTENTIAL/benchmarks/figures/other_exp_cache.npz")
+AG_MAPS_NPZ = Path(_EXT + "Conv_EYE/results/exp_ag001/exp_vs_sim_maps.npz")
+HBN_BOSS_JSON = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/work/hbn_boss_opt.json")
+FP_MOS2_CACHE = Path(_EXT + "FULL_POTENTIAL/benchmarks/figures/exp_validation_cache.npz")
+FP_WS2_CACHE = Path(_EXT + "FULL_POTENTIAL/benchmarks/figures/other_exp_cache.npz")
 EXP_GROUNDED_JSON = _FINAL_DIR / "experimental_grounded.json"
 
 

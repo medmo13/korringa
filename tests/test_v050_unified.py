@@ -119,8 +119,11 @@ def test_wiscombe_chebyshev_and_optical_audit() -> None:
 
     # Real potential t = e^{i delta} sin(delta) satisfies Im(t) == |t|^2 exactly
     assert audit_optical_theorem(fn(q)) == 0.0
-    # Unphysical t with Im(t) > |t|^2 triggers positive violation (0.5 > 0.25)
-    assert audit_optical_theorem(np.array([0.0 + 0.5j])) > 0.0
+    # Total-absorption limit S_l = 0 => t_l = (S_l - 1)/(2i) = +0.5i is strictly passive (|t|^2 = 0.25 <= Im(t) = 0.50)
+    assert audit_optical_theorem(np.array([0.0 + 0.5j])) == 0.0
+    # Non-passive active-gain T-matrices (|S_l| = 2 > 1 => |t|^2 > Im(t)) trigger positive violation
+    assert audit_optical_theorem(np.array([0.0 + 1.5j])) > 0.0
+    assert audit_optical_theorem(np.array([0.0 - 0.5j])) > 0.0
 
 
 def test_workflow_and_5_card_report(tmp_path: Path) -> None:
