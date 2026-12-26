@@ -103,7 +103,7 @@ def _find_taris_python() -> Optional[Path]:
             return p
     if importlib.util.find_spec("taris") is not None:
         return Path("")
-    default_p = Path("/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/python")
+    default_p = Path(__file__).resolve().parents[1] / "extern" / "taris" / "python"
     if default_p.is_dir():
         return default_p
     return None
@@ -117,7 +117,7 @@ def _find_edac_bin() -> Optional[Path]:
             if p.is_file() and os.access(p, os.X_OK):
                 return p
     default_p = Path(
-        "/home/mohammed/Desktop/PhD_Thesis/Conferences/spec_CODES/edac/edac_github_copy/edac"
+        os.environ.get("KORRINGA_EDAC_BIN", "")
     )
     if default_p.is_file() and os.access(default_p, os.X_OK):
         return default_p
@@ -135,7 +135,7 @@ def _find_msspec_src() -> Optional[Path]:
             if (p / "msspec").is_dir():
                 return p
     default_p = Path(
-        "/home/mohammed/Desktop/PhD_Thesis/Conferences/spec_CODES/msspec/msspec_python3/src"
+        os.environ.get("KORRINGA_MSSPEC_SRC", "")
     )
     if (default_p / "msspec").is_dir():
         return default_p

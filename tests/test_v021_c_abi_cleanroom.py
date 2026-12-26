@@ -196,7 +196,7 @@ def _find_taris_python() -> Path | None:
             return p
     if importlib.util.find_spec("taris") is not None:
         return Path("")
-    default_p = Path("/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/python")
+    default_p = Path(__file__).resolve().parents[1] / "extern" / "taris" / "python"
     if default_p.is_dir():
         return default_p
     return None

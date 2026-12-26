@@ -137,7 +137,7 @@ def _run_korringa(
         prec_used = str(tel.get("precision_used", precision))
         return np.asarray(res.intensity, dtype=np.float64).ravel(), wall_ms, vram_mb, iters, "ok", dev_used, prec_used
     except Exception as exc:
-        msg = str(exc).replace(str(_REPO_ROOT), "<repo>").replace("/home/mohammed", "<user>")
+        msg = str(exc).replace(str(_REPO_ROOT), "<repo>").replace(str(Path.home()), "<user>")
         low_m = msg.lower()
         if "out of memory" in low_m or "cudaerrorMemoryAllocation".lower() in low_m or "vram" in low_m:
             clean_st = "oom_4gb_vram"
@@ -429,7 +429,7 @@ def main() -> int:
             "status": "ok",
         })
     except Exception as exc:
-        msg_t = str(exc).replace(str(_REPO_ROOT), "<repo>").replace("/home/mohammed", "<user>")
+        msg_t = str(exc).replace(str(_REPO_ROOT), "<repo>").replace(str(Path.home()), "<user>")
         th_audit.update({"status": f"err:{type(exc).__name__}:{msg_t[:100]}"})
     (_OUT_DIR / "thermal_audit.json").write_text(json.dumps(th_audit, indent=2), encoding="utf-8")
     print(f"[Wave C] Thermal audit: {th_audit}", flush=True)

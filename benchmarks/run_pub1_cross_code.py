@@ -174,9 +174,9 @@ def _find_mscd_local() -> Tuple[Optional[Path], Optional[Path], Optional[Path]]:
         rm = mscd_dir / "radma" / "rmcu3p.txt"
         if ps.is_file() and rm.is_file():
             return mscd_bin, ps, rm
-    mscd_bin = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/build_mscd/mscd")
-    ps = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/pscu.txt")
-    rm = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/rmcu3p.txt")
+    mscd_bin = Path(os.environ.get("KORRINGA_MSCD_BIN", "mscd"))
+    ps = Path(os.environ.get("KORRINGA_MSCD_PS", "pscu.txt"))
+    rm = Path(os.environ.get("KORRINGA_MSCD_RM", "rmcu3p.txt"))
     if mscd_bin.is_file() and os.access(mscd_bin, os.X_OK) and ps.is_file() and rm.is_file():
         return mscd_bin, ps, rm
     if mscd_bin.is_file() and os.access(mscd_bin, os.X_OK):

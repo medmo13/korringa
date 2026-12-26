@@ -1,3 +1,4 @@
+import os
 #!/usr/bin/env python3
 """Phase 3 / Publication 1 real experimental benchmarks on korringa v0.4.0.
 
@@ -42,12 +43,12 @@ from benchmarks import thresholds
 import korringa as kp
 from korringa import metrics
 
-DATA_SBAG_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/sbag111_sb4d_azimuthal_cruguel1997.txt")
-DATA_HBNNI_ZIP = Path("/home/mohammed/Desktop/REAL-WORK/hbnni-data.zip")
-DATA_HBN_OSTER_JSON = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_hbn/score_hbn_kept_step3.json")
-DATA_CONI_CSV = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_expt.csv")
-DATA_COFE_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/cofe001_c1s_polar_100_saiki1989.txt")
-DATA_BLG_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt")
+DATA_SBAG_TXT = Path(__file__).resolve().parent / "grounded/data/research_differentiable_ms/experiments/data/sbag111_sb4d_azimuthal_cruguel1997.txt"
+DATA_HBNNI_ZIP = Path(__file__).resolve().parent / "grounded/data/hbnni-data.zip"
+DATA_HBN_OSTER_JSON = Path(os.environ.get("KORRINGA_EXT_ROOT", str(Path(__file__).resolve().parent / "grounded/data"))) / "Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_hbn/score_hbn_kept_step3.json"
+DATA_CONI_CSV = Path(__file__).resolve().parent / "grounded/data/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_expt.csv"
+DATA_COFE_TXT = Path(__file__).resolve().parent / "grounded/data/research_differentiable_ms/experiments/data/cofe001_c1s_polar_100_saiki1989.txt"
+DATA_BLG_TXT = Path(__file__).resolve().parent / "grounded/data/research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt"
 
 
 def _rfloat(val: Any, nd: int = 5) -> Optional[float]:
