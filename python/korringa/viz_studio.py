@@ -138,7 +138,7 @@ def _draw_shaded_sphere_2d(
             )
         )
         return
-    base = _blend(color_rgb, _DEPTH_FADE_BG, depth_fade)
+    base = np.array([0.88, 0.11, 0.28]) if is_emitter else _blend(color_rgb, _DEPTH_FADE_BG, depth_fade)
     rim_rgb = _blend(base, np.array([0.08, 0.12, 0.19]), 0.48)
     edge_col = _EMITTER_HALO if is_emitter else rim_rgb
     lw = 1.45 if is_emitter else 0.65
@@ -367,9 +367,31 @@ def render_cluster_figure(
     origin = pos[em_idx].copy()
     p_rel = pos - origin[None, :]
     z_surf_rel = (z_surf_val - float(origin[2])) if z_surf_val is not None else None
+    z_surf_plane, surface_mask, bulk_mask, surf_center_xy, surf_radius = viz._detect_surface_and_bulk(
+        pos, symbols, z_arr
+    )
+    z_surf_plane_rel = z_surf_plane - float(origin[2])
+    surf_c_rel = surf_center_xy - origin[:2]
     radii = _atom_radii_A(z_arr, rmt)
     colors = [viz._site_color01(symbols[i], int(z_arr[i])) for i in range(n)]
-    bonds = viz._compute_bonds(pos, z_arr, symbols=symbols, max_atoms=1200) if show_bonds else []
+    if np.any(bulk_mask):
+        fade_tgt = np.array([0.82, 0.85, 0.89])
+        for bi in np.where(bulk_mask)[0]:
+            colors[int(bi)] = _blend(colors[int(bi)], fade_tgt, 0.42)
+    bonds = (
+        viz._compute_bonds(
+            pos,
+            z_arr,
+            symbols=symbols,
+            max_atoms=1200,
+            bond_mode="selective",
+            surface_mask=surface_mask,
+            bulk_mask=bulk_mask,
+            em_idx=em_idx,
+        )
+        if show_bonds
+        else []
+    )
     nn_dist, nn_cn = _compute_nn_shell(pos, z_arr, em_idx)
 
     # Shared bounds with generous padding so nothing touches spines
@@ -404,6 +426,31 @@ def render_cluster_figure(
 
     # --- Panel A: Top View [001] (x-y) ---
     _style_ortho_ax(ax_top, "A   Top View [001]", "x (Å)", "y (Å)")
+    if int(np.sum(surface_mask)) >= 3:
+        ax_top.add_patch(
+            mpatches.Circle(
+                (float(surf_c_rel[0]), float(surf_c_rel[1])),
+                float(surf_radius),
+                facecolor="#38BDF8",
+                edgecolor="#0284C7",
+                linestyle="--",
+                linewidth=1.25,
+                alpha=0.14,
+                zorder=0.8,
+            )
+        )
+        ax_top.add_patch(
+            mpatches.Circle(
+                (float(surf_c_rel[0]), float(surf_c_rel[1])),
+                float(surf_radius),
+                facecolor="none",
+                edgecolor="#0284C7",
+                linestyle="--",
+                linewidth=1.25,
+                alpha=0.82,
+                zorder=1.1,
+            )
+        )
     if show_bonds:
         z_span = float(np.ptp(p_rel[:, 2]))
         for i, j in bonds:
@@ -627,8 +674,32 @@ def render_cluster_figure(
             c_i = _blend(c_i, _DEPTH_FADE_BG, fade)
             c_j = _blend(c_j, _DEPTH_FADE_BG, fade)
             z_ord = 1.5 + (dm - d_lo) / d_rng * 5.0 - 0.12
-            ax_iso.plot([s1[0], mid[0]], [s1[1], mid[1]], color=tuple(c_i), lw=1.75, solid_capstyle="butt", zorder=z_ord)
-            ax_iso.plot([mid[0], s2[0]], [mid[1], s2[1]], color=tuple(c_j), lw=1.75, solid_capstyle="butt", zorder=z_ord)
+            ax_iso.plot([s1[0], mid[0]], [s1[1], mid[1]], color=tuple(c_i), lw=1.45, solid_capstyle="butt", zorder=z_ord)
+            ax_iso.plot([mid[0], s2[0]], [mid[1], s2[1]], color=tuple(c_j), lw=1.45, solid_capstyle="butt", zorder=z_ord)
+
+    if int(np.sum(surface_mask)) >= 3:
+        th_r = np.linspace(0.0, 2.0 * math.pi, 97, dtype=np.float64)
+        rw = np.column_stack([
+            surf_c_rel[0] + surf_radius * np.cos(th_r),
+            surf_c_rel[1] + surf_radius * np.sin(th_r),
+            np.full_like(th_r, z_surf_plane_rel),
+        ])
+        rc = (rw - center_3d[None, :]) @ R_cam
+        ax_iso.fill(rc[:, 0], rc[:, 1], facecolor="#38BDF8", edgecolor="none", alpha=0.07, zorder=1.0)
+        ax_iso.plot(rc[:, 0], rc[:, 1], color="#0284C7", ls="--", lw=1.25, alpha=0.82, zorder=8.2)
+        ir_max = int(np.argmax(rc[:, 0]))
+        ax_iso.text(
+            float(rc[ir_max, 0]),
+            float(rc[ir_max, 1]),
+            "Surface",
+            fontsize=6.5,
+            fontweight="bold",
+            color="#0369A1",
+            ha="right",
+            va="bottom",
+            bbox=dict(boxstyle="round,pad=0.10", fc="white", ec="#7DD3FC", lw=0.6, alpha=0.90),
+            zorder=16,
+        )
 
     for i in np.argsort(p_cam[:, 2]):
         fade = 0.48 * (1.0 - (float(p_cam[i, 2]) - d_lo) / d_rng) if d_rng > 0.25 else 0.0
@@ -647,6 +718,29 @@ def render_cluster_figure(
 
     ax_iso.set_xlim(uc - iso_half, uc + iso_half)
     ax_iso.set_ylim(vc - iso_half, vc + iso_half)
+
+    # Emitter callout arrow in Panel C
+    em_sym_c = symbols[em_idx]
+    em_core_c = ""
+    if hasattr(cl, "emitter") and getattr(cl.emitter, "core_level", None):
+        em_core_c = f" {cl.emitter.core_level}"
+    ex_i, ey_i = float(p_cam[em_idx, 0]), float(p_cam[em_idx, 1])
+    tx_i = uc - iso_half * 0.88 if ex_i >= uc else uc + iso_half * 0.88
+    ha_i = "left" if ex_i >= uc else "right"
+    ty_i = vc + iso_half * 0.82
+    ax_iso.annotate(
+        f"Emitter ({em_sym_c}{em_core_c})",
+        xy=(ex_i, ey_i),
+        xytext=(tx_i, ty_i),
+        ha=ha_i,
+        va="center",
+        fontsize=7.3,
+        fontweight="bold",
+        color="#9F1239",
+        bbox=dict(boxstyle="round,pad=0.20", fc="#FFF1F2", ec="#E11D48", lw=0.9, alpha=0.95),
+        arrowprops=dict(arrowstyle="-|>,head_length=0.35,head_width=0.20", color="#BE123C", lw=1.35, shrinkB=5),
+        zorder=22,
+    )
 
     # Axis triad (bottom-left) & scale bar (bottom-right)
     triad_len = 0.145 * iso_half
@@ -670,12 +764,23 @@ def render_cluster_figure(
         )
     legend_handles.append(
         mpatches.Patch(
-            facecolor="#FEF3C7",
-            edgecolor=_EMITTER_HALO,
-            linewidth=1.5,
+            facecolor="#E11D48",
+            edgecolor="#881337",
+            linewidth=1.4,
             label=f"Emitter: {em_sym}[{em_idx}]",
         )
     )
+    if np.any(bulk_mask):
+        b_sym = symbols[int(np.where(bulk_mask)[0][0])]
+        b_col = _blend(viz._site_color01(b_sym, int(z_arr[int(np.where(bulk_mask)[0][0])])), np.array([0.82, 0.85, 0.89]), 0.42)
+        legend_handles.append(
+            mpatches.Patch(
+                facecolor=tuple(b_col),
+                edgecolor="#94A3B8",
+                linewidth=0.7,
+                label=f"Bulk {b_sym} ({int(np.sum(bulk_mask))})",
+            )
+        )
     fig.legend(
         handles=legend_handles,
         loc="upper left",
@@ -772,6 +877,12 @@ def render_vesta_panel(
     atom_radius_scale: float = 1.0,
     bond_radius_scale: float = 1.0,
     atom_colors: Any = None,
+    bond_mode: str = "selective",
+    highlight_surface_layer: bool = True,
+    show_surface_plane: bool = True,
+    highlight_emitter_color: bool = True,
+    show_emitter_callout: bool = True,
+    emitter_callout_text: str | None = None,
     title: str | None = None,
     title_fontsize: float = 9.0,
     show_triad: bool = True,
@@ -784,12 +895,13 @@ def render_vesta_panel(
 
     Uses pure-NumPy analytical ray-tracing (:func:`korringa.viz.render_cluster_rgb`
     with ``style="vesta"`` and ``supersample=2``), then overlays crisp vector
-    crystallographic axes (RGB triad), exact ``2 Å`` scale bar, and element swatches.
+    surface-plane ring, emitter callout arrow, crystallographic axes (RGB triad),
+    exact ``2 Å`` scale bar, and element swatches.
     """
     from matplotlib.lines import Line2D
-    from matplotlib.patches import FancyBboxPatch
 
     cl, _, _ = _unpack_cluster_and_cert(cluster)
+    eff_bond_scale = 0.82 * bond_radius_scale if (bond_mode == "selective" and abs(bond_radius_scale - 1.0) < 1e-6) else bond_radius_scale
     rgb = viz.render_cluster_rgb(
         cl,
         width=width,
@@ -806,8 +918,12 @@ def render_vesta_panel(
         polyhedra_centers=polyhedra_centers,
         polyhedra_alpha=polyhedra_alpha,
         atom_radius_scale=atom_radius_scale,
-        bond_radius_scale=bond_radius_scale,
+        bond_radius_scale=eff_bond_scale,
         atom_colors=atom_colors,
+        bond_mode=bond_mode,
+        highlight_surface_layer=highlight_surface_layer,
+        show_surface_plane=False,
+        highlight_emitter_color=highlight_emitter_color,
     )
     c_arr, half_y, px_per_ang = viz.compute_camera_frame(
         cl,
@@ -835,9 +951,84 @@ def render_vesta_panel(
     if title:
         ax.set_title(title, fontsize=title_fontsize, fontweight="bold", color=_TEXT_DARK, pad=5)
 
+    # Precompute surface/bulk info & camera projection for crisp vector overlays
+    pos_o, syms_o, z_o, em_idx_o, _ = viz._extract_cluster_arrays(cl)
+    R_cam = viz._camera_basis(elev_deg, azim_deg)
+    half_x = half_y * (float(width) / float(max(height, 1)))
+    z_surf_p, surf_m, bulk_m, surf_c_xy, surf_r = viz._detect_surface_and_bulk(pos_o, syms_o, z_o)
+
+    def _proj_px(pt3: np.ndarray) -> tuple[float, float]:
+        pc = (np.asarray(pt3, dtype=np.float64) - c_arr) @ R_cam
+        return (float(pc[0]) + half_x) * px_per_ang - 0.5, (half_y - float(pc[1])) * px_per_ang - 0.5
+
+    # Vector dashed circular surface-plane ring ("round on the surface")
+    if show_surface_plane and int(np.sum(surf_m)) >= 3:
+        th_r = np.linspace(0.0, 2.0 * math.pi, 97, dtype=np.float64)
+        rw = np.column_stack([
+            surf_c_xy[0] + surf_r * np.cos(th_r),
+            surf_c_xy[1] + surf_r * np.sin(th_r),
+            np.full_like(th_r, z_surf_p),
+        ])
+        rc = (rw - c_arr[None, :]) @ R_cam
+        rpx = (rc[:, 0] + half_x) * px_per_ang - 0.5
+        rpy = (half_y - rc[:, 1]) * px_per_ang - 0.5
+        ax.fill(rpx, rpy, facecolor="#38BDF8", edgecolor="none", alpha=0.07, zorder=3)
+        ax.plot(rpx, rpy, color="#0284C7", ls="--", lw=1.35, alpha=0.84, zorder=4)
+        # Place concise "Surface" label near rightmost rim point, clamped inside axes
+        ir = int(np.argmax(rpx))
+        sx = min(0.955 * width, max(0.08 * width, float(rpx[ir])))
+        sy = min(0.84 * height, max(0.18 * height, float(rpy[ir]) - 0.025 * height))
+        ax.text(
+            sx,
+            sy,
+            "Surface",
+            fontsize=6.4,
+            fontweight="bold",
+            color="#0369A1",
+            ha="right",
+            va="bottom",
+            bbox=dict(boxstyle="round,pad=0.10", fc="white", ec="#7DD3FC", lw=0.6, alpha=0.90),
+            zorder=9,
+        )
+
+    # Emitter callout arrow + pill pointing directly at the highlighted emitter
+    if show_emitter and show_emitter_callout and pos_o.shape[0] > 0:
+        xe, ye = _proj_px(pos_o[em_idx_o])
+        em_sym_c = syms_o[em_idx_o]
+        if emitter_callout_text:
+            em_txt = emitter_callout_text
+        else:
+            core_lvl = ""
+            if hasattr(cl, "emitter") and getattr(cl.emitter, "core_level", None):
+                core_lvl = f" {cl.emitter.core_level}"
+            em_txt = f"Emitter ({em_sym_c}{core_lvl})"
+        if xe < 0.62 * width:
+            tx, ty, ha_t = 0.955 * width, 0.135 * height, "right"
+        else:
+            tx, ty, ha_t = 0.24 * width, 0.22 * height, "left"
+        ax.annotate(
+            em_txt,
+            xy=(xe, ye),
+            xytext=(tx, ty),
+            ha=ha_t,
+            va="center",
+            fontsize=6.8,
+            fontweight="bold",
+            color="#9F1239",
+            bbox=dict(boxstyle="round,pad=0.18", fc="#FFF1F2", ec="#E11D48", lw=0.95, alpha=0.95),
+            arrowprops=dict(
+                arrowstyle="-|>",
+                color="#BE123C",
+                lw=1.55,
+                mutation_scale=9.0,
+                shrinkA=2,
+                shrinkB=7,
+            ),
+            zorder=13,
+        )
+
     # Crisp RGB crystallographic axis triad (bottom-left, axis-fraction coords)
     if show_triad:
-        R_cam = viz._camera_basis(elev_deg, azim_deg)
         x0 = 0.095 * width
         y0 = 0.875 * height
         L = 0.088 * min(width, height)
@@ -898,44 +1089,69 @@ def render_vesta_panel(
 
     # Compact element swatch legend (top-left)
     if show_legend:
-        _, symbols, z_arr, em_idx, _ = viz._extract_cluster_arrays(cl)
-        if symbols:
-            em_sym = symbols[em_idx]
+        if syms_o:
+            em_sym = syms_o[em_idx_o]
             handles = []
-            seen: set[str] = set()
-            for sym in sorted(set(symbols), key=lambda s: (-symbols.count(s), s)):
-                if sym in seen:
+            seen_sp: set[str] = set()
+            for sym in sorted(set(syms_o), key=lambda s: (-syms_o.count(s), s)):
+                if sym in seen_sp:
                     continue
-                seen.add(sym)
-                idx_s = symbols.index(sym)
-                col = viz._site_color01(sym, int(z_arr[idx_s]))
+                seen_sp.add(sym)
+                idx_s = syms_o.index(sym)
+                col = viz._site_color01(sym, int(z_o[idx_s]))
                 is_em_sp = show_emitter and (sym == em_sym)
-                lbl = (emitter_label if (is_em_sp and emitter_label) else f"{sym}*" if is_em_sp else sym)
-                handles.append(
-                    Line2D(
-                        [0],
-                        [0],
-                        marker="o",
-                        color="none",
-                        markerfacecolor=tuple(col),
-                        markeredgecolor=_EMITTER_HALO if is_em_sp else "#334155",
-                        markeredgewidth=1.4 if is_em_sp else 0.75,
-                        markersize=6.6,
-                        label=lbl,
+                sp_mask = np.array([s == sym for s in syms_o], dtype=bool)
+                has_sp_surf = highlight_surface_layer and np.any(sp_mask & surf_m) and np.any(sp_mask & bulk_m)
+                if has_sp_surf:
+                    handles.append(
+                        Line2D([0], [0], marker="o", color="none", markerfacecolor=tuple(col),
+                               markeredgecolor="#334155", markeredgewidth=0.75, markersize=6.4, label=f"Surf. {sym}")
                     )
-                )
+                    bcol = _blend(col, np.array([0.82, 0.85, 0.89]), 0.42)
+                    handles.append(
+                        Line2D([0], [0], marker="o", color="none", markerfacecolor=tuple(bcol),
+                               markeredgecolor="#94A3B8", markeredgewidth=0.65, markersize=6.0, label=f"Bulk {sym}")
+                    )
+                    continue
+                lbl = (emitter_label if (is_em_sp and emitter_label) else sym)
+                if is_em_sp and highlight_emitter_color:
+                    # Show non-emitter species swatch if multiple atoms share em_sym
+                    if int(np.sum(sp_mask)) > 1:
+                        handles.append(
+                            Line2D([0], [0], marker="o", color="none", markerfacecolor=tuple(col),
+                                   markeredgecolor="#334155", markeredgewidth=0.75, markersize=6.4, label=sym)
+                        )
+                    handles.append(
+                        Line2D([0], [0], marker="o", color="none", markerfacecolor="#E11D48",
+                               markeredgecolor="#881337", markeredgewidth=1.2, markersize=6.6,
+                               label=(emitter_label if emitter_label else f"Emitter ({em_sym})"))
+                    )
+                else:
+                    handles.append(
+                        Line2D(
+                            [0],
+                            [0],
+                            marker="o",
+                            color="none",
+                            markerfacecolor=tuple(col),
+                            markeredgecolor=_EMITTER_HALO if is_em_sp else "#334155",
+                            markeredgewidth=1.4 if is_em_sp else 0.75,
+                            markersize=6.4,
+                            label=(f"{sym}*" if is_em_sp and not emitter_label else lbl),
+                        )
+                    )
             ax.legend(
                 handles=handles,
                 loc="upper left",
-                ncol=min(4, len(handles)),
-                fontsize=6.5,
+                ncol=min(3, len(handles)),
+                fontsize=6.2,
                 frameon=True,
                 facecolor="white",
                 edgecolor="#CBD5E1",
-                framealpha=0.90,
+                framealpha=0.92,
                 handletextpad=0.35,
-                columnspacing=0.75,
-                borderpad=0.32,
+                columnspacing=0.65,
+                borderpad=0.30,
             )
 
     return {"center": c_arr, "half_extent": half_y, "px_per_ang": px_per_ang}

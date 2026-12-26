@@ -272,11 +272,74 @@ _COV_RADII_VIZ: dict[str, float] = {
 }
 
 
+def _detect_surface_and_bulk(
+    pos: np.ndarray,
+    symbols: list[str],
+    z_arr: np.ndarray,
+) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Identify the top crystal surface plane, surface vs. bulk masks, and bounding circle.
+
+    Returns ``(z_surf_plane, surface_mask, bulk_mask, surf_center_xy, surf_radius)``.
+    """
+    n = pos.shape[0]
+    if n == 0:
+        return 0.0, np.zeros(0, dtype=bool), np.zeros(0, dtype=bool), np.zeros(2, dtype=np.float64), 1.0
+    real = z_arr > 0
+    if not np.any(real):
+        return 0.0, np.zeros(n, dtype=bool), np.zeros(n, dtype=bool), np.zeros(2, dtype=np.float64), 1.0
+
+    real_idx = np.where(real)[0]
+    sym_counts: dict[str, int] = {}
+    for i in real_idx:
+        s = symbols[int(i)].strip()
+        sym_counts[s] = sym_counts.get(s, 0) + 1
+    sub_sym = max(sym_counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+    sub_mask = real & np.array([s.strip() == sub_sym for s in symbols], dtype=bool)
+    z_real_max = float(pos[real, 2].max())
+    z_sub_max = float(pos[sub_mask, 2].max())
+
+    if int(np.sum(sub_mask)) >= max(3, int(0.4 * int(np.sum(real)))) and z_sub_max < z_real_max - 0.5:
+        # Adsorbate-on-substrate (e.g. CO/Ni(100), CO/Fe(001))
+        z_surf_plane = z_sub_max
+        surface_mask = sub_mask & (np.abs(pos[:, 2] - z_surf_plane) <= 0.35)
+        bulk_mask = sub_mask & (pos[:, 2] < z_surf_plane - 0.35)
+    else:
+        # Bare metal / adatom-on-surface / 2D layered sheet
+        z_surf_plane = z_real_max
+        surface_mask = real & (np.abs(pos[:, 2] - z_surf_plane) <= 0.35)
+        if int(np.sum(surface_mask)) < 3:
+            # Step down past sparse adatom(s) to the top dense substrate plane
+            below = real & (pos[:, 2] < z_surf_plane - 0.35)
+            if np.any(below):
+                z_next = float(pos[below, 2].max())
+                cand = below & (np.abs(pos[:, 2] - z_next) <= 0.35)
+                if int(np.sum(cand)) >= 3:
+                    z_surf_plane = z_next
+                    surface_mask = cand
+        surf_syms = {symbols[int(i)].strip() for i in np.where(surface_mask)[0]}
+        bulk_mask = (
+            real
+            & (pos[:, 2] < z_surf_plane - 0.35)
+            & np.array([s.strip() in surf_syms for s in symbols], dtype=bool)
+        )
+
+    ring_mask = surface_mask if int(np.sum(surface_mask)) >= 3 else real
+    xy_ring = pos[ring_mask, :2]
+    surf_center_xy = xy_ring.mean(axis=0)
+    surf_radius = float(np.max(np.linalg.norm(xy_ring - surf_center_xy[None, :], axis=1))) + 0.45
+    return z_surf_plane, surface_mask, bulk_mask, surf_center_xy, surf_radius
+
+
 def _compute_bonds(
     pos: np.ndarray,
     z_arr: np.ndarray,
     symbols: list[str] | None = None,
     max_atoms: int = 1200,
+    *,
+    bond_mode: str = "all",
+    surface_mask: np.ndarray | None = None,
+    bulk_mask: np.ndarray | None = None,
+    em_idx: int = 0,
 ) -> list[tuple[int, int]]:
     """Compute chemically aware bonds via per-pair covalent radii + spatial cell hash."""
     real = np.where(z_arr > 0)[0]
@@ -309,7 +372,36 @@ def _compute_bonds(
                             rcut = min(3.40, 1.18 * (float(cr[a]) + float(cr[b])))
                             if 0.4 < d <= rcut:
                                 bonds.append((int(real[a]), int(real[b])))
-    return bonds
+
+    if str(bond_mode).strip().lower() != "selective" or not bonds:
+        return bonds
+
+    if surface_mask is None or bulk_mask is None:
+        syms_use = symbols if (symbols is not None and len(symbols) == pos.shape[0]) else ["Cu"] * pos.shape[0]
+        _, surface_mask, bulk_mask, _, _ = _detect_surface_and_bulk(pos, syms_use, z_arr)
+    syms_use = symbols if (symbols is not None and len(symbols) == pos.shape[0]) else ["Cu"] * pos.shape[0]
+
+    surf_dists = [
+        float(np.linalg.norm(pos[a] - pos[b]))
+        for a, b in bonds
+        if surface_mask[a] and surface_mask[b]
+    ]
+    d_min_surf = min(surf_dists) if surf_dists else float("inf")
+    filtered: list[tuple[int, int]] = []
+    for a, b in bonds:
+        if a == em_idx or b == em_idx:
+            filtered.append((a, b))
+            continue
+        same_sym = syms_use[a].strip() == syms_use[b].strip()
+        if same_sym and (bulk_mask[a] or bulk_mask[b]):
+            # Omit subsurface bulk-to-bulk and interlayer same-species spaghetti bonds
+            continue
+        if surface_mask[a] and surface_mask[b]:
+            if float(np.linalg.norm(pos[a] - pos[b])) <= 1.08 * d_min_surf:
+                filtered.append((a, b))
+            continue
+        filtered.append((a, b))
+    return filtered
 
 
 def _radii_for_style(
@@ -515,6 +607,11 @@ def render_cluster_rgb(
     atom_radius_scale: float = 1.0,
     bond_radius_scale: float = 1.0,
     atom_colors: np.ndarray | None = None,
+    bond_mode: str = "all",
+    highlight_surface_layer: bool = False,
+    show_surface_plane: bool = False,
+    highlight_emitter_color: bool = False,
+    emitter_color: Tuple[float, float, float] = (0.88, 0.11, 0.28),
 ) -> np.ndarray:
     """Render an analytical ray-cast 3D image of a ``korringa`` cluster.
 
@@ -586,6 +683,11 @@ def render_cluster_rgb(
         gy = np.linspace(0.0, 1.0, h, dtype=np.float64)[:, None, None]
         img[:, :, :] = np.clip(bg[None, None, :] * (1.18 - 0.30 * gy), 0.0, 1.0)
 
+    # Surface / bulk classification (for selective bonds, layer shading, and surface ring)
+    z_surf_plane, surface_mask, bulk_mask, surf_center_xy, surf_radius = _detect_surface_and_bulk(
+        pos, symbols, z_arr
+    )
+
     # Per-atom colors and radii
     if atom_colors is not None:
         ac = np.asarray(atom_colors, dtype=np.float64)
@@ -594,9 +696,16 @@ def render_cluster_rgb(
         albedos = np.clip(ac, 0.0, 1.0)
     else:
         albedos = np.vstack([_site_color01(symbols[i], int(z_arr[i])) for i in range(n)])
+    if highlight_surface_layer and np.any(bulk_mask):
+        fade_tgt = np.array([0.82, 0.85, 0.89]) if is_vesta else np.array([0.18, 0.22, 0.28])
+        fade_w = 0.42 if is_vesta else 0.45
+        albedos[bulk_mask] = (1.0 - fade_w) * albedos[bulk_mask] + fade_w * fade_tgt[None, :]
     radii = _radii_for_style(z_arr, symbols, rmt, style_tok, atom_radius_scale)
     if show_emitter:
-        if is_vesta:
+        if highlight_emitter_color:
+            albedos[em_idx] = np.clip(np.asarray(emitter_color, dtype=np.float64).reshape(3), 0.0, 1.0)
+            radii[em_idx] *= 1.08 if is_vesta else 1.14
+        elif is_vesta:
             # Preserve true element color (VESTA style) with crisp crimson halo
             radii[em_idx] *= 1.08
         else:
@@ -667,14 +776,26 @@ def render_cluster_rgb(
             ss_buf[iy0:iy1, ix0:ix1][upd] = 0.34 if is_em else 0.28
         else:
             sp_buf[iy0:iy1, ix0:ix1][upd] = 64.0 if is_em else 40.0
-            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.62 if is_em else 0.34
+            ss_buf[iy0:iy1, ix0:ix1][upd] = 0.42 if is_em else 0.26
 
         n_sub = n_buf[iy0:iy1, ix0:ix1]
         n_sub[upd, 0] = dx[upd] / r
         n_sub[upd, 1] = dy[upd] / r
         n_sub[upd, 2] = dz[upd] / r
 
-    bonds = _compute_bonds(pos, z_arr, symbols=symbols) if ((show_bonds or show_polyhedra) and n >= 2) else []
+    bonds = (
+        _compute_bonds(
+            pos,
+            z_arr,
+            symbols=symbols,
+            bond_mode=bond_mode,
+            surface_mask=surface_mask,
+            bulk_mask=bulk_mask,
+            em_idx=em_idx,
+        )
+        if ((show_bonds or show_polyhedra) and n >= 2)
+        else []
+    )
 
     # 2. Analytical ray-cylinder intersection for dual-colored nearest-neighbor bonds
     if show_bonds and bonds:
@@ -872,6 +993,25 @@ def render_cluster_rgb(
         ethick = 0.85 * ss
         for ea, eb, ec in edge_items:
             _rasterize_segment_2d(img, z_buf, xs, ys, half_x, half_y, px_per_ang, ea, eb, ec, 0.78, ethick)
+
+    # 3c. Optional dashed 3D surface-plane ring ("round on the surface")
+    if show_surface_plane and int(np.sum(surface_mask)) >= 3:
+        n_seg = 96
+        th_ring = np.linspace(0.0, 2.0 * math.pi, n_seg + 1, dtype=np.float64)
+        ring_w = np.column_stack([
+            surf_center_xy[0] + surf_radius * np.cos(th_ring),
+            surf_center_xy[1] + surf_radius * np.sin(th_ring),
+            np.full(n_seg + 1, z_surf_plane, dtype=np.float64),
+        ])
+        ring_cam = (ring_w - c_arr[None, :]) @ R_cam
+        ring_col = np.array([0.15, 0.45, 0.82]) if is_vesta else np.array([0.22, 0.65, 0.96])
+        rthick = 1.6 * ss
+        for k_seg in range(n_seg):
+            if k_seg % 2 == 0:
+                _rasterize_segment_2d(
+                    img, z_buf, xs, ys, half_x, half_y, px_per_ang,
+                    ring_cam[k_seg], ring_cam[k_seg + 1], ring_col, 0.85, rthick,
+                )
 
     # 4. Highlighted emitter halo ring (always visible so emitter identity is clear)
     if show_emitter:
