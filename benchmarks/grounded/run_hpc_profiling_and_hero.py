@@ -10,6 +10,10 @@ Strictly real compiled C++/CUDA measurements (zero mocks).
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import json
 import os
 from pathlib import Path
@@ -30,7 +34,7 @@ OUT_DIR = Path(__file__).resolve().parent / "final_v050"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 OUT_JSON = OUT_DIR / "hpc_profiling_and_hero.json"
 OUT_PNG = OUT_DIR / "fig_hpc_profiling_hero.png"
-ARTIFACT_PNG = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67/fig_hpc_profiling_hero.png")
+ARTIFACT_PNG = Path(_ART) / "fig_hpc_profiling_hero.png"
 
 VRAM_CEILING_MIB = 3772.75  # RTX A500 laptop GPU
 
@@ -48,6 +52,14 @@ def _rss_mib() -> float:
 
 def bench_stage_breakdown() -> list[dict[str, Any]]:
     """Panel A: RAM-to-RAM stage-by-stage timing breakdown on Cu(111) (l_max=6, 150 eV)."""
+    # Untimed warm-up solve so first timed cluster (N=97) does not include one-time library/OpenMP init
+    _cl_warm = kg.cu_111(radius=6.0, depth=5.0, l_max=6)
+    _ = verify.verify_cluster(_cl_warm, allow_above_surface=True)
+    _ = kg.Simulation(
+        _cl_warm,
+        solver_config=kg.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="mixed", tol=1e-4),
+    ).polar_scan(energy_eV=150.0, theta_min_deg=0.0, theta_max_deg=70.0, step_deg=10.0, phi_deg=0.0)
+
     configs = [(8.0, 6.0), (10.5, 7.0), (12.5, 8.5)]
     rows: list[dict[str, Any]] = []
     for r, d in configs:
@@ -204,11 +216,13 @@ def bench_memory_scaling() -> dict[str, Any]:
                 f"cl = kg.cu_111(radius={r}, depth={d}, l_max={l_max})\n"
                 f"sim = kg.Simulation(cl, solver_config=kg.SolverConfig(method='dense_lu', device='cuda', precision='fp64'))\n"
                 f"res = sim.polar_scan(energy_eV=150.0, theta_min_deg=0.0, theta_max_deg=70.0, step_deg=5.0, phi_deg=0.0)\n"
-                f"print(json.dumps({{'vram_mib': float(res.gpu_vram_mib), 'total_ms': float(res.total_ms)}}))\n"
+                f"print(json.dumps({{'vram_mib': float(res.gpu_vram_mib), 'total_ms': float(res.total_ms), 'device': str(res.device_used)}}))\n"
             )
             try:
                 pd = subprocess.run([sys.executable, "-c", code_d], capture_output=True, text=True, check=True, timeout=60)
-                dense_meas_mib = json.loads(pd.stdout.strip().splitlines()[-1])["vram_mib"]
+                jd = json.loads(pd.stdout.strip().splitlines()[-1])
+                if str(jd.get("device", "")).lower() in ("gpu", "cuda") and float(jd["vram_mib"]) > 0.0:
+                    dense_meas_mib = float(jd["vram_mib"])
             except Exception:
                 dense_meas_mib = None
 
@@ -320,7 +334,7 @@ def plot_figure(data: dict[str, Any]) -> None:
     # Panel A: Stacked stage breakdown
     ax = axes[0, 0]
     sa = data["panel_a_stage_breakdown"]
-    labels = [f"N={r['n_atoms']}\n(M={r['n_unknowns']})" for r in sa]
+    labels = [f"$N={r['n_atoms']}$\n($n={r['n_unknowns']:,}$)" for r in sa]
     x = np.arange(len(sa))
     stages = [
         ("build_verify_ms", "Build + Verify", "#64748b"),
@@ -340,9 +354,9 @@ def plot_figure(data: dict[str, Any]) -> None:
         ax.text(i, bottom[i] * 1.03, f"{r['wall_total_ms']:.0f} ms\n(Py {ovh_pct:.1f}%)", ha="center", va="bottom", fontsize=7.8)
     ax.set_xticks(x)
     ax.set_xticklabels(labels)
-    ax.set_ylabel("Wall Time (ms)")
+    ax.set_ylabel("Wall time [ms]")
     ax.set_ylim(0, max(bottom) * 1.24)
-    ax.set_title("(a) Stage-by-stage wall time (Cu(111), l_max=6, 71 angles)")
+    ax.set_title(r"(a) Stage-by-stage wall time (Cu(111), $\ell_{\max}=6$, 71 angles)")
     ax.legend(loc="upper left", frameon=True, ncol=2)
 
     # Panel B: OpenMP Strong Scaling + CUDA GPU Speedup
@@ -351,17 +365,17 @@ def plot_figure(data: dict[str, Any]) -> None:
     th = np.array([r["threads"] for r in sb["omp"]], dtype=float)
     sp = np.array([r["speedup_vs_1t"] for r in sb["omp"]], dtype=float)
     ax.plot(th, sp, "o-", color="#0284c7", lw=2.2, ms=6, label="CPU SymLDL (BLAS/OpenMP)")
-    ax.plot(th, th, "--", color="#94a3b8", lw=1.2, label="Ideal linear speedup")
+    ax.plot(th, th, "--", color="#94a3b8", lw=1.2, label="Ideal linear scaling")
     gpu_colors = ["#ef4444", "#10b981", "#f59e0b"]
     for i, gr in enumerate(sb["gpu"]):
         ax.axhline(
             gr["speedup_vs_1t"], color=gpu_colors[i % len(gpu_colors)], ls="-.", lw=1.6,
-            label=f"GPU {gr['method']} ({gr['precision']}): {gr['median_ms']:.0f} ms ({gr['speedup_vs_1t']:.1f}×)",
+            label=f"GPU {gr['method']} ({gr['precision']}): {gr['median_ms']:.0f} ms",
         )
-    ax.set_xlabel("CPU Threads (OMP/BLAS)")
-    ax.set_ylabel("Speedup vs 1-Thread CPU SymLDL")
+    ax.set_xlabel("CPU threads (OpenMP/BLAS)")
+    ax.set_ylabel("Relative throughput vs. 1-thread CPU SymLDL")
     ax.set_xticks(th)
-    ax.set_title("(b) SymLDL strong scaling: CPU threads vs. GPU (N=217, l=6)")
+    ax.set_title(r"(b) SymLDL strong scaling: CPU threads vs. GPU ($N=217$, $\ell_{\max}=6$)")
     ax.legend(loc="upper left", frameon=True, fontsize=7.6)
 
     # Panel C: Memory Scaling vs RTX A500 Ceiling
@@ -372,18 +386,18 @@ def plot_figure(data: dict[str, Any]) -> None:
     d16 = np.array([r["dense_fp16_theory_mib"] for r in sc["rows"]], dtype=float)
     fgm = np.array([r["fgmres_host_hwm_mib"] for r in sc["rows"]], dtype=float)
     h1 = data["panel_d_hero"]["hero1_large_n"]
-    ax.semilogy(ns, d64, "s--", color="#ef4444", lw=1.8, label="Dense LU FP64 (matrix footprint)")
-    ax.semilogy(ns, d16, "^--", color="#f59e0b", lw=1.6, label="Dense LU FP16 (matrix footprint)")
+    ax.semilogy(ns, d64, "s--", color="#ef4444", lw=1.8, label="Dense LU FP64 (matrix storage)")
+    ax.semilogy(ns, d16, "^--", color="#f59e0b", lw=1.6, label="Dense LU FP16 (matrix storage)")
     ax.semilogy(ns, fgm, "o-", color="#0284c7", lw=2.2, label="FGMRES matrix-free (meas. VmHWM)")
     ax.scatter([h1["n_atoms"]], [h1["dense_fp64_mib"]], s=75, color="#ef4444", marker="X", zorder=5)
-    ax.scatter([h1["n_atoms"]], [h1["host_rss_mib"]], s=85, color="#10b981", marker="*", zorder=6, label=f"FMM N={h1['n_atoms']} ({h1['host_rss_mib']:.0f} MiB)")
-    ax.axhline(VRAM_CEILING_MIB, color="#1e293b", ls=":", lw=1.8, label=f"RTX A500 VRAM ceiling ({VRAM_CEILING_MIB:.0f} MiB)")
-    ax.set_xlabel("Cluster Size N (atoms)")
-    ax.set_ylabel("Memory Footprint (MiB, log scale)")
-    ax.set_title("(c) Memory footprint: dense O(N²) vs. matrix-free/FMM (l_max=6)")
+    ax.scatter([h1["n_atoms"]], [h1["host_rss_mib"]], s=85, color="#10b981", marker="*", zorder=6, label=f"FMM $N={h1['n_atoms']}$ ({h1['host_rss_mib']:.0f} MiB)")
+    ax.axhline(VRAM_CEILING_MIB, color="#1e293b", ls=":", lw=1.8, label=f"Laptop GPU VRAM ceiling ({VRAM_CEILING_MIB:.0f} MiB)")
+    ax.set_xlabel("Cluster size $N$ [atoms]")
+    ax.set_ylabel("Memory footprint [MiB]")
+    ax.set_title(r"(c) Memory footprint: dense $\mathcal{O}(n^2)$ vs. matrix-free/FMM ($\ell_{\max}=6$)")
     ax.legend(loc="lower right", frameon=True, fontsize=7.6)
 
-    # Panel D: Hero-Scale HAXPED Si(100) 5,880 eV (l_max=8..20) + Hero 1 callout
+    # Panel D: High-l_max Si(100) 5,880 eV (l_max=8..20) + Large-N FMM callout
     ax = axes[1, 1]
     h2 = data["panel_d_hero"]["hero2_haxped_si100"]
     ls = np.array([r["l_max"] for r in h2], dtype=int)
@@ -393,29 +407,46 @@ def plot_figure(data: dict[str, Any]) -> None:
         dev_tag = " (CPU)" if str(r.get("device", "")).upper() == "CPU" else ""
         ax.text(
             b.get_x() + b.get_width() / 2.0, b.get_height() + max(ws) * 0.025,
-            f"{r['wall_s']:.2f} s{dev_tag}\nM={r['n_unknowns']:,}\nres={r['final_rel_residual']:.1e}",
+            f"{r['wall_s']:.2f} s{dev_tag}\n$n={r['n_unknowns']:,}$\nres={r['final_rel_residual']:.1e}",
             ha="center", va="bottom", fontsize=7.3,
         )
     ax.set_xticks(ls)
-    ax.set_xticklabels([f"l_max={l}" for l in ls])
-    ax.set_ylabel("Wall Time (s)")
+    ax.set_xticklabels([rf"$\ell_{{\max}}={l}$" for l in ls])
+    ax.set_ylabel("Wall time [s]")
     ax.set_ylim(0, max(ws) * 1.32)
-    ax.set_title("(d) High-energy Si(100) 5.88 keV SymLDL (CPU/GPU)")
+    ax.set_title("(d) Fixed-cluster Si(100) 5.88 keV high-cutoff SymLDL ($N=64$)")
     ax.text(
         0.03, 0.94,
-        f"Large cluster: Cu(111) N={h1['n_atoms']} (M={h1['n_unknowns']:,}, l=6)\n"
+        f"Large cluster: Cu(111) $N={h1['n_atoms']}$ ($n={h1['n_unknowns']:,}$, $\\ell_{{\\max}}=6$)\n"
         f"FMM/{h1['method']}: {h1['wall_s']:.1f} s | {h1['iterations']} iters | res={h1['final_rel_residual']:.1e}\n"
-        f"(Dense FP64 requires {h1['dense_fp64_mib']/1024:.1f} GiB)",
+        f"(Dense FP64 storage: {h1['dense_fp64_mib']/1024:.1f} GiB)",
         transform=ax.transAxes, va="top", ha="left", fontsize=7.8,
         bbox=dict(boxstyle="round,pad=0.35", facecolor="#ecfdf5", edgecolor="#10b981", alpha=0.95),
     )
 
     plt.tight_layout()
+    out_pdf = OUT_DIR / "fig_hpc_profiling_hero.pdf"
+    out_csv = OUT_DIR / "fig_hpc_profiling_hero.csv"
+    fig.savefig(out_pdf)
     fig.savefig(OUT_PNG, dpi=200)
     ARTIFACT_PNG.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(ARTIFACT_PNG, dpi=200)
+    if ARTIFACT_PNG.resolve() != OUT_PNG.resolve():
+        fig.savefig(ARTIFACT_PNG, dpi=200)
     plt.close(fig)
-    print(f"Saved figure: {OUT_PNG} and {ARTIFACT_PNG}", flush=True)
+    import csv as _csv
+    with open(out_csv, "w", newline="", encoding="utf-8") as fh:
+        w = _csv.DictWriter(fh, fieldnames=["panel", "n_atoms", "l_max", "n_unknowns", "threads", "metric", "value"])
+        w.writeheader()
+        for r in sa:
+            w.writerow({"panel": "a_stage", "n_atoms": r["n_atoms"], "l_max": r["l_max"], "n_unknowns": r["n_unknowns"], "threads": "", "metric": "wall_total_ms", "value": r["wall_total_ms"]})
+            w.writerow({"panel": "a_stage", "n_atoms": r["n_atoms"], "l_max": r["l_max"], "n_unknowns": r["n_unknowns"], "threads": "", "metric": "py_overhead_ms", "value": r["py_overhead_ms"]})
+        for r in sb["omp"]:
+            w.writerow({"panel": "b_omp", "n_atoms": r["n_atoms"], "l_max": 6, "n_unknowns": r["n_atoms"] * 49, "threads": r["threads"], "metric": "median_ms", "value": r["median_ms"]})
+        for r in sc["rows"]:
+            w.writerow({"panel": "c_mem", "n_atoms": r["n_atoms"], "l_max": 6, "n_unknowns": r["n_unknowns"], "threads": "", "metric": "fgmres_host_hwm_mib", "value": r["fgmres_host_hwm_mib"]})
+        for r in h2:
+            w.writerow({"panel": "d_si100", "n_atoms": r["n_atoms"], "l_max": r["l_max"], "n_unknowns": r["n_unknowns"], "threads": "", "metric": "wall_s", "value": r["wall_s"]})
+    print(f"Saved figure: {OUT_PNG}, {out_pdf}, {out_csv}", flush=True)
 
 
 def main() -> None:

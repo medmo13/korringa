@@ -2549,7 +2549,13 @@ def load_taris_bundle(
         l_max=l_max,
         tmatrix_symmetry=eff_sym,
     )
-    if preserve_taris_k_tilde and tgt_list is None and imfp_A is None and k_tilde_sel.size == pt["k_tilde"].size:
+    if (
+        preserve_taris_k_tilde
+        and tgt_list is None
+        and imfp_A is None
+        and v0_eV is None
+        and k_tilde_sel.size == pt["k_tilde"].size
+    ):
         pt["k_tilde"] = np.ascontiguousarray(k_tilde_sel, dtype=np.complex128)
     pt["has_radial"] = bool(has_rad)
     pt["schema_version"] = schema
@@ -3004,7 +3010,13 @@ def load_taris_scattering_inputs(
         l_max=l_max,
         tmatrix_symmetry=eff_sym,
     )
-    if preserve_taris_k_tilde and tgt_list is None and imfp_A is None and k_tilde_taris.size == pt["k_tilde"].size:
+    if (
+        preserve_taris_k_tilde
+        and tgt_list is None
+        and imfp_A is None
+        and v0_eV is None
+        and k_tilde_taris.size == pt["k_tilde"].size
+    ):
         pt["k_tilde"] = np.ascontiguousarray(k_tilde_taris, dtype=np.complex128)
     pt["has_radial"] = bool(has_rad)
     pt["spin_channel"] = spin_ch

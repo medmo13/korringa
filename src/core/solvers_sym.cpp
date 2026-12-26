@@ -262,7 +262,8 @@ ErrorCertificate make_cert(const ClusterSpec& cluster,
     }
     cert.lmax_truncation_bound = max_tail;
     cert.fmm_multipole_bound = (fmm_plan != nullptr) ? fmm_plan->multipole_error_bound : 0.0;
-    cert.total_estimated_bound = cert.krylov_rel_residual + cert.lmax_truncation_bound + cert.fmm_multipole_bound;
+    cert.total_estimated_bound =
+        2.0 * (cert.krylov_rel_residual + cert.lmax_truncation_bound + cert.fmm_multipole_bound);
     return cert;
 }
 
@@ -297,6 +298,9 @@ struct SymGauge {
     bool has_inactive = false;
     bool all_inactive = true;
 };
+
+// Negative tolerance: every row is active; no Ramsauer-Townsend cutoff is applied.
+constexpr double kDivisionFreeGauge = -1.0;
 
 SymGauge build_sym_gauge(const AtomLayout& lay,
                          const std::vector<c64>& t_diag,
@@ -333,7 +337,7 @@ SymGauge build_sym_gauge(const AtomLayout& lay,
                 if (std::abs(tl) > zero_tol) {
                     c64 st = std::sqrt(tl);
                     g.sqrt_t[idx] = st;
-                    g.inv_sqrt_t[idx] = c64(1.0, 0.0) / st;
+                    g.inv_sqrt_t[idx] = (std::abs(st) > 0.0) ? c64(1.0, 0.0) / st : c64(0.0, 0.0);
                     g.active[idx] = 1;
                     g.all_inactive = false;
                 } else {
@@ -720,70 +724,68 @@ void solve_block_ldl(const BlockLdlFactor<Scalar>& fac, Scalar* Y_col, int q) {
 // Gauge Forward/Backward Mapping Helpers for Active-Set S_b Z = F
 // ============================================================================
 
-// Maps residual R_row (row-major [N x q]) of A X = B (or A^T X = B) to F_col [n_act x q]
-void map_rhs_to_sym(const SymGauge& g,
-                    const std::vector<int>& act_idx,
-                    int n_act,
-                    int q,
-                    bool adjoint_transpose,
-                    const c64* R_row,
-                    c64* F_col,
-                    double scale = 1.0) {
-    parallel_for(0, n_act, [&](int ia) {
-        int r = act_idx[ia];
-        if (!adjoint_transpose) {
-            c64 fac = g.d_inv[r] * g.inv_sqrt_t[r] * scale;
-            const c64* src = R_row + static_cast<size_t>(r) * q;
-            for (int c = 0; c < q; ++c) F_col[static_cast<size_t>(c) * n_act + ia] = fac * src[c];
-        } else {
-            int pr = g.perm[r];
-            c64 fac = g.d_val[r] * g.sqrt_t[r] * (g.sign[r] * scale);
-            const c64* src = R_row + static_cast<size_t>(pr) * q;
-            for (int c = 0; c < q; ++c) F_col[static_cast<size_t>(c) * n_act + ia] = fac * src[c];
-        }
-    }, 256);
-}
-
-// Maps Z_col [n_act x q] back to solution update dX_row (row-major [N x q])
-void map_sym_to_sol(const SymGauge& g,
-                    const std::vector<int>& act_idx,
-                    int n_act,
-                    int N,
-                    int q,
-                    bool adjoint_transpose,
-                    const c64* Z_col,
-                    c64* X_row,
-                    double scale,
-                    bool accum) {
-    if (!accum) std::fill_n(X_row, static_cast<size_t>(N) * q, c64(0.0, 0.0));
+// ---------------------------------------------------------------------------
+// Division-free scattered-wave maps (no T^{-1}, no T^{-1/2}, no cutoff).
+//   Forward  (I - T G) X = R :  X = R + L Y,  S0 Y = P G-weighted source  P_tilde L G R
+//   Recip.   (I - G^T T) W = R: W = R + P_tilde G (L Y),  S0 Y = L R
+// with L = T^{1/2} (m-independent, commutes with P_tilde), S0 = P_tilde - L P_tilde G L = S0^T.
+// All rows participate, so t_l = 0 (Ramsauer-Townsend zeros) needs no special casing.
+// ---------------------------------------------------------------------------
+void map_rhs_to_sym_df(const SymGauge& g,
+                       const RTRPlan* rtr_plan,
+                       const FmmPlan* fmm_plan,
+                       int N,
+                       int q,
+                       bool adjoint_transpose,
+                       const c64* R_row,
+                       c64* F_col,
+                       double scale) {
     if (!adjoint_transpose) {
-        // x_a = P_tilde (d t^{1/2}) z  =>  x[perm[r]] = sign[r] * d[r] * sqrt(t[r]) * z[r]
-        // Equivalently: x[r] = sign[r] * d[r] * sqrt(t[r]) * z[perm[r]]
-        std::vector<int> inv_act(N, -1);
-        for (int ia = 0; ia < n_act; ++ia) inv_act[act_idx[ia]] = ia;
-        parallel_for(0, n_act, [&](int ia) {
-            int r = act_idx[ia];
-            int pr = g.perm[r];
-            int ipr = inv_act[pr];
-            c64 fac = g.sign[r] * g.d_val[r] * g.sqrt_t[r] * scale;
-            c64* dst = X_row + static_cast<size_t>(r) * q;
-            for (int c = 0; c < q; ++c) {
-                c64 add = fac * Z_col[static_cast<size_t>(c) * n_act + ipr];
-                if (accum) dst[c] += add;
-                else dst[c] = add;
-            }
+        std::vector<c64> GR(static_cast<size_t>(N) * q);
+        apply_g0_f64(rtr_plan, fmm_plan, R_row, GR.data(), q, false);
+        parallel_for(0, N, [&](int r) {
+            c64 fac = g.sqrt_t[r] * (g.sign[r] * scale);
+            const c64* src = GR.data() + static_cast<size_t>(g.perm[r]) * q;
+            for (int c = 0; c < q; ++c) F_col[static_cast<size_t>(c) * N + r] = fac * src[c];
         }, 256);
     } else {
-        // x_a = (d^{-1} t^{-1/2}) z
-        parallel_for(0, n_act, [&](int ia) {
-            int r = act_idx[ia];
-            c64 fac = g.d_inv[r] * g.inv_sqrt_t[r] * scale;
-            c64* dst = X_row + static_cast<size_t>(r) * q;
-            for (int c = 0; c < q; ++c) {
-                c64 add = fac * Z_col[static_cast<size_t>(c) * n_act + ia];
-                if (accum) dst[c] += add;
-                else dst[c] = add;
-            }
+        parallel_for(0, N, [&](int r) {
+            c64 fac = g.sqrt_t[r] * scale;
+            const c64* src = R_row + static_cast<size_t>(r) * q;
+            for (int c = 0; c < q; ++c) F_col[static_cast<size_t>(c) * N + r] = fac * src[c];
+        }, 256);
+    }
+}
+
+// X_row = R_row + (scattered correction built from y = scale * Z_col)
+void map_sym_to_sol_df(const SymGauge& g,
+                       const RTRPlan* rtr_plan,
+                       const FmmPlan* fmm_plan,
+                       int N,
+                       int q,
+                       bool adjoint_transpose,
+                       const c64* R_row,
+                       const c64* Z_col,
+                       c64* X_row,
+                       double scale) {
+    std::vector<c64> ly(static_cast<size_t>(N) * q);
+    parallel_for(0, N, [&](int r) {
+        c64 fac = g.sqrt_t[r] * scale;
+        c64* dst = ly.data() + static_cast<size_t>(r) * q;
+        for (int c = 0; c < q; ++c) dst[c] = fac * Z_col[static_cast<size_t>(c) * N + r];
+    }, 256);
+    if (!adjoint_transpose) {
+        parallel_for(0, N, [&](int r) {
+            size_t off = static_cast<size_t>(r) * q;
+            for (int c = 0; c < q; ++c) X_row[off + c] = R_row[off + c] + ly[off + c];
+        }, 256);
+    } else {
+        std::vector<c64> gy(static_cast<size_t>(N) * q);
+        apply_g0_f64(rtr_plan, fmm_plan, ly.data(), gy.data(), q, false);
+        parallel_for(0, N, [&](int r) {
+            size_t off = static_cast<size_t>(r) * q;
+            const c64* src = gy.data() + static_cast<size_t>(g.perm[r]) * q;
+            for (int c = 0; c < q; ++c) X_row[off + c] = R_row[off + c] + g.sign[r] * src[c];
         }, 256);
     }
 }
@@ -863,9 +865,9 @@ bool build_sb_panels(const AtomLayout& lay,
         if (dof_atom[r] == dof_atom[c]) {
             return (r == g.perm[c]) ? c64(g.sign[c], 0.0) : c64(0.0, 0.0);
         }
-        // G_col holds I - G^0, so off-diagonal G_col = -G^0
-        c64 gv = G_col[static_cast<size_t>(g.perm[c]) * N + r];
-        return (g.d_inv[r] * g.sqrt_t[r]) * gv * (g.sign[c] * g.d_val[c] * g.sqrt_t[c]);
+        // G_col holds I - G^0, so off-diagonal G_col = -G^0; S_0 = P_tilde - Lambda * P_tilde * G^0 * Lambda
+        c64 gv = G_col[static_cast<size_t>(c) * N + g.perm[r]];
+        return (g.sign[r] * g.d_inv[r] * g.sqrt_t[r]) * gv * (g.d_val[c] * g.sqrt_t[c]);
     };
 
     // Quick full symmetry verification in FP64
@@ -948,22 +950,10 @@ bool run_ldl_typed(const AtomLayout& lay,
         return true;
     }
 
-    // Decouple inactive (|t_l| <= 1e-12) rows cleanly without dividing by zero
-    std::vector<c64> B_eff(B_row, B_row + sz);
-    if (!inact_idx.empty() && !adjoint_transpose) {
-        std::vector<c64> B_inact(sz, c64(0.0, 0.0)), tmp(sz);
-        for (int ii : inact_idx) {
-            std::copy_n(B_row + static_cast<size_t>(ii) * q, q,
-                        B_inact.data() + static_cast<size_t>(ii) * q);
-            std::copy_n(B_row + static_cast<size_t>(ii) * q, q,
-                        X_out.data() + static_cast<size_t>(ii) * q);
-        }
-        apply_g0_f64(rtr_plan, fmm_plan, B_inact.data(), tmp.data(), q, false);
-        for (int ia : act_idx) {
-            size_t off = static_cast<size_t>(ia) * q;
-            for (int c = 0; c < q; ++c) B_eff[off + c] += t_diag[ia] * tmp[off + c];
-        }
-    }
+    // Division-free scattered-wave formulation: every row participates (n_act == N),
+    // so Ramsauer-Townsend zeros (t_l = 0) need no cutoff and no T^{-1/2} scaling.
+    if (n_act != N) return false;
+    (void)inact_idx;
 
     // Keep whole-atom pivots (panel target ~1 for tiny N, ~64 for larger N)
     const int panel_nb = (n_act <= 256) ? 1 : 64;
@@ -975,10 +965,9 @@ bool run_ldl_typed(const AtomLayout& lay,
         return false;
     }
 
-    // First solve on active indices
     std::vector<c64> F_col(static_cast<size_t>(n_act) * q);
     std::vector<Scalar> Z_col(static_cast<size_t>(n_act) * q);
-    map_rhs_to_sym(g, act_idx, n_act, q, adjoint_transpose, B_eff.data(), F_col.data(), 1.0);
+    map_rhs_to_sym_df(g, rtr_plan, fmm_plan, N, q, adjoint_transpose, B_row, F_col.data(), 1.0);
     for (size_t i = 0; i < F_col.size(); ++i) {
         Z_col[i] = Scalar(static_cast<decltype(std::declval<Scalar>().real())>(F_col[i].real()),
                           static_cast<decltype(std::declval<Scalar>().real())>(F_col[i].imag()));
@@ -988,27 +977,8 @@ bool run_ldl_typed(const AtomLayout& lay,
         F_col[i] = c64(static_cast<double>(Z_col[i].real()),
                        static_cast<double>(Z_col[i].imag()));
     }
-    map_sym_to_sol(g, act_idx, n_act, N, q, adjoint_transpose, F_col.data(), X_out.data(), 1.0, false);
-
-    if (!inact_idx.empty()) {
-        if (!adjoint_transpose) {
-            for (int ii : inact_idx) {
-                std::copy_n(B_row + static_cast<size_t>(ii) * q, q,
-                            X_out.data() + static_cast<size_t>(ii) * q);
-            }
-        } else {
-            std::vector<c64> TX(sz, c64(0.0, 0.0)), tmp(sz);
-            for (int ia : act_idx) {
-                size_t off = static_cast<size_t>(ia) * q;
-                for (int c = 0; c < q; ++c) TX[off + c] = t_diag[ia] * X_out[off + c];
-            }
-            apply_g0_f64(rtr_plan, fmm_plan, TX.data(), tmp.data(), q, true);
-            for (int ii : inact_idx) {
-                size_t off = static_cast<size_t>(ii) * q;
-                for (int c = 0; c < q; ++c) X_out[off + c] = B_row[off + c] + tmp[off + c];
-            }
-        }
-    }
+    map_sym_to_sol_df(g, rtr_plan, fmm_plan, N, q, adjoint_transpose, B_row, F_col.data(),
+                      X_out.data(), 1.0);
 
     // Verify true residual in FP64 against unscaled A X = B
     std::vector<c64> R_row(sz), tmp1, tmp2;
@@ -1024,8 +994,9 @@ bool run_ldl_typed(const AtomLayout& lay,
     std::vector<c64> dX_row(sz);
     for (int it = 0; it < max_ir; ++it) {
         if (rel_res <= cfg.refinement_tol || r_norm == 0.0) break;
-        // Scale residual on active rows before narrowing to FP32 to prevent under/overflow
-        map_rhs_to_sym(g, act_idx, n_act, q, adjoint_transpose, R_row.data(), F_col.data(), 1.0);
+        // Scale residual before narrowing to FP32 to prevent under/overflow
+        map_rhs_to_sym_df(g, rtr_plan, fmm_plan, N, q, adjoint_transpose, R_row.data(),
+                          F_col.data(), 1.0);
         double f_norm = frob_norm_f64(F_col.data(), F_col.size());
         if (f_norm == 0.0 || !std::isfinite(f_norm)) break;
         double inv_f = 1.0 / f_norm;
@@ -1039,25 +1010,8 @@ bool run_ldl_typed(const AtomLayout& lay,
             F_col[i] = c64(static_cast<double>(Z_col[i].real()),
                            static_cast<double>(Z_col[i].imag()));
         }
-        map_sym_to_sol(g, act_idx, n_act, N, q, adjoint_transpose,
-                       F_col.data(), dX_row.data(), f_norm, false);
-        if (!inact_idx.empty() && adjoint_transpose) {
-            std::vector<c64> Tdx(sz, c64(0.0, 0.0)), gt(sz);
-            for (int ia : act_idx) {
-                size_t off = static_cast<size_t>(ia) * q;
-                for (int c = 0; c < q; ++c) Tdx[off + c] = t_diag[ia] * dX_row[off + c];
-            }
-            apply_g0_f64(rtr_plan, fmm_plan, Tdx.data(), gt.data(), q, true);
-            for (int ii : inact_idx) {
-                size_t off = static_cast<size_t>(ii) * q;
-                for (int c = 0; c < q; ++c) dX_row[off + c] = R_row[off + c] + gt[off + c];
-            }
-        } else if (!inact_idx.empty()) {
-            for (int ii : inact_idx) {
-                std::copy_n(R_row.data() + static_cast<size_t>(ii) * q, q,
-                            dX_row.data() + static_cast<size_t>(ii) * q);
-            }
-        }
+        map_sym_to_sol_df(g, rtr_plan, fmm_plan, N, q, adjoint_transpose, R_row.data(),
+                          F_col.data(), dX_row.data(), f_norm);
 
         for (size_t i = 0; i < sz; ++i) X_out[i] += dX_row[i];
         eval_residual_f64(rtr_plan, fmm_plan, t_diag, N, q, adjoint_transpose,
@@ -1076,7 +1030,10 @@ bool run_ldl_typed(const AtomLayout& lay,
     }
 
     rel_res_out = rel_res;
-    return std::isfinite(rel_res) && (rel_res <= 1e-2);
+    const double accept_tol = (cfg.precision == PrecisionMode::FP32)
+                                  ? 1e-4
+                                  : std::min(1e-5, std::max(1e-10, std::max(cfg.tol, cfg.refinement_tol * 10.0)));
+    return std::isfinite(rel_res) && (rel_res <= accept_tol);
 }
 
 // ============================================================================
@@ -1290,8 +1247,8 @@ std::vector<MultiAtomSymBlock> build_multi_atom_cocg_blocks(const ClusterSpec& c
     }
 
     const int nb = static_cast<int>(blocks.size());
+    SingleThreadBlasGuard blas_guard;
     parallel_for(0, nb, [&](int bk) {
-        SingleThreadBlasGuard blas_guard;
         auto& B = blocks[bk];
         int n_sub = static_cast<int>(B.atoms.size());
         if (n_sub <= 1 || B.dim <= 0) return;
@@ -1346,8 +1303,8 @@ void apply_multi_atom_f_split(const AtomLayout& lay,
                               int q_cur,
                               bool inverse) {
     const int nb = static_cast<int>(blocks.size());
+    SingleThreadBlasGuard blas_guard;
     parallel_for(0, nb, [&](int bk) {
-        SingleThreadBlasGuard blas_guard;
         const auto& B = blocks[bk];
         if (!B.valid) {
             // Exact single-atom fallback on this block
@@ -1549,7 +1506,7 @@ SolverOutput solve_sym_ldl_cpu(const ClusterSpec& cluster,
     // Limit single-threaded BLAS inside OpenMP Schur loops
     SingleThreadBlasGuard blas_guard;
 
-    SymGauge g = build_sym_gauge(lay, t_diag, std::max(0.0, cfg.ramsauer_t_cutoff));
+    SymGauge g = build_sym_gauge(lay, t_diag, kDivisionFreeGauge);
     std::vector<int> act_idx, inact_idx;
     act_idx.reserve(N);
     for (int i = 0; i < N; ++i) {
@@ -1586,9 +1543,11 @@ SolverOutput solve_sym_ldl_cpu(const ClusterSpec& cluster,
     }
 
     if (!ok) {
-        return solve_dense_lu_fallback(cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx,
-                                       t_diag, B, q_rhs, cfg, adjoint_transpose, t0,
-                                       "SymLDL_FallbackLU");
+        SolverOutput fb = solve_dense_lu_fallback(
+            cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx,
+            t_diag, B, q_rhs, cfg, adjoint_transpose, t0, "SymLDL_FallbackLU");
+        fb.timings.fallback_reason = "sym_ldl_growth_or_residual_exceeded";
+        return fb;
     }
 
     SolverOutput out;
@@ -1628,6 +1587,7 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
                             bool adjoint_transpose,
                             const c64* X_init) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard solver_blas_guard;  // reference counted outer pin
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     int N = lay.n_dim;
     size_t sz = static_cast<size_t>(N) * q_rhs;
@@ -1656,7 +1616,7 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
         return fb;
     }
 
-    SymGauge g = build_sym_gauge(lay, t_diag, std::max(0.0, cfg.ramsauer_t_cutoff));
+    SymGauge g = build_sym_gauge(lay, t_diag, kDivisionFreeGauge);
     if (g.all_inactive) {
         SolverOutput out;
         out.n_atoms = lay.n_atoms;
@@ -1734,40 +1694,28 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
         apply_f_op(tmp_s.data(), W_out, q_cur, true);
     };
 
-    // Build decoupled effective RHS B_eff for Forward when inactive entries exist
-    std::vector<c64> B_eff(B, B + sz);
-    if (g.has_inactive && !adjoint_transpose) {
-        std::vector<c64> B_in(sz, c64(0.0, 0.0)), g_in(sz);
-        for (int r = 0; r < N; ++r) {
-            if (!g.active[r]) {
-                std::copy_n(B + static_cast<size_t>(r) * q_rhs, q_rhs,
-                            B_in.data() + static_cast<size_t>(r) * q_rhs);
-            }
-        }
-        apply_g0_f64(rtr_plan, fmm_plan, B_in.data(), g_in.data(), q_rhs, false);
-        for (int r = 0; r < N; ++r) {
-            if (g.active[r]) {
-                size_t off = static_cast<size_t>(r) * q_rhs;
-                for (int c = 0; c < q_rhs; ++c) B_eff[off + c] += t_diag[r] * g_in[off + c];
-            }
-        }
-    }
-
-    // Transform B_eff -> f_row (row-major [N x q_rhs])
+    // Division-free scattered-wave source for the P_tilde-congruent system (P S0 P) y_c = f:
+    //   Forward  f = L G B ,  Reciprocity  f = L P_tilde B   (L = T^{1/2});
+    // no division by t_l or sqrt(t_l), valid through exact t_l = 0.
     std::vector<c64> f_row(sz, c64(0.0, 0.0));
-    parallel_for(0, N, [&](int r) {
-        if (!g.active[r]) return;
-        size_t off = static_cast<size_t>(r) * q_rhs;
+    {
+        std::vector<c64> GB;
         if (!adjoint_transpose) {
-            c64 fac = g.d_inv[r] * g.inv_sqrt_t[r];
-            for (int c = 0; c < q_rhs; ++c) f_row[off + c] = fac * B_eff[off + c];
-        } else {
-            int pr = g.perm[r];
-            c64 fac = g.d_val[r] * g.sqrt_t[r] * g.sign[r];
-            const c64* src = B_eff.data() + static_cast<size_t>(pr) * q_rhs;
-            for (int c = 0; c < q_rhs; ++c) f_row[off + c] = fac * src[c];
+            GB.resize(sz);
+            apply_g0_f64(rtr_plan, fmm_plan, B, GB.data(), q_rhs, false);
         }
-    }, 256);
+        parallel_for(0, N, [&](int r) {
+            size_t off = static_cast<size_t>(r) * q_rhs;
+            if (!adjoint_transpose) {
+                const c64* src = GB.data() + off;
+                for (int c = 0; c < q_rhs; ++c) f_row[off + c] = g.sqrt_t[r] * src[c];
+            } else {
+                c64 fac = g.sqrt_t[r] * g.sign[r];
+                const c64* src = B + static_cast<size_t>(g.perm[r]) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) f_row[off + c] = fac * src[c];
+            }
+        }, 256);
+    }
 
     // Subnormal-safe per-column componentwise scaling on f_row so iso_cols detection,
     // COCG inner products, and breakdown guards remain invariant from 1e-320 to 1e+300.
@@ -1925,7 +1873,8 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
     // Optional warm start X_init -> u_0 = F z_0 (only when !use_iso_split)
     std::vector<c64> U_row(sz_solve, c64(0.0, 0.0));
     std::vector<c64> R_row(sz_solve, c64(0.0, 0.0));
-    if (X_init != nullptr && !use_iso_split) {
+    // Warm start would need T^{-1/2}; the division-free formulation starts from y = 0.
+    if (false && X_init != nullptr && !use_iso_split) {
         std::vector<c64> z0(sz_solve, c64(0.0, 0.0));
         parallel_for(0, N, [&](int r) {
             if (!g.active[r]) return;
@@ -2178,44 +2127,29 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
         }
     }, 256);
 
+    // Scattered-wave recovery from the congruent unknown y_c = P_tilde y:
+    //   Forward   X = B + L P_tilde y_c ,   Reciprocity  W = B + G^T (L y_c)
     std::vector<c64> X_out(sz, c64(0.0, 0.0));
-    parallel_for(0, N, [&](int r) {
-        if (!g.active[r]) return;
-        size_t off = static_cast<size_t>(r) * q_rhs;
+    {
+        std::vector<c64> ly(sz);
         if (!adjoint_transpose) {
-            int pr = g.perm[r];
-            c64 fac = g.sign[r] * g.d_val[r] * g.sqrt_t[r];
-            const c64* src = Z_row.data() + static_cast<size_t>(pr) * q_rhs;
-            for (int c = 0; c < q_rhs; ++c) X_out[off + c] = fac * src[c];
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                c64 fac = g.sqrt_t[r] * g.sign[r];
+                const c64* src = Z_row.data() + static_cast<size_t>(g.perm[r]) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + fac * src[c];
+            }, 256);
         } else {
-            c64 fac = g.d_inv[r] * g.inv_sqrt_t[r];
-            for (int c = 0; c < q_rhs; ++c) X_out[off + c] = fac * Z_row[off + c];
-        }
-    }, 256);
-
-    if (g.has_inactive) {
-        if (!adjoint_transpose) {
-            for (int r = 0; r < N; ++r) {
-                if (!g.active[r]) {
-                    std::copy_n(B + static_cast<size_t>(r) * q_rhs, q_rhs,
-                                X_out.data() + static_cast<size_t>(r) * q_rhs);
-                }
-            }
-        } else {
-            std::vector<c64> TX(sz, c64(0.0, 0.0)), gt(sz);
-            for (int r = 0; r < N; ++r) {
-                if (g.active[r]) {
-                    size_t off = static_cast<size_t>(r) * q_rhs;
-                    for (int c = 0; c < q_rhs; ++c) TX[off + c] = t_diag[r] * X_out[off + c];
-                }
-            }
-            apply_g0_f64(rtr_plan, fmm_plan, TX.data(), gt.data(), q_rhs, true);
-            for (int r = 0; r < N; ++r) {
-                if (!g.active[r]) {
-                    size_t off = static_cast<size_t>(r) * q_rhs;
-                    for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + gt[off + c];
-                }
-            }
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) ly[off + c] = g.sqrt_t[r] * Z_row[off + c];
+            }, 256);
+            std::vector<c64> gy(sz);
+            apply_g0_f64(rtr_plan, fmm_plan, ly.data(), gy.data(), q_rhs, true);
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + gy[off + c];
+            }, 256);
         }
     }
 
@@ -2240,6 +2174,15 @@ SolverOutput solve_cocg_cpu(const ClusterSpec& cluster,
             r2 += std::norm(rs);
         }
         rel_res = (b2 > 0.0) ? std::sqrt(r2 / b2) : 0.0;
+    }
+
+    // Never return an unverified solution: fall back to dense LU when the true residual misses tolerance.
+    if (!std::isfinite(rel_res) || rel_res > std::max(10.0 * cfg.tol, 1e-9)) {
+        SolverOutput fb = solve_dense_lu_fallback(
+            cluster, lay, rtr_plan, fmm_plan, tmat, energy_idx,
+            t_diag, B, q_rhs, cfg, adjoint_transpose, t0, "COCG_FallbackLU");
+        fb.timings.fallback_reason = "cocg_residual_rescue";
+        return fb;
     }
 
     SolverOutput out;
@@ -2927,6 +2870,7 @@ void assemble_anat_subblock(const AtomLayout& lay,
                             const std::vector<int>& sub_atoms,
                             std::vector<c64>& sub_A_rowmajor,
                             int& sub_dim_out) {
+    (void)t_diag;  // division-free S0 assembly does not use T explicitly
     const int n_sub = static_cast<int>(sub_atoms.size());
     int dim = 0;
     std::vector<int> sub_off(n_sub + 1, 0);
@@ -2940,10 +2884,15 @@ void assemble_anat_subblock(const AtomLayout& lay,
     sub_A_rowmajor.assign(static_cast<size_t>(dim) * dim, c64(0.0, 0.0));
     if (dim == 0) return;
 
-    // Collect full (I - T G^0) subblock into col-major buffer
+    // Collect the (I - G^0) subblock (t = 1) into a col-major buffer; no division by t_l.
+    // Prefer direct RTRPlan or FmmPlan::near_plan so 2-atom tree edges assemble in O(1) even under FMM.
     std::vector<c64> M_col(static_cast<size_t>(dim) * dim, c64(0.0, 0.0));
-    if (rtr_plan != nullptr) {
-        assemble_subblock_cpu_f64(*rtr_plan, sub_atoms.data(), n_sub, t_diag.data(), M_col.data());
+    const RTRPlan* sub_rtr = (rtr_plan != nullptr)
+                                 ? rtr_plan
+                                 : (fmm_plan != nullptr ? fmm_plan->near_plan.get() : nullptr);
+    if (sub_rtr != nullptr && (rtr_plan != nullptr || n_sub <= 2)) {
+        std::vector<c64> ones(static_cast<size_t>(lay.n_dim), c64(1.0, 0.0));
+        assemble_subblock_cpu_f64(*sub_rtr, sub_atoms.data(), n_sub, ones.data(), M_col.data());
     } else if (fmm_plan != nullptr) {
         // Fallback: probe via FMM for tiny root subblocks (<= ~13 atoms)
         std::vector<c64> E(static_cast<size_t>(lay.n_dim) * dim, c64(0.0, 0.0));
@@ -2962,9 +2911,8 @@ void assemble_anat_subblock(const AtomLayout& lay,
             for (int k = 0; k < sz_a; ++k) {
                 int r_glob = lay.atom_offset[a] + k;
                 int r_loc = sub_off[i] + k;
-                c64 td = t_diag[r_glob];
                 for (int c_loc = 0; c_loc < dim; ++c_loc) {
-                    c64 val = -td * G[static_cast<size_t>(r_glob) * dim + c_loc];
+                    c64 val = -G[static_cast<size_t>(r_glob) * dim + c_loc];
                     if (r_loc == c_loc) val += c64(1.0, 0.0);
                     M_col[static_cast<size_t>(c_loc) * dim + r_loc] = val;
                 }
@@ -2972,7 +2920,12 @@ void assemble_anat_subblock(const AtomLayout& lay,
         }
     }
 
-    // Left-scale each atom block by P_tilde * T^{-1} (on inactive channels, keep P_tilde * I)
+    // S0 = P_tilde - L P_tilde G L:  same-atom blocks are P_tilde; off-atom entries
+    //   S0[r, c] = sign[r] * sqrt_t[r] * sqrt_t[c] * (I - G)[perm r, c]
+    std::vector<int> loc_atom(dim, 0);
+    for (int i = 0; i < n_sub; ++i) {
+        for (int k = sub_off[i]; k < sub_off[i + 1]; ++k) loc_atom[k] = i;
+    }
     for (int i = 0; i < n_sub; ++i) {
         int a = sub_atoms[i];
         int base_g = lay.atom_offset[a];
@@ -2982,10 +2935,17 @@ void assemble_anat_subblock(const AtomLayout& lay,
             int pr_glob = g.perm[r_glob];
             int pr_loc = sub_off[i] + (pr_glob - base_g);
             int r_loc = sub_off[i] + k;
-            c64 fac = g.active[pr_glob] ? (g.sign[r_glob] / t_diag[pr_glob]) : c64(g.sign[r_glob], 0.0);
             for (int c_loc = 0; c_loc < dim; ++c_loc) {
-                sub_A_rowmajor[static_cast<size_t>(r_loc) * dim + c_loc] =
-                    fac * M_col[static_cast<size_t>(c_loc) * dim + pr_loc];
+                c64 val(0.0, 0.0);
+                if (loc_atom[c_loc] == i) {
+                    val = (c_loc == pr_loc) ? c64(g.sign[r_glob], 0.0) : c64(0.0, 0.0);
+                } else {
+                    int jb = loc_atom[c_loc];
+                    int c_glob = lay.atom_offset[sub_atoms[jb]] + (c_loc - sub_off[jb]);
+                    val = g.sign[r_glob] * g.sqrt_t[r_glob] * g.sqrt_t[c_glob] *
+                          M_col[static_cast<size_t>(c_loc) * dim + pr_loc];
+                }
+                sub_A_rowmajor[static_cast<size_t>(r_loc) * dim + c_loc] = val;
             }
         }
     }
@@ -3317,6 +3277,7 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
                                    std::vector<c64>* recycle_basis,
                                    int* recycle_n_cols) {
     auto t0 = std::chrono::steady_clock::now();
+    SingleThreadBlasGuard solver_blas_guard;  // reference counted outer pin
     AtomLayout lay = resolve_layout(cluster, rtr_plan, fmm_plan);
     const int N = lay.n_dim;
     const size_t sz = static_cast<size_t>(N) * q_rhs;
@@ -3345,8 +3306,7 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
         return fb;
     }
 
-    const double rt_cut = std::max(0.0, cfg.ramsauer_t_cutoff);
-    SymGauge g = build_sym_gauge(lay, t_diag, rt_cut);
+    SymGauge g = build_sym_gauge(lay, t_diag, kDivisionFreeGauge);
     if (g.all_inactive) {
         SolverOutput out;
         out.n_atoms = lay.n_atoms;
@@ -3362,17 +3322,12 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
         return out;
     }
 
-    // Precompute T^{-1} for active rows (0 for Ramsauer-Townsend decoupled rows)
-    std::vector<c64> t_inv(N, c64(0.0, 0.0));
-    for (int r = 0; r < N; ++r) {
-        if (g.active[r]) t_inv[r] = c64(1.0, 0.0) / t_diag[r];
-    }
-
+    // Division-free formulation on S0 = P_tilde - L P_tilde G L (L = T^{1/2}); no T^{-1} anywhere.
     // Build optional StarRoot(Shell-1) symmetric LDL^T preconditioner
     double precond_ms = 0.0;
     StarRootTreePrecond star_precond;
     bool precond_active = false;
-    if (use_star_tree && lay.n_atoms <= 600) {
+    if (use_star_tree && lay.n_atoms <= 10000) {
         auto tp0 = std::chrono::steady_clock::now();
         // Choose emitter/anchor atom as the row with maximum RHS energy
         int anchor = 0;
@@ -3393,82 +3348,64 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
                          std::chrono::steady_clock::now() - tp0).count();
     }
 
-    // Diagonal Jacobi symmetric preconditioner fallback (D_inv = P_tilde * T, exact symmetric!)
+    // Jacobi symmetric preconditioner: the atom-diagonal block of S0 is exactly P_tilde
+    // (G_aa = 0), and P_tilde^{-1} = P_tilde, so M^{-1} r = P_tilde r (exactly symmetric).
     auto apply_precond = [&](const c64* r_in, c64* z_out, int b) {
         if (precond_active) {
             star_precond.apply(r_in, z_out, b);
         } else {
-            // Exact inverse of diagonal part P_tilde * T^{-1} is T * P_tilde (which is symmetric!)
             parallel_for(0, N, [&](int r) {
                 int pr = g.perm[r];
-                c64 fac = g.active[r] ? (t_diag[r] * g.sign[r]) : c64(g.sign[r], 0.0);
+                double sgn = g.sign[r];
                 const c64* src = r_in + static_cast<size_t>(pr) * b;
                 c64* dst = z_out + static_cast<size_t>(r) * b;
-                for (int c = 0; c < b; ++c) dst[c] = fac * src[c];
+                for (int c = 0; c < b; ++c) dst[c] = sgn * src[c];
             }, 256);
         }
     };
 
-    // Exact P_tilde-symmetric operator: A_nat = P_tilde * T^{-1} - P_tilde * G^0 = A_nat^T
-    // On Ramsauer-Townsend decoupled rows (|t_k| < cutoff), block is P_tilde * I (exact decoupling).
-    std::vector<c64> g_tmp;
+    // Exact complex-symmetric operator S0 u = P_tilde u - L P_tilde G (L u) = S0^T.
+    // t_l = 0 (Ramsauer-Townsend) rows reduce to P_tilde u with no special casing.
+    std::vector<c64> g_tmp, lu_tmp;
     auto apply_anat = [&](const c64* u_in, c64* y_out, int b) {
         size_t s = static_cast<size_t>(N) * b;
         g_tmp.resize(s);
-        apply_g0_f64(rtr_plan, fmm_plan, u_in, g_tmp.data(), b, false);
+        lu_tmp.resize(s);
+        parallel_for(0, N, [&](int r) {
+            c64 lam = g.sqrt_t[r];
+            const c64* src = u_in + static_cast<size_t>(r) * b;
+            c64* dst = lu_tmp.data() + static_cast<size_t>(r) * b;
+            for (int c = 0; c < b; ++c) dst[c] = lam * src[c];
+        }, 256);
+        apply_g0_f64(rtr_plan, fmm_plan, lu_tmp.data(), g_tmp.data(), b, false);
         parallel_for(0, N, [&](int r) {
             int pr = g.perm[r];
             double sgn = g.sign[r];
+            c64 lam = g.sqrt_t[r];
             c64* dst = y_out + static_cast<size_t>(r) * b;
-            if (!g.active[pr]) {
-                const c64* us = u_in + static_cast<size_t>(pr) * b;
-                for (int c = 0; c < b; ++c) dst[c] = sgn * us[c];
-            } else {
-                c64 ti = t_inv[pr];
-                const c64* us = u_in + static_cast<size_t>(pr) * b;
-                const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
-                for (int c = 0; c < b; ++c) dst[c] = sgn * (ti * us[c] - gs[c]);
-            }
+            const c64* us = u_in + static_cast<size_t>(pr) * b;
+            const c64* gs = g_tmp.data() + static_cast<size_t>(pr) * b;
+            for (int c = 0; c < b; ++c) dst[c] = sgn * (us[c] - lam * gs[c]);
         }, 256);
     };
 
-    // Decoupled effective RHS B_eff & transformed RHS B_nat for A_nat * Z = B_nat
-    std::vector<c64> B_eff(B, B + sz);
-    if (g.has_inactive && !adjoint_transpose) {
-        std::vector<c64> B_in(sz, c64(0.0, 0.0)), g_in(sz);
-        for (int r = 0; r < N; ++r) {
-            if (!g.active[r]) {
-                std::copy_n(B + static_cast<size_t>(r) * q_rhs, q_rhs,
-                            B_in.data() + static_cast<size_t>(r) * q_rhs);
-            }
-        }
-        apply_g0_f64(rtr_plan, fmm_plan, B_in.data(), g_in.data(), q_rhs, false);
-        for (int r = 0; r < N; ++r) {
-            if (g.active[r]) {
-                size_t off = static_cast<size_t>(r) * q_rhs;
-                for (int c = 0; c < q_rhs; ++c) B_eff[off + c] += t_diag[r] * g_in[off + c];
-            }
-        }
-    }
-
+    // Scattered-wave source:  Forward  S0 Y = P_tilde L G B ,  Reciprocity  S0 Y = L B
     std::vector<c64> B_nat(sz, c64(0.0, 0.0));
     if (!adjoint_transpose) {
+        std::vector<c64> GB(sz);
+        apply_g0_f64(rtr_plan, fmm_plan, B, GB.data(), q_rhs, false);
         parallel_for(0, N, [&](int r) {
             int pr = g.perm[r];
-            double sgn = g.sign[r];
-            c64 fac = g.active[pr] ? (sgn * t_inv[pr]) : c64(0.0, 0.0);
-            const c64* src = B_eff.data() + static_cast<size_t>(pr) * q_rhs;
+            c64 fac = g.sqrt_t[r] * g.sign[r];
+            const c64* src = GB.data() + static_cast<size_t>(pr) * q_rhs;
             c64* dst = B_nat.data() + static_cast<size_t>(r) * q_rhs;
             for (int c = 0; c < q_rhs; ++c) dst[c] = fac * src[c];
         }, 256);
     } else {
         parallel_for(0, N, [&](int r) {
-            size_t off = static_cast<size_t>(r) * q_rhs;
-            if (!g.active[r]) {
-                for (int c = 0; c < q_rhs; ++c) B_nat[off + c] = c64(0.0, 0.0);
-            } else {
-                for (int c = 0; c < q_rhs; ++c) B_nat[off + c] = B_eff[off + c];
-            }
+            const c64* src = B + static_cast<size_t>(r) * q_rhs;
+            c64* dst = B_nat.data() + static_cast<size_t>(r) * q_rhs;
+            for (int c = 0; c < q_rhs; ++c) dst[c] = g.sqrt_t[r] * src[c];
         }, 256);
     }
 
@@ -3803,41 +3740,27 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
         }
     }
 
-    // Map Z_out -> X_out in original Forward or Reciprocity variables
+    // Scattered-wave recovery:  Forward X = B + L Y ,  Reciprocity W = B + P_tilde G (L Y)
     std::vector<c64> X_out(sz, c64(0.0, 0.0));
-    if (!adjoint_transpose) {
+    {
+        std::vector<c64> ly(sz);
         parallel_for(0, N, [&](int r) {
             size_t off = static_cast<size_t>(r) * q_rhs;
-            if (!g.active[r]) {
-                std::copy_n(B + off, q_rhs, X_out.data() + off);
-            } else {
-                std::copy_n(Z_out.data() + off, q_rhs, X_out.data() + off);
-            }
+            for (int c = 0; c < q_rhs; ++c) ly[off + c] = g.sqrt_t[r] * Z_out[off + c];
         }, 256);
-    } else {
-        parallel_for(0, N, [&](int r) {
-            if (!g.active[r]) return;
-            int pr = g.perm[r];
-            c64 fac = t_inv[r] * g.sign[r];
-            const c64* src = Z_out.data() + static_cast<size_t>(pr) * q_rhs;
-            c64* dst = X_out.data() + static_cast<size_t>(r) * q_rhs;
-            for (int c = 0; c < q_rhs; ++c) dst[c] = fac * src[c];
-        }, 256);
-        if (g.has_inactive) {
-            std::vector<c64> TX(sz, c64(0.0, 0.0)), gt(sz);
-            for (int r = 0; r < N; ++r) {
-                if (g.active[r]) {
-                    size_t off = static_cast<size_t>(r) * q_rhs;
-                    for (int c = 0; c < q_rhs; ++c) TX[off + c] = t_diag[r] * X_out[off + c];
-                }
-            }
-            apply_g0_f64(rtr_plan, fmm_plan, TX.data(), gt.data(), q_rhs, true);
-            for (int r = 0; r < N; ++r) {
-                if (!g.active[r]) {
-                    size_t off = static_cast<size_t>(r) * q_rhs;
-                    for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + gt[off + c];
-                }
-            }
+        if (!adjoint_transpose) {
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + ly[off + c];
+            }, 256);
+        } else {
+            std::vector<c64> gy(sz);
+            apply_g0_f64(rtr_plan, fmm_plan, ly.data(), gy.data(), q_rhs, false);
+            parallel_for(0, N, [&](int r) {
+                size_t off = static_cast<size_t>(r) * q_rhs;
+                const c64* src = gy.data() + static_cast<size_t>(g.perm[r]) * q_rhs;
+                for (int c = 0; c < q_rhs; ++c) X_out[off + c] = B[off + c] + g.sign[r] * src[c];
+            }, 256);
         }
     }
 
@@ -3849,7 +3772,7 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
     double rel_res = (b_nrm > 0.0) ? (frob_norm_f64(true_R.data(), sz) / b_nrm) : 0.0;
 
     // Graceful rescue: if Block_PCOCR hit breakdown or failed tolerance, fall back to COCG
-    if (any_failed || !std::isfinite(rel_res) || rel_res > std::max(1e-2, cfg.tol * 1e3)) {
+    if (any_failed || !std::isfinite(rel_res) || rel_res > std::max(10.0 * cfg.tol, 1e-9)) {
         SolverOutput rescue = solve_cocg_cpu(
             cluster, rtr_plan, fmm_plan, tmat, energy_idx, B, q_rhs, cfg, adjoint_transpose, X_init);
         rescue.timings.method_used = mname + "_COCG_Rescue";
@@ -3873,7 +3796,10 @@ SolverOutput solve_block_pcocr_cpu(const ClusterSpec& cluster,
     out.timings.solve_ms = std::max(0.0, ms - precond_ms);
     out.timings.total_ms = ms;
     out.timings.host_rss_mib = std::max(peak_host_rss_mib(), current_host_rss_mib());
-    out.timings.method_used = mname;
+    out.timings.method_used = (use_star_tree && !precond_active) ? "Block_PCOCR" : mname;
+    if (use_star_tree && !precond_active) {
+        out.timings.fallback_reason = "star_tree_precond_disabled";
+    }
     out.timings.device_used = "CPU";
     out.timings.precision_used = "FP64";
     out.timings.formulation_used = adjoint_transpose ? "Reciprocity" : "Forward";
@@ -4035,13 +3961,17 @@ double probe_reciprocity_symmetry(const ClusterSpec& cluster,
         return (static_cast<double>(z >> 11) * (1.0 / 9007199254740992.0)) * 2.0 - 1.0;
     };
 
-    std::vector<c64> u(N), v(N), gv(N), gu(N);
+    std::vector<c64> u(N), v(N), u_act(N, c64(0.0, 0.0)), v_act(N, c64(0.0, 0.0)), gv(N), gu(N);
     for (int i = 0; i < N; ++i) {
         u[i] = c64(next_u(), next_u());
         v[i] = c64(next_u(), next_u());
+        if (g.active[i]) {
+            u_act[i] = u[i];
+            v_act[i] = v[i];
+        }
     }
-    apply_g0_f64(rtr_plan, fmm_plan, v.data(), gv.data(), 1, false);
-    apply_g0_f64(rtr_plan, fmm_plan, u.data(), gu.data(), 1, false);
+    apply_g0_f64(rtr_plan, fmm_plan, v_act.data(), gv.data(), 1, false);
+    apply_g0_f64(rtr_plan, fmm_plan, u_act.data(), gu.data(), 1, false);
 
     c64 uAv(0.0, 0.0), vAu(0.0, 0.0);
     for (int r = 0; r < N; ++r) {

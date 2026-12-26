@@ -8,11 +8,15 @@ against fresh EDAC, MsSpec/Phagen, and FEFF6L, including full component swaps
 (T-matrix, radial dipole integrals, and wavevector k) inside korringa.
 
 STRICTLY for debugging and verification (zero manuscript/article content,
-zero autodiff). Strictly read-only on /home/mohammed/Desktop/REAL-WORK/000000spec_CODES.
+zero autodiff). Strictly read-only on KORRINGA_SPEC_CODES_ROOT.
 Caches each case as full_suite/caseXX.json so reruns are resumable and fast.
 """
 
 from __future__ import annotations
+
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
 
 import concurrent.futures
 import datetime
@@ -48,7 +52,7 @@ import test_tier_a_parity as ttp
 
 _EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
 _FEFF6L_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "feff" / "feff6l"
-_MSSPEC_SRC = Path("/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/msspec/msspec_python3/src")
+_MSSPEC_SRC = Path(_EXT + "000000spec_CODES/msspec/msspec_python3/src")
 _TIMEOUT_S = 180
 
 _FEFF_HOLE = {
@@ -448,7 +452,7 @@ def _run_msspec(
         rad_path=rad_path if rad_path.exists() else None,
         energies_ext_eV=list(energies_eV),
         cluster=cluster,
-        v0_eV=cluster.V0_eV,
+        v0_eV=None,
         imfp_A=imfp_A,
         l_max=int(cluster.l_max),
         per_atom=True,
@@ -982,8 +986,8 @@ def _case10_haxpes_scaling(td: Path) -> Dict[str, Any]:
     ph = np.zeros_like(th)
     cuda_ok = bool(kp.gpu_info().get("cuda_available", False))
 
-    # Parity at N=18 (radius=3.8) vs EDAC & MsSpec
-    cl_ref = kp.cu_001(radius=3.8, core_level="2p", emitter_depth_layers=1, l_max=6, temperature_K=0.0)
+    # Parity at N=18 (radius=3.8, converged l_max=12 for 500 eV) vs EDAC & MsSpec
+    cl_ref = kp.cu_001(radius=3.8, core_level="2p", emitter_depth_layers=1, l_max=12, temperature_K=0.0)
     ed_pol, ed_ms = _run_edac(cl_ref, "polar", [ke], th, ph, imfp, td / "ed_500", pol_mode="unpolarized")
     ed_pt = ttp._extract_edac_mt_phases(_EDAC_BIN, cl_ref, ke, imfp, td / "ed_pt")
     ms_pol, ph_pt, ms_ms = _run_msspec(cl_ref, "polar", [ke], th, ph, imfp, td / "ms_500", pol_mode="unpolarized")
@@ -1046,16 +1050,22 @@ _DISPATCH = {
 
 def main() -> int:
     _OUT_DIR.mkdir(parents=True, exist_ok=True)
+    force = "--force" in sys.argv
+    only_cases: set[int] | None = None
+    if "--cases" in sys.argv:
+        idx = sys.argv.index("--cases")
+        only_cases = {int(x) for x in sys.argv[idx + 1:] if x.isdigit()}
     # Run Cases 1-9 in parallel (3 workers, OMP_NUM_THREADS=1) and Case 10 separately (uses GPU cleanly).
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     t_start = time.perf_counter()
-    # Resume cached OK cases so reruns only re-execute failed/missing cases.
+    # Resume cached OK cases so reruns only re-execute failed/missing/forced cases.
     results: Dict[int, Dict[str, Any]] = {}
     todo: List[int] = []
     for cid in range(1, 11):
         cf = _OUT_DIR / f"case{cid:02d}.json"
-        if cf.exists():
+        should_run = force if only_cases is None else (cid in only_cases)
+        if not should_run and cf.exists():
             cached = json.loads(cf.read_text(encoding="utf-8"))
             if cached.get("status") == "ok":
                 results[cid] = cached
@@ -1079,6 +1089,9 @@ def main() -> int:
         "cases": {f"case{cid:02d}": {"status": results[cid].get("status"), "title": results[cid].get("title"), "n_atoms": results[cid].get("n_atoms"), "metrics": results[cid].get("metrics"), "error": results[cid].get("error")} for cid in sorted(results)},
     }
     (_OUT_DIR / "scorecard.json").write_text(json.dumps(scorecard, indent=2), encoding="utf-8")
+    final_dir = _SCRIPT_DIR / "final_v050"
+    if final_dir.exists():
+        (final_dir / "scorecard.json").write_text(json.dumps(scorecard, indent=2), encoding="utf-8")
     print(f"\n=== ALL 10 CASES FINISHED IN {scorecard['total_wall_s']:.1f}s ===", flush=True)
     for cid in sorted(results):
         r = results[cid]

@@ -794,15 +794,22 @@ class _FitObjectiveTracker:
         stage: str,
         clamped_override: bool = False,
     ) -> Tuple[float, np.ndarray]:
-        """Clamp ``x_cand`` relative to ``x_ref``, evaluate objective, and log history."""
+        """Clamp ``x_cand`` relative to ``x_ref``, evaluate objective, and log history.
+
+        Global Bayesian optimization stages (``stage in ('boss', 'boss_glmin')``) evaluate
+        candidates directly inside ``[lb, ub]`` without local ``lambda_e / 4`` step clamping
+        so the Gaussian-process surrogate never observes aliased objective values.
+        """
         x_ref_c = self.param_tree.clamp(x_ref)
         x_raw_bounded = self.param_tree.clamp(x_cand)
-        x_exec = self.param_tree.clamp_step(x_ref_c, x_raw_bounded, self.cap_A)
+        is_global_bo = stage in ("boss", "boss_glmin")
+        eff_cap = None if is_global_bo else self.cap_A
+        x_exec = self.param_tree.clamp_step(x_ref_c, x_raw_bounded, eff_cap)
 
         clamped = bool(clamped_override)
-        if self.cap_A is not None and bool(np.any(self.spatial_mask)):
+        if eff_cap is not None and bool(np.any(self.spatial_mask)):
             raw_sp = float(np.max(np.abs((x_raw_bounded - x_ref_c)[self.spatial_mask])))
-            if raw_sp > self.cap_A + 1e-12:
+            if raw_sp > eff_cap + 1e-12:
                 clamped = True
 
         loss, rp = self._call_raw(x_exec)
@@ -1553,79 +1560,75 @@ def _run_boss_stage(
         val, _ = tracker.evaluate(arr, tracker.best_x, stage="boss")
         return float(val)
 
-    # Isolate BOSS output files (.out / .rst) so caller's workspace stays clean
-    prev_cwd = os.getcwd()
+    # Isolate BOSS output files (.out / .rst) in a temporary directory without mutating process CWD
     with tempfile.TemporaryDirectory(prefix="korringa_boss_") as td:
-        os.chdir(td)
-        try:
-            bo = BOMain(
-                _boss_obj,
-                bounds=bounds,
-                yrange=list(cfg.boss_yrange),
-                kernel=kernels,
-                acqfn_name=cfg.boss_acqf,
-                initpts=int(cfg.boss_initpts),
-                iterpts=int(cfg.boss_iterpts),
-                model_backend=backend,
-                seed=int(cfg.seed),
-                outfile="boss.out",
-                rstfile="boss.rst",
+        td_path = Path(td)
+        bo = BOMain(
+            _boss_obj,
+            bounds=bounds,
+            yrange=list(cfg.boss_yrange),
+            kernel=kernels,
+            acqfn_name=cfg.boss_acqf,
+            initpts=int(cfg.boss_initpts),
+            iterpts=int(cfg.boss_iterpts),
+            model_backend=backend,
+            seed=int(cfg.seed),
+            outfile=str(td_path / "boss.out"),
+            rstfile=str(td_path / "boss.rst"),
+        )
+        res = bo.run()
+        x_glmin = np.clip(np.asarray(res.select("x_glmin", -1), dtype=np.float64).ravel(), lb, ub)
+        mu_glmin = float(np.asarray(res.select("mu_glmin", -1)).ravel()[0])
+        nu_glmin = float(np.asarray(res.select("nu_glmin", -1)).ravel()[0])
+        X_obs = np.asarray(res.select("X"), dtype=np.float64)
+        Y_obs = np.asarray(res.select("Y"), dtype=np.float64).ravel()
+        model = getattr(bo, "model", None)
+
+        # Build compact surrogate summary & top distinct observed local basins
+        order = np.argsort(Y_obs)
+        minima: List[Dict[str, Any]] = []
+        span = np.maximum(ub - lb, 1e-12)
+        for idx in order:
+            cand = X_obs[idx]
+            if any(float(np.linalg.norm((cand - m["x"]) / span)) < 0.12 for m in minima):
+                continue
+            minima.append(
+                {
+                    "x": cand.tolist(),
+                    "y": float(Y_obs[idx]),
+                    "params": param_tree.unpack(cand),
+                }
             )
-            res = bo.run()
-            x_glmin = np.clip(np.asarray(res.select("x_glmin", -1), dtype=np.float64).ravel(), lb, ub)
-            mu_glmin = float(np.asarray(res.select("mu_glmin", -1)).ravel()[0])
-            nu_glmin = float(np.asarray(res.select("nu_glmin", -1)).ravel()[0])
-            X_obs = np.asarray(res.select("X"), dtype=np.float64)
-            Y_obs = np.asarray(res.select("Y"), dtype=np.float64).ravel()
-            model = getattr(bo, "model", None)
+            if len(minima) >= 5:
+                break
 
-            # Build compact surrogate summary & top distinct observed local basins
-            order = np.argsort(Y_obs)
-            minima: List[Dict[str, Any]] = []
-            span = np.maximum(ub - lb, 1e-12)
-            for idx in order:
-                cand = X_obs[idx]
-                if any(float(np.linalg.norm((cand - m["x"]) / span)) < 0.12 for m in minima):
-                    continue
-                minima.append(
-                    {
-                        "x": cand.tolist(),
-                        "y": float(Y_obs[idx]),
-                        "params": param_tree.unpack(cand),
-                    }
-                )
-                if len(minima) >= 5:
-                    break
-
-            surrogate: Dict[str, Any] = {
-                "kernels": kernels,
-                "backend": backend,
-                "acqfn_name": cfg.boss_acqf,
-                "n_obs": int(Y_obs.size),
-                "x_glmin": x_glmin.tolist(),
-                "mu_glmin": mu_glmin,
-                "sigma_glmin": float(np.sqrt(max(nu_glmin, 0.0))),
-                "X_obs": X_obs.tolist(),
-                "Y_obs": Y_obs.tolist(),
-            }
-            if model is not None and X_obs.ndim == 2:
-                if X_obs.shape[1] == 1:
-                    g = np.linspace(float(lb[0]), float(ub[0]), 81)[:, None]
-                    mu, var = model.predict(g)
-                    surrogate["grid_1d"] = g.ravel().tolist()
-                    surrogate["mu_1d"] = np.asarray(mu).ravel().tolist()
-                    surrogate["sigma_1d"] = np.sqrt(np.maximum(np.asarray(var).ravel(), 0.0)).tolist()
-                elif X_obs.shape[1] == 2:
-                    g0 = np.linspace(float(lb[0]), float(ub[0]), 31)
-                    g1 = np.linspace(float(lb[1]), float(ub[1]), 31)
-                    G0, G1 = np.meshgrid(g0, g1, indexing="ij")
-                    pts = np.column_stack([G0.ravel(), G1.ravel()])
-                    mu, var = model.predict(pts)
-                    surrogate["grid_2d_axes"] = [g0.tolist(), g1.tolist()]
-                    surrogate["mu_2d"] = np.asarray(mu).reshape(G0.shape).tolist()
-                    surrogate["sigma_2d"] = np.sqrt(np.maximum(np.asarray(var).reshape(G0.shape), 0.0)).tolist()
-        finally:
-            os.chdir(prev_cwd)
+        surrogate: Dict[str, Any] = {
+            "kernels": kernels,
+            "backend": backend,
+            "acqfn_name": cfg.boss_acqf,
+            "n_obs": int(Y_obs.size),
+            "x_glmin": x_glmin.tolist(),
+            "mu_glmin": mu_glmin,
+            "sigma_glmin": float(np.sqrt(max(nu_glmin, 0.0))),
+            "X_obs": X_obs.tolist(),
+            "Y_obs": Y_obs.tolist(),
+        }
+        if model is not None and X_obs.ndim == 2:
+            if X_obs.shape[1] == 1:
+                g = np.linspace(float(lb[0]), float(ub[0]), 81)[:, None]
+                mu, var = model.predict(g)
+                surrogate["grid_1d"] = g.ravel().tolist()
+                surrogate["mu_1d"] = np.asarray(mu).ravel().tolist()
+                surrogate["sigma_1d"] = np.sqrt(np.maximum(np.asarray(var).ravel(), 0.0)).tolist()
+            elif X_obs.shape[1] == 2:
+                g0 = np.linspace(float(lb[0]), float(ub[0]), 31)
+                g1 = np.linspace(float(lb[1]), float(ub[1]), 31)
+                G0, G1 = np.meshgrid(g0, g1, indexing="ij")
+                pts = np.column_stack([G0.ravel(), G1.ravel()])
+                mu, var = model.predict(pts)
+                surrogate["grid_2d_axes"] = [g0.tolist(), g1.tolist()]
+                surrogate["mu_2d"] = np.asarray(mu).reshape(G0.shape).tolist()
+                surrogate["sigma_2d"] = np.sqrt(np.maximum(np.asarray(var).reshape(G0.shape), 0.0)).tolist()
 
     # Prefer the better of GP global minimum vs best directly observed point
     x_best = tracker.best_x.copy()
@@ -2445,7 +2448,41 @@ def fit_structure(
             elif bs.kind == "s02":
                 grad_map[bs.param_names[0]] = grad_s02_tot
 
-        return np.asarray([grad_map[name] for name in param_tree.names(free_only=True)], dtype=np.float64)
+        free_names = param_tree.names(free_only=True)
+        grad_arr = np.asarray([grad_map[name] for name in free_names], dtype=np.float64)
+
+        # Include MLIP prior penalty gradient when mlip_prior is active so L-BFGS-B sees the exact total gradient
+        if cfg.mlip_prior is not None:
+            lb_f, ub_f = param_tree.bounds(free_only=True)
+            h_ml = max(float(getattr(cfg, "fd_hessian_eps", 1e-4)), 1e-5)
+            p0_ml = None
+            for idx_p in range(x_vec.size):
+                xp_m = x_vec.copy()
+                xm_m = x_vec.copy()
+                can_p = (x_vec[idx_p] + h_ml) <= ub_f[idx_p] + 1e-15
+                can_m = (x_vec[idx_p] - h_ml) >= lb_f[idx_p] - 1e-15
+                if can_p and can_m:
+                    xp_m[idx_p] += h_ml
+                    xm_m[idx_p] -= h_ml
+                    cp, _, _ = _materialize_state(param_tree.unpack(xp_m))
+                    cm, _, _ = _materialize_state(param_tree.unpack(xm_m))
+                    gp_ml = float(cfg.mlip_prior.evaluate(cp).penalty)
+                    gm_ml = float(cfg.mlip_prior.evaluate(cm).penalty)
+                    grad_arr[idx_p] += (gp_ml - gm_ml) / (2.0 * h_ml)
+                elif can_p:
+                    if p0_ml is None:
+                        p0_ml = float(cfg.mlip_prior.evaluate(cl_curr).penalty)
+                    xp_m[idx_p] += h_ml
+                    cp, _, _ = _materialize_state(param_tree.unpack(xp_m))
+                    grad_arr[idx_p] += (float(cfg.mlip_prior.evaluate(cp).penalty) - p0_ml) / h_ml
+                elif can_m:
+                    if p0_ml is None:
+                        p0_ml = float(cfg.mlip_prior.evaluate(cl_curr).penalty)
+                    xm_m[idx_p] -= h_ml
+                    cm, _, _ = _materialize_state(param_tree.unpack(xm_m))
+                    grad_arr[idx_p] += (p0_ml - float(cfg.mlip_prior.evaluate(cm).penalty)) / h_ml
+
+        return grad_arr
 
     data_span = float(np.ptp(x_arr))
     _method_name = str(getattr(solv_base.method, "name", solv_base.method)).strip().lower()

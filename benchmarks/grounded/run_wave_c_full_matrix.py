@@ -8,6 +8,10 @@ and updates solver_scaling.{json,csv}, thermal_audit.json, and fig_solver_scalin
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import csv
 import datetime
 import json
@@ -28,10 +32,10 @@ _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
 _OUT_DIR = _SCRIPT_DIR / "final_v050"
-_MSCD_BIN = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/build_mscd/mscd")
-_MSCD_PS = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/pscu.txt")
-_MSCD_RM = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/rmcu3p.txt")
-_MSCD_IN = Path("/home/mohammed/Desktop/REAL-WORK/my_OWN_MsSpec/work/run_mscd_cu/mscdin.txt")
+_MSCD_BIN = Path(_EXT + "my_OWN_MsSpec/work/build_mscd/mscd")
+_MSCD_PS = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/pscu.txt")
+_MSCD_RM = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/rmcu3p.txt")
+_MSCD_IN = Path(_EXT + "my_OWN_MsSpec/work/run_mscd_cu/mscdin.txt")
 
 for _p in (str(_PY_DIR), str(_TARIS_PY_DIR)):
     if _p not in sys.path:
@@ -133,7 +137,13 @@ def _run_korringa(
         prec_used = str(tel.get("precision_used", precision))
         return np.asarray(res.intensity, dtype=np.float64).ravel(), wall_ms, vram_mb, iters, "ok", dev_used, prec_used
     except Exception as exc:
-        return None, 0.0, 0.0, -1, f"err:{type(exc).__name__}:{str(exc)[:80]}", device, precision
+        msg = str(exc).replace(str(_REPO_ROOT), "<repo>").replace(str(Path.home()), "<user>")
+        low_m = msg.lower()
+        if "out of memory" in low_m or "cudaerrorMemoryAllocation".lower() in low_m or "vram" in low_m:
+            clean_st = "oom_4gb_vram"
+        else:
+            clean_st = f"err:{type(exc).__name__}:{msg[:80]}"
+        return None, 0.0, 0.0, -1, clean_st, device, precision
 
 
 def _run_mscd_v137() -> Optional[Dict[str, Any]]:
@@ -399,10 +409,14 @@ def main() -> int:
             cl_th.to_taris(), kinetic_energy=[150.0], level="2p",
         )
         _, pt_th = kp.from_taris((cl_th, t_res_th), v0_eV=10.5, imfp_A=imfp)
-        arr_br, w_br, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="brouder_debye", temp_k=300.0)
+        arr_br, w_br, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="brouder", temp_k=300.0)
         arr_cd, w_cd, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="correlated_debye_edge", temp_k=300.0)
         rp_bc, r_bc = _compare_rp_r(th, arr_cd, arr_br) if (arr_cd is not None and arr_br is not None) else (float("nan"), float("nan"))
-        mc_res = thermal_mc.run_mc_frozen_phonon(cl_th, 150.0, th, ph, n_samples=8, seed=42, external_phases=pt_th)
+        mc_res = thermal_mc.run_mc_frozen_phonon(
+            cl_th, [150.0], th, ph,
+            mc_config=thermal_mc.MonteCarloThermalConfig(n_configs=8, seed=42),
+            external_phases=pt_th,
+        )
         mc_i = np.asarray(mc_res.intensity, dtype=np.float64).ravel() if hasattr(mc_res, "intensity") else np.asarray(mc_res.get("intensity", []), dtype=np.float64).ravel()
         rp_bm, r_bm = _compare_rp_r(th, mc_i, arr_br) if (mc_i.size == th.size and arr_br is not None) else (float("nan"), float("nan"))
         th_audit.update({
@@ -415,7 +429,8 @@ def main() -> int:
             "status": "ok",
         })
     except Exception as exc:
-        th_audit.update({"status": f"err:{type(exc).__name__}:{str(exc)[:100]}"})
+        msg_t = str(exc).replace(str(_REPO_ROOT), "<repo>").replace(str(Path.home()), "<user>")
+        th_audit.update({"status": f"err:{type(exc).__name__}:{msg_t[:100]}"})
     (_OUT_DIR / "thermal_audit.json").write_text(json.dumps(th_audit, indent=2), encoding="utf-8")
     print(f"[Wave C] Thermal audit: {th_audit}", flush=True)
 
@@ -431,17 +446,17 @@ def main() -> int:
         "ht_batch": ht_batch,
         "rows": rows,
     }
-    (_OUT_DIR / "solver_scaling.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (_OUT_DIR / "solver_stress_35eV_and_fmm.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     if rows:
         cols = list(rows[0].keys())
-        with open(_OUT_DIR / "solver_scaling.csv", "w", newline="", encoding="utf-8") as fh:
+        with open(_OUT_DIR / "solver_stress_35eV_and_fmm.csv", "w", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=cols)
             w.writeheader()
             for r in rows:
                 w.writerow({c: r.get(c, "") for c in cols})
 
-    _plot_scaling(rows, ht_batch, _OUT_DIR / "fig_solver_scaling.png")
-    print(f"\n[Wave C] Saved {len(rows)} rows to {_OUT_DIR / 'solver_scaling.json'} and fig_solver_scaling.png", flush=True)
+    _plot_scaling(rows, ht_batch, _OUT_DIR / "fig_solver_stress_35eV_and_fmm.png")
+    print(f"\n[Wave C] Saved {len(rows)} stress rows to {_OUT_DIR / 'solver_stress_35eV_and_fmm.json'}", flush=True)
     return 0
 
 

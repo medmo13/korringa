@@ -113,11 +113,12 @@ endif()
 
 # Bundled Taris v0.2.0 (GPL-3.0-or-later) relativistic atomic/MPSE/T-matrix engine.
 # Built alongside korringa in a single CMake invocation (CPU-only when ENABLE_CUDA=OFF).
+option(KORRINGA_ENABLE_SANITIZERS "Propagate ASan+UBSan flags to bundled libraries" OFF)
 if(KORRINGA_BUNDLE_TARIS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/taris/CMakeLists.txt")
     set(TARIS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(TARIS_ENABLE_CUDA ${KORRINGA_USE_CUDA} CACHE BOOL "" FORCE)
     set(TARIS_ENABLE_NATIVE_ARCH OFF CACHE BOOL "" FORCE)
-    set(TARIS_ENABLE_SANITIZERS OFF CACHE BOOL "" FORCE)
+    set(TARIS_ENABLE_SANITIZERS ${KORRINGA_ENABLE_SANITIZERS} CACHE BOOL "" FORCE)
     add_subdirectory(extern/taris ${CMAKE_CURRENT_BINARY_DIR}/extern_taris)
     target_compile_definitions(korringa_core PUBLIC KORRINGA_HAS_BUNDLED_TARIS=1)
 endif()

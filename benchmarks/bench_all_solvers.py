@@ -23,7 +23,7 @@ _BENCH_DIR = Path(__file__).resolve().parent
 _KORRINGA_ROOT = _BENCH_DIR.parent
 _WS_ROOT = _KORRINGA_ROOT.parent
 _KORRINGA_PY = _KORRINGA_ROOT / "python"
-_TARIS_PY = Path("/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/python")
+_TARIS_PY = Path(__file__).resolve().parents[1] / "extern" / "taris" / "python"
 
 for _p in (str(_KORRINGA_PY), str(_KORRINGA_ROOT), str(_WS_ROOT)):
     if _p not in sys.path:

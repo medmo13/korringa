@@ -58,7 +58,7 @@ def main() -> int:
             results.append(_run_step(f"ctest:{preset}", ["ctest", "--test-dir", str(bdir), "--output-on-failure"]))
 
     py_env = dict(os.environ)
-    py_env["PYTHONPATH"] = f"{_REPO_ROOT / 'python'}:{_REPO_ROOT}"
+    py_env["PYTHONPATH"] = f"{_REPO_ROOT / 'python'}:{_REPO_ROOT / 'extern' / 'taris' / 'python'}:{_REPO_ROOT}"
     if args.quick:
         pt_cmd = [
             sys.executable, "-m", "pytest", "-q",
@@ -70,7 +70,8 @@ def main() -> int:
         pt_cmd = [sys.executable, "-m", "pytest", "-q", "tests"]
     results.append(_run_step("pytest", pt_cmd, env=py_env))
 
-    if not args.skip_lean and (_REPO_ROOT / "proofs" / "lakefile.toml").exists():
+    has_lean = (_REPO_ROOT / "proofs" / "lakefile.lean").exists() or (_REPO_ROOT / "proofs" / "lakefile.toml").exists()
+    if not args.skip_lean and has_lean:
         lake = shutil.which("lake") or str(Path.home() / ".elan" / "bin" / "lake")
         if Path(lake).is_file():
             results.append(_run_step("lean4", [lake, "build"], cwd=_REPO_ROOT / "proofs"))

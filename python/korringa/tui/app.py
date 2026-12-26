@@ -4,7 +4,7 @@ Provides a 5-tab HPC-friendly workbench (Setup, Cluster 3D, Run & Live VRAM/Tele
 Diffraction Plot, Script Export) backed by pure-Python ``korringa.tui.builder``,
 ``korringa.viz``, and ``korringa.tui.renderers``.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations

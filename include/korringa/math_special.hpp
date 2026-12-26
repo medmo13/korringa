@@ -374,8 +374,14 @@ inline void wigner_d_all(int l_max, double beta, double* d_out) noexcept {
     double c = std::cos(half_beta);
     double s = std::sin(half_beta);
 
-    constexpr int MAX_STACK_HALF = 128; // l_max <= 63
-    double half_col[MAX_STACK_HALF];
+    constexpr int MAX_STACK_HALF = 128; // stack fast-path for l_max <= 63
+    double half_col_stack[MAX_STACK_HALF];
+    std::vector<double> half_col_heap;
+    double* half_col = half_col_stack;
+    if (2 * l_max > MAX_STACK_HALF) {
+        half_col_heap.resize(static_cast<size_t>(2 * l_max));
+        half_col = half_col_heap.data();
+    }
 
     for (int l = 1; l <= l_max; ++l) {
         int prev_off = wigner_d_offset(l - 1);

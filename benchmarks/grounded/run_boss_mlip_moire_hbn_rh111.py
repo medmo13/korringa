@@ -19,6 +19,10 @@ Use ``--replot`` to regenerate ``fig_boss_mlip_moire_hbn_rh111.png`` from JSON.
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import json
 import math
 from pathlib import Path
@@ -35,7 +39,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
-_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
+_RVE_DIR = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
 for _p in (str(_SCRIPT_DIR), str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
@@ -50,7 +54,7 @@ import run_boss_moire_hbn_rh111 as bm
 OUT_DIR = _SCRIPT_DIR / "final_v050"
 OUT_JSON = OUT_DIR / "boss_mlip_moire_hbn_rh111.json"
 EXP_ONLY_JSON = OUT_DIR / "boss_moire_hbn_rh111.json"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 
 LAMBDA_E = 0.25
 ENERGY_SCALE_EV = 0.10

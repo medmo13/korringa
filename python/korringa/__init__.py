@@ -3208,6 +3208,10 @@ def detect_surface_point_group(
 
 
 from .report import KorringaReport  # noqa: E402
+from .exafs import (  # noqa: E402
+    ExafsResult,
+    compute_k_edge_exafs,
+)
 from .workflow import (  # noqa: E402
     Capture,
     Engine,

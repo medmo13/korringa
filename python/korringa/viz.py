@@ -10,7 +10,7 @@ standard library (no ``matplotlib``, ``Pillow``, ``scipy``, or OpenGL dependency
   PED / XPD diffraction maps with built-in perceptually inspired colormaps.
 - ``save_png``: Pure-stdlib PNG writer using ``struct`` and ``zlib``.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations

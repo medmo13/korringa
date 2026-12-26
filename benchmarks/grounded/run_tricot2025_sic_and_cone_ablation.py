@@ -26,6 +26,10 @@ Usage:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import argparse
 import gc
 import json
@@ -55,7 +59,7 @@ import korringa as kg
 import run_boss_mlip_modern_3papers as m
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 EK_EV = 638.6
 L_MAX = 13
 DZ_REF_A = 3.46

@@ -18,6 +18,10 @@ Usage:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import argparse
 import gc
 import json
@@ -38,7 +42,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _SCRIPT_DIR.parents[1]
 _PY_DIR = _REPO_ROOT / "python"
 _TARIS_PY_DIR = _REPO_ROOT / "extern" / "taris" / "python"
-_RVE_DIR = Path("/home/mohammed/Desktop/REAL-WORK/SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
+_RVE_DIR = Path(_EXT + "SOLUTION_Series_Expansion/08_wideband_damped_fmm/manuscript/scripts")
 
 for _p in (str(_SCRIPT_DIR), str(_REPO_ROOT), str(_PY_DIR), str(_TARIS_PY_DIR), str(_RVE_DIR)):
     if _p not in sys.path:
@@ -49,8 +53,8 @@ from delima2020_published_ref import si_rfactor
 import run_boss_mlip_modern_3papers as m
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
-DATA_BLG_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt")
+ART_DIR = Path(_ART)
+DATA_BLG_TXT = Path(_EXT + "research_differentiable_ms/experiments/data/blg_razado2018_fig6.txt")
 RADII_A = (13.0, 15.0, 17.0, 20.0, 25.0)
 DZ_REF_A = 3.46
 LT_DEG, LP_DEG = 45.0, 180.0  # Exact MsSpec THLUM = -45 deg lab-frame unpolarized source

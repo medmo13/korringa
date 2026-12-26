@@ -26,6 +26,10 @@ Usage:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import argparse
 import gc
 import json
@@ -58,7 +62,7 @@ import run_boss_mlip_modern_3papers as m
 import run_taskin_frezza_fmm_grounded as tfg
 
 OUT_DIR = _SCRIPT_DIR / "final_v050"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 BIB_FIGS = m.BIB_FIGS
 EDAC_BIN = _REPO_ROOT / ".cache" / "ref_codes" / "edac" / "edac"
 EDAC_TIMEOUT_S = 600

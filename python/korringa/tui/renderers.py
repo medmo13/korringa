@@ -8,7 +8,7 @@ Works over plain SSH and ``tmux`` without Kitty/SIXEL protocols, ``Pillow``,
 - ``braille_plot`` / ``plot_result_braille``: Unicode Braille (2x4 sub-pixel) multi-curve
   2D line plotter with min/mid/max ticks, axis labels, and inline legend.
 
-SPDX-License-Identifier: MIT
+SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from __future__ import annotations

@@ -19,6 +19,10 @@ Outputs:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import json
 import math
 from pathlib import Path
@@ -46,15 +50,14 @@ from korringa.slab import tpp2m_imfp_A
 OUT_DIR = Path(__file__).resolve().parent / "final_v050"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 OUT_JSON = OUT_DIR / "boss_polar_and_stereo.json"
-ART_DIR = Path("/home/mohammed/.gemini/antigravity/brain/a4e4456b-e779-4956-9a9e-7f1db198bf67")
+ART_DIR = Path(_ART)
 ART_DIR.mkdir(parents=True, exist_ok=True)
 
 DATA_COFE_TXT = Path(
-    "/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/"
-    "nmt_validation/solid_cofe/cofe_exp.txt"
+    _EXT + "research_differentiable_ms/experiments/data/cofe001_c1s_polar_100_saiki1989.txt"
 )
 DATA_MOS2_NPZ = Path(
-    "/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/release/msspec-fp/examples/data/mos2_bana2018_chi.npz"
+    _EXT + "Full_Potential_MsSpec/release/msspec-fp/examples/data/mos2_bana2018_chi.npz"
 )
 
 
@@ -86,23 +89,29 @@ def _rchi(calc: np.ndarray, exp: np.ndarray) -> float:
     return float(np.sum((a * cm - em) ** 2) / ref) if ref > 1e-30 else float("nan")
 
 
-def _build_cofe001(tau_deg: float, z_c: float, *, radius_A: float = 4.5, l_max: int = 10) -> kg.Cluster:
+def _build_cofe001(tau_deg: float, z_c: float, *, radius_A: float = 10.0, l_max: int = 16) -> kg.Cluster:
+    """Converged multi-layer tilted CO/Fe(001) hollow site (N>=150 at radius_A=10.0 A, l_max=16 for 1202 eV)."""
     fe_a = 2.8665
     h = fe_a / 2.0
     tau = math.radians(float(tau_deg))
     c_pos = np.array([0.0, 0.0, 0.0])
     o_pos = np.array([1.15 * math.sin(tau), 0.0, 1.15 * math.cos(tau)])
     pos, syms = [c_pos, o_pos], ["C", "O"]
-    for ix in (-3, -1, 1, 3):
-        for iy in (-3, -1, 1, 3):
-            p = np.array([ix * h, iy * h, -float(z_c)])
-            if np.linalg.norm(p) <= radius_A:
-                pos.append(p); syms.append("Fe")
-    for ix in (-2, 0, 2):
-        for iy in (-2, 0, 2):
-            p = np.array([ix * h, iy * h, -float(z_c) - h])
-            if np.linalg.norm(p) <= radius_A:
-                pos.append(p); syms.append("Fe")
+    n_lat = int(math.ceil(radius_A / h)) + 2
+    n_layers = int(math.ceil(radius_A / h)) + 1
+    for lk in range(n_layers):
+        z_layer = -float(z_c) - lk * h
+        want_odd = (lk % 2 == 0)
+        for ix in range(-n_lat, n_lat + 1):
+            if (abs(ix) % 2 == 1) != want_odd:
+                continue
+            for iy in range(-n_lat, n_lat + 1):
+                if (abs(iy) % 2 == 1) != want_odd:
+                    continue
+                p = np.array([ix * h, iy * h, z_layer])
+                if float(np.linalg.norm(p)) <= radius_A:
+                    pos.append(p)
+                    syms.append("Fe")
     return kg.Cluster(
         np.asarray(pos, dtype=np.float64), syms, emitter_index=0, l_max=l_max,
         z_surf=-float(z_c), V0_eV=10.0, temperature_K=300.0, debye_temp_K=470.0, core_level="1s",
@@ -110,14 +119,15 @@ def _build_cofe001(tau_deg: float, z_c: float, *, radius_A: float = 4.5, l_max: 
 
 
 def _eval_cofe_polar(tau_deg: float, z_c: float, th_fe: np.ndarray, imfp_fe: float) -> tuple[np.ndarray, bool]:
-    cl = _build_cofe001(tau_deg, z_c, radius_A=4.5, l_max=10)
+    cl = _build_cofe001(tau_deg, z_c, radius_A=10.0, l_max=16)
     try:
         verify.verify_cluster(cl, allow_above_surface=True)
     except Exception:
         return np.zeros_like(th_fe), False
-    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=imfp_fe, l_max=10)
-    solv = kg.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="mixed", tol=1e-3, thermal_tmatrix=True)
-    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=55.0, light_phi_deg=0.0, fixed_crystal=False, cone_sigma_deg=3.0)
+    dev = "cuda" if bool(kg.gpu_info().get("cuda_available", False)) else "cpu"
+    pot = kg.PotentialConfig(xc_model="hedin_lundqvist_complex", imfp_override_A=imfp_fe, l_max=16, device=dev)
+    solv = kg.SolverConfig(method="fgmres_p3_ord2", device=dev, precision="mixed", tol=1e-4, thermal_tmatrix=True)
+    post = kg.PostConfig(pol_mode="unpolarized", light_theta_deg=55.0, light_phi_deg=0.0, fixed_crystal=False, cone_sigma_deg=3.0, device=dev)
     ph_z = np.zeros_like(th_fe)
     rots = (0.0, 90.0, 180.0, 270.0)
     rc = np.asarray(kg.Simulation(cl, potential_config=pot, solver_config=solv, post_config=post, rotations_deg=rots).run([1202.0], th_fe, ph_z).intensity, dtype=np.float64).ravel()
@@ -130,7 +140,7 @@ def run_demo_a_polar_cofe() -> dict[str, Any]:
     print("[Demo A — Polar θ-Scan BOSS] CO/Fe(001) C 1s / O 1s (Saiki 1989, 1202 eV)...", flush=True)
     if not DATA_COFE_TXT.exists():
         # Fallback: locate from experimental_grounded.py path
-        alt = Path("/home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/benchmarks/grounded/final_v050/experimental_grounded.json")
+        alt = Path("final_v050/experimental_grounded.json")
         eg = json.loads(alt.read_text())
         th_fe = np.asarray(eg["systems"]["co_fe001"]["x"], dtype=np.float64)
         y_fe = np.asarray(eg["systems"]["co_fe001"]["exp"], dtype=np.float64) + 1.0
@@ -170,7 +180,7 @@ def run_demo_a_polar_cofe() -> dict[str, Any]:
         FitParameter("z_c_A", value=zc_init, bounds=(0.05, 0.70), is_spatial=True),
     ])
     cfg = FitConfig(
-        loss_mode="pendry_rp", use_boss=True, use_lbfgs=False,
+        loss_mode="pendry_rp", use_boss=True, use_lbfgs=True, lbfgs_max_iters=8,
         boss_initpts=8, boss_iterpts=18, boss_yrange=(0.0, 1.8),
         enforce_wavelength_step_cap=False, seed=42,
     )
@@ -184,25 +194,32 @@ def run_demo_a_polar_cofe() -> dict[str, Any]:
     rp_opt = float(kp_metrics.pendry_rp(th_fe, ratio_opt, y_fe, vi=10.0, axis="angle"))
     r_opt = _pearson(_norm_chi(ratio_opt), _norm_chi(y_fe))
     rr = math.sqrt(8.0 * 10.0 / max(float(th_fe[-1] - th_fe[0]), 1.0))
+    cl_chk = _build_cofe001(tau_opt, zc_opt, radius_A=10.0, l_max=16)
+    surr_xa = np.asarray((res.boss_surrogate or {}).get("X_obs", []), dtype=np.float64)
+    n_boss_a = int(len(surr_xa)) if len(surr_xa) > 0 else min(len(trace_rp), 26)
 
     print(
-        f"[Demo A DONE] tau={tau_opt:.1f} deg (lit 53.2-55), z_C={zc_opt:.3f} A (lit 0.22) | "
-        f"R_P: {rp_init:.3f}->{rp_opt:.3f} | r: {r_init:.3f}->{r_opt:.3f} | {len(trace_rp)} evals in {wall_s:.1f}s",
+        f"[Demo A DONE] N={cl_chk.n_atoms} l_max=16 | tau={tau_opt:.1f} deg (Saiki 1989: 55+-2 deg), z_C={zc_opt:.3f} A | "
+        f"R_P: {rp_init:.3f}->{rp_opt:.3f} | r: {r_init:.3f}->{r_opt:.3f} | {n_boss_a} BOSS (+{max(0, len(trace_rp)-n_boss_a)} polish) evals in {wall_s:.1f}s",
         flush=True,
     )
     return {
-        "system": "CO/Fe(001) C 1s / O 1s Polar XPD (Saiki 1989, 1202 eV)",
+        "system": "CO/Fe(001) C 1s / O 1s Polar XPD (Saiki 1989, 1202 eV, converged cluster)",
+        "n_atoms": int(cl_chk.n_atoms),
+        "l_max": 16,
         "theta_deg": th_fe.tolist(),
         "chi_exp": _norm_chi(y_fe).tolist(),
         "chi_init": _norm_chi(ratio_init).tolist(),
         "chi_opt": _norm_chi(ratio_opt).tolist(),
         "tau_init": tau_init, "zc_init": zc_init,
         "tau_opt": round(tau_opt, 2), "zc_opt": round(zc_opt, 4),
-        "tau_lit": 53.19, "zc_lit": 0.2169,
+        "tau_lit": 55.0, "zc_lit": 0.22,
         "rp_init": round(rp_init, 4), "r_init": round(r_init, 4),
         "rp_opt": round(rp_opt, 4), "r_opt": round(r_opt, 4),
         "pendry_rr": round(rr, 4),
-        "n_evals": len(trace_rp), "wall_s": round(wall_s, 2),
+        "n_evals": n_boss_a,
+        "n_total_evals": len(trace_rp),
+        "wall_s": round(wall_s, 2),
         "mean_eval_s": round(float(np.mean(times)), 3),
         "trace_rp": [round(float(v), 5) for v in trace_rp],
         "boss_surrogate": res.boss_surrogate,
@@ -331,7 +348,7 @@ def run_demo_b_stereo_mos2() -> dict[str, Any]:
         FitParameter("z_S_A", value=zs_init, bounds=(1.25, 1.90), is_spatial=True),
     ])
     cfg = FitConfig(
-        loss_mode="r_chi", use_boss=True, use_lbfgs=False,
+        loss_mode="r_chi", use_boss=True, use_lbfgs=True, lbfgs_max_iters=8,
         boss_initpts=8, boss_iterpts=18, boss_yrange=(0.0, 1.2),
         enforce_wavelength_step_cap=False, seed=42,
     )
@@ -343,13 +360,15 @@ def run_demo_b_stereo_mos2() -> dict[str, Any]:
     zs_opt = float(res.best_params["z_S_A"])
     chi_o, _ = _sim_mos2_chi(a_opt, zs_opt, th_src, ph_w, th_f, imfp_mo)
     rchi_opt, r_opt, map_opt = _score_map(chi_o)
+    surr_x = np.asarray((res.boss_surrogate or {}).get("X_obs", []), dtype=np.float64)
+    n_boss_m = int(len(surr_x)) if len(surr_x) > 0 else min(len(trace_rchi), 26)
     print(
         f"[Demo B DONE] a={a_opt:.3f} A (lit 3.170), z_S={zs_opt:.3f} A (lit 1.585) | "
-        f"R_chi: {rchi_init:.3f}->{rchi_opt:.3f} | r: {r_init:.3f}->{r_opt:.3f} | {len(trace_rchi)} evals in {wall_s:.1f}s",
+        f"R_chi: {rchi_init:.3f}->{rchi_opt:.3f} | r: {r_init:.3f}->{r_opt:.3f} | {n_boss_m} BOSS (+{max(0, len(trace_rchi)-n_boss_m)} polish) evals in {wall_s:.1f}s",
         flush=True,
     )
     return {
-        "system": "2H-MoS2/Au(111) Mo 3d (Bana 2018, 130 eV, 38,999 px)",
+        "system": "1H-MoS2/Au(111) Mo 3d (Bana 2018, 130 eV, 38,999 px)",
         "th_grid": th_f, "ph_grid": ph_f,
         "exp_map": exp_1, "init_map": map_init, "opt_map": map_opt,
         "a_init": a_init, "zs_init": zs_init,
@@ -357,7 +376,7 @@ def run_demo_b_stereo_mos2() -> dict[str, Any]:
         "a_lit": 3.170, "zs_lit": 1.585,
         "rchi_init": round(rchi_init, 4), "r_init": round(r_init, 4),
         "rchi_opt": round(rchi_opt, 4), "r_opt": round(r_opt, 4),
-        "n_evals": len(trace_rchi), "wall_s": round(wall_s, 2),
+        "n_evals": n_boss_m, "n_total_evals": len(trace_rchi), "wall_s": round(wall_s, 2),
         "mean_eval_s": round(float(np.mean(times)), 3),
         "trace_rchi": [round(float(v), 5) for v in trace_rchi],
         "boss_surrogate": res.boss_surrogate,
@@ -365,11 +384,7 @@ def run_demo_b_stereo_mos2() -> dict[str, Any]:
 
 
 def plot_demo_a_polar(d: dict[str, Any]) -> None:
-    fig = plt.figure(figsize=(14.4, 8.2), dpi=200)
-    fig.suptitle(
-        "Polar θ-Scan BOSS Structure Determination: CO/Fe(001) C 1s / O 1s (Saiki 1989, 1,202 eV)",
-        fontsize=12.6, fontweight="bold", y=0.985,
-    )
+    fig = plt.figure(figsize=(14.4, 7.9), dpi=200)
     s = d["boss_surrogate"]
     g0, g1 = np.asarray(s["grid_2d_axes"][0]), np.asarray(s["grid_2d_axes"][1])
     mu2 = np.asarray(s["mu_2d"])
@@ -400,9 +415,12 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     ax.set_title("(b) Polar θ-Scan: Initial vs. BOSS vs. Exp", fontweight="bold", fontsize=9.8)
     ax.legend(loc="upper right", fontsize=7.0, frameon=True, framealpha=0.92); ax.grid(alpha=0.22)
 
-    # (c) Convergence trace
+    # (c) Convergence trace (BOSS active-learning stage)
     ax = fig.add_subplot(2, 3, 3)
-    tr = np.asarray(d["trace_rp"])
+    tr_all = np.asarray(d["trace_rp"])
+    n_boss_a = int(d["n_evals"])
+    n_pol_a = max(0, int(d.get("n_total_evals", tr_all.size)) - n_boss_a)
+    tr = tr_all[:n_boss_a]
     ev = np.arange(1, tr.size + 1)
     ax.plot(ev, tr, "o", color="#f59e0b", ms=4.2, label="Sampled R_P")
     ax.step(ev, np.minimum.accumulate(tr), where="post", color="#0284c7", lw=2.2, label="Best R_P")
@@ -410,8 +428,9 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     ax.set_xlabel("BOSS Evaluation #"); ax.set_ylabel("Pendry R_P")
     ax.set_title("(c) Polar-Scan BOSS Convergence", fontweight="bold", fontsize=9.8)
     ax.legend(loc="upper right", fontsize=7.2, frameon=True); ax.grid(alpha=0.22)
-    ax.text(0.50, 0.14, f"{d['n_evals']} evals in {d['wall_s']:.1f} s\n({d['mean_eval_s']:.2f} s/eval)\nR_P: {d['rp_init']:.2f} → {d['rp_opt']:.2f}",
-            transform=ax.transAxes, fontsize=7.6, bbox=dict(boxstyle="round,pad=0.3", fc="#eff6ff", ec="#0284c7"))
+    pol_note = f"+{n_pol_a}={n_boss_a + n_pol_a}" if n_pol_a > 0 else f"{n_boss_a}"
+    ax.text(0.42, 0.14, f"{n_boss_a}{f'+{n_pol_a}={n_boss_a + n_pol_a}' if n_pol_a > 0 else ''} evals ({d['wall_s']:.1f} s)\n(GP+polish; {d['mean_eval_s']:.2f} s/eval)\nR_P: {d['rp_init']:.2f} → {d['rp_opt']:.2f}",
+            transform=ax.transAxes, fontsize=7.3, bbox=dict(boxstyle="round,pad=0.3", fc="#eff6ff", ec="#0284c7"))
 
     # (d)-(e) VESTA-grade 3D Initial upright vs BOSS tilted (locked shared camera frame)
     from korringa import viz as kviz, viz_studio as kvs
@@ -467,9 +486,11 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     ax.set_title("(f) CO Tilt Shift Overlay (Initial → BOSS)", fontweight="bold", fontsize=9.3)
     ax.legend(loc="lower right", fontsize=6.9, frameon=True, framealpha=0.94, markerscale=0.55); ax.grid(alpha=0.22)
 
-    plt.tight_layout(rect=[0, 0, 1, 0.955])
+    plt.tight_layout()
+    fig.savefig(OUT_DIR / "fig_boss_polar_cofe001.pdf")
     for p in (OUT_DIR / "fig_boss_polar_cofe001.png", ART_DIR / "fig_boss_polar_cofe001.png"):
-        fig.savefig(p, dpi=200)
+        if p == OUT_DIR / "fig_boss_polar_cofe001.png" or p.resolve() != (OUT_DIR / "fig_boss_polar_cofe001.png").resolve():
+            fig.savefig(p, dpi=200)
     plt.close(fig)
     print(f"Saved polar BOSS figure: {OUT_DIR / 'fig_boss_polar_cofe001.png'}", flush=True)
 
@@ -494,11 +515,7 @@ def _plot_stereo(ax, th_1d, ph_1d, grid, cmap, vmin, vmax, title):
 
 
 def plot_demo_b_stereo(d: dict[str, Any]) -> None:
-    fig = plt.figure(figsize=(16.2, 8.8), dpi=200)
-    fig.suptitle(
-        "2D Stereographic Map BOSS Structure Determination: 2H-MoS₂/Au(111) Mo 3d (Bana 2018, 130 eV, 38,999 px)",
-        fontsize=12.8, fontweight="bold", y=0.975,
-    )
+    fig = plt.figure(figsize=(16.2, 8.4), dpi=200)
     th, ph = d["th_grid"], d["ph_grid"]
     exp_m, init_m, opt_m = d["exp_map"], d["init_map"], d["opt_map"]
     diff_m = np.where(np.isfinite(exp_m), np.abs(opt_m - exp_m), np.nan)
@@ -509,9 +526,9 @@ def plot_demo_b_stereo(d: dict[str, Any]) -> None:
     ax1 = fig.add_axes([xs1[0], y1, w_p, h_p], projection="polar")
     pcm = _plot_stereo(ax1, th, ph, exp_m, "RdBu_r", -0.6, 0.6, "(a) Experiment\n(Bana 2018, 38,999 px)")
     ax2 = fig.add_axes([xs1[1], y1, w_p, h_p], projection="polar")
-    _plot_stereo(ax2, th, ph, init_m, "RdBu_r", -0.6, 0.6, f"(b) Initial Strained ({d['a_init']:.2f}, {d['zs_init']:.2f} Å)\n[r={d['r_init']:.3f}, Rχ={d['rchi_init']:.3f}]")
+    _plot_stereo(ax2, th, ph, init_m, "RdBu_r", -0.6, 0.6, f"(b) Initial Strained ({d['a_init']:.2f}, {d['zs_init']:.2f} Å)\n[r={d['r_init']:.3f}, R_SI={d['rchi_init']:.3f}]")
     ax3 = fig.add_axes([xs1[2], y1, w_p, h_p], projection="polar")
-    _plot_stereo(ax3, th, ph, opt_m, "RdBu_r", -0.6, 0.6, f"(c) BOSS Opt ({d['a_opt']:.3f}, {d['zs_opt']:.3f} Å)\n[r={d['r_opt']:.3f}, Rχ={d['rchi_opt']:.3f}]")
+    _plot_stereo(ax3, th, ph, opt_m, "RdBu_r", -0.6, 0.6, f"(c) BOSS Opt ({d['a_opt']:.3f}, {d['zs_opt']:.3f} Å)\n[r={d['r_opt']:.3f}, R_SI={d['rchi_opt']:.3f}]")
     ax4 = fig.add_axes([xs1[3], y1, w_p, h_p], projection="polar")
     pcm_d = _plot_stereo(ax4, th, ph, diff_m, "magma", 0.0, 0.6, "(d) |χ_BOSS − χ_Exp|\n(measured sector)")
 
@@ -538,14 +555,18 @@ def plot_demo_b_stereo(d: dict[str, Any]) -> None:
     cf = ax5.contourf(G0, G1, mu2, levels=20, cmap="viridis_r")
     cax_gp = fig.add_axes([0.236, y2, 0.010, h2])
     cb_gp = fig.colorbar(cf, cax=cax_gp)
-    cb_gp.set_label("GP R_χ", fontsize=8.0, labelpad=3)
+    cb_gp.set_label("GP R_SI", fontsize=8.0, labelpad=3)
     cb_gp.ax.tick_params(labelsize=7.2)
     ax5.scatter(Xo[:, 0], Xo[:, 1], s=26, c="white", edgecolor="#0f172a", lw=0.6)
     ax5.scatter([d["a_init"]], [d["zs_init"]], s=70, c="#94a3b8", marker="s", edgecolor="#0f172a", label=f"Init ({d['a_init']:.2f}, {d['zs_init']:.2f})")
     ax5.scatter([d["a_opt"]], [d["zs_opt"]], s=130, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"BOSS ({d['a_opt']:.3f}, {d['zs_opt']:.3f})")
     ax5.scatter([d["a_lit"]], [d["zs_lit"]], s=55, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Lit ({d['a_lit']:.2f}, {d['zs_lit']:.3f})")
+    nb_b = int(d.get("n_evals", len(Xo)))
+    nt_b = int(d.get("n_total_evals", nb_b))
+    np_b = max(0, nt_b - nb_b)
+    ev_tag_b = f"{nb_b}+{np_b}" if np_b > 0 else f"{nb_b}"
     ax5.set_xlabel("Lattice a (Å)", fontsize=8.6); ax5.set_ylabel("Mo–S z_S (Å)", fontsize=8.6)
-    ax5.set_title("(e) BOSS 2D GP R_χ(a, z_S)", fontweight="bold", fontsize=9.2, pad=8)
+    ax5.set_title(f"(e) 2D GP R_SI(a, z_S) [{ev_tag_b} evals]", fontweight="bold", fontsize=8.9, pad=8)
     ax5.legend(loc="upper left", fontsize=6.6, frameon=True, framealpha=0.92); ax5.grid(alpha=0.22)
 
     # (f)-(g) VESTA-grade 3D Initial vs BOSS MoS2 trilayer with translucent MoS6 polyhedra (locked camera frame)
@@ -600,8 +621,10 @@ def plot_demo_b_stereo(d: dict[str, Any]) -> None:
     ax8.set_title(f"(h) Side Overlay (Δa={d['a_opt']-d['a_init']:+.2f}, Δz_S={d['zs_opt']-d['zs_init']:+.2f} Å)", fontweight="bold", fontsize=8.4, pad=8)
     ax8.legend(loc="lower center", ncol=2, fontsize=6.2, frameon=True, framealpha=0.94, markerscale=0.72, columnspacing=0.85); ax8.grid(alpha=0.22)
 
+    fig.savefig(OUT_DIR / "fig_boss_stereo_mos2.pdf")
     for p in (OUT_DIR / "fig_boss_stereo_mos2.png", ART_DIR / "fig_boss_stereo_mos2.png"):
-        fig.savefig(p, dpi=200)
+        if p == OUT_DIR / "fig_boss_stereo_mos2.png" or p.resolve() != (OUT_DIR / "fig_boss_stereo_mos2.png").resolve():
+            fig.savefig(p, dpi=200)
     plt.close(fig)
     print(f"Saved stereo BOSS figure: {OUT_DIR / 'fig_boss_stereo_mos2.png'}", flush=True)
 

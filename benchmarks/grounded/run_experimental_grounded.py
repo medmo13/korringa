@@ -19,6 +19,10 @@ Outputs under benchmarks/grounded/experimental_grounded/:
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import csv
 import datetime
 import json
@@ -49,11 +53,11 @@ from korringa import metrics
 from korringa.slab import tpp2m_imfp_A
 import taris
 
-DATA_SBAG_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/sbag111_sb4d_azimuthal_cruguel1997.txt")
-DATA_HBNNI_ZIP = Path("/home/mohammed/Desktop/REAL-WORK/hbnni-data.zip")
-DATA_CONI_CSV = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_expt.csv")
-DATA_CONI_THEORY_CSV = Path("/home/mohammed/Desktop/REAL-WORK/Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_theory.csv")
-DATA_COFE_TXT = Path("/home/mohammed/Desktop/REAL-WORK/research_differentiable_ms/experiments/data/cofe001_c1s_polar_100_saiki1989.txt")
+DATA_SBAG_TXT = Path(_EXT + "research_differentiable_ms/experiments/data/sbag111_sb4d_azimuthal_cruguel1997.txt")
+DATA_HBNNI_ZIP = Path(_EXT + "hbnni-data.zip")
+DATA_CONI_CSV = Path(_EXT + "Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_expt.csv")
+DATA_CONI_THEORY_CSV = Path(_EXT + "Full_Potential_MsSpec/03-07-2023--rad_tau/nmt_validation/solid_co_ni/digitise/fig4_C2x2_0deg_theory.csv")
+DATA_COFE_TXT = Path(_EXT + "research_differentiable_ms/experiments/data/cofe001_c1s_polar_100_saiki1989.txt")
 
 
 def _phd_chi(x: np.ndarray, inten: np.ndarray) -> np.ndarray:
@@ -202,7 +206,8 @@ def _run_edac_rec(
         return 0.5 * (ix + iy), wx + wy
 
     sample_cmd = "semi-movable cluster" if rotating_sample else "fixed cluster"
-    lines.extend(["iteration recursion", f"orders 1 {orders}", f"emission angle window {float(cone_window_deg):.3f}", sample_cmd])
+    iter_cmds = ["iteration exact", "orders 1 1"] if orders <= 0 else ["iteration recursion", f"orders 1 {orders}"]
+    lines.extend([*iter_cmds, f"emission angle window {float(cone_window_deg):.3f}", sample_cmd])
     if abs(light_theta) > 1e-6:
         lines.append(f"incidence {float(light_theta):.4f} 0.0")
     if pol_mode == "linear":
@@ -300,7 +305,7 @@ def _build_coni100(radius_A: float = 5.4, l_max: int = 7) -> kp.Cluster:
     """True c(2x2)-CO/Ni(100): central CO atop Ni + 4 neighboring c(2x2) CO at (+-a,0),(0,+-a)."""
     a = 3.524
     h = a / 2.0
-    c_pos = np.array([0.0, 0.0, 1.73])
+    c_pos = np.array([0.0, 0.0, 1.80])
     o_pos = c_pos + np.array([0.0, 0.0, 1.13])
     pos, sym = [c_pos, o_pos], ["C", "O"]
     for dx, dy in ((a, 0.0), (-a, 0.0), (0.0, a), (0.0, -a)):
@@ -319,8 +324,8 @@ def _build_coni100(radius_A: float = 5.4, l_max: int = 7) -> kp.Cluster:
     return kp.Cluster(pos_arr, sym, emitter_index=0, l_max=l_max, z_surf=1.13, V0_eV=10.5, temperature_K=300.0, core_level="1s")
 
 
-def _build_sbag111(radius_A: float = 6.0, l_max: int = 6, stacking: str = "fcc") -> kp.Cluster:
-    """Substitutional Sb in Ag(111) top layer (Cruguel 1997 orientation: L1 at 30,90,..., L2 at 0,120,240)."""
+def _build_sbag111(radius_A: float = 10.0, l_max: int = 6, stacking: str = "fcc", dz_sb: float = 0.05) -> kp.Cluster:
+    """Dilute substitutional Sb in Ag(111) top layer (Cruguel et al., PRB 55, R16061, 1997; diameter=20 A / R=10.0 A)."""
     a_A = 4.0853
     d_nn = a_A / math.sqrt(2.0)
     d_z = a_A / math.sqrt(3.0)
@@ -329,6 +334,7 @@ def _build_sbag111(radius_A: float = 6.0, l_max: int = 6, stacking: str = "fcc")
     b_shift = np.array([d_nn / math.sqrt(3.0), 0.0, 0.0])
     c_shift = -b_shift
     pts = []
+    syms = []
     for layer in range(3):
         if layer == 0:
             shift, z = np.zeros(3), 0.0
@@ -336,42 +342,45 @@ def _build_sbag111(radius_A: float = 6.0, l_max: int = 6, stacking: str = "fcc")
             shift, z = b_shift, -d_z
         else:
             shift, z = (c_shift if stacking == "fcc" else np.zeros(3)), -2.0 * d_z
-        for n1 in range(-5, 6):
-            for n2 in range(-5, 6):
-                p = n1 * a1 + n2 * a2 + shift + np.array([0.0, 0.0, z])
-                if float(np.linalg.norm(p)) <= radius_A:
+        for n1 in range(-10, 11):
+            for n2 in range(-10, 11):
+                is_sb = (layer == 0) and (n1 == 0) and (n2 == 0)
+                z_atom = z + (float(dz_sb) if is_sb else 0.0)
+                p = n1 * a1 + n2 * a2 + shift + np.array([0.0, 0.0, z_atom])
+                if float(np.linalg.norm(np.array([p[0], p[1], z]))) <= radius_A:
                     pts.append(p)
+                    syms.append("Sb" if is_sb else "Ag")
     pos = np.asarray(pts, dtype=np.float64)
-    em_idx = int(np.argmin(np.linalg.norm(pos, axis=1)))
+    em_idx = syms.index("Sb")
     pos -= pos[em_idx]
-    syms = ["Ag"] * len(pos)
-    syms[em_idx] = "Sb"
-    return kp.Cluster(pos, syms, emitter_index=em_idx, l_max=l_max, z_surf=0.0, V0_eV=10.5, temperature_K=300.0, core_level="4d")
+    return kp.Cluster(pos, syms, emitter_index=em_idx, l_max=l_max, z_surf=max(0.0, -float(dz_sb)), V0_eV=10.5, temperature_K=300.0, core_level="4d")
 
 
-def _build_cofe001(tau_deg: float = 53.19, l_max: int = 12, radius_A: float = 4.5, z_c: float = 0.2169) -> kp.Cluster:
-    """Tilted CO/Fe(001) (cofe_big/case.json: z_C=0.2169 A, tau=53.19 deg, d=1.15 A, N=15, z_surf at Fe plane)."""
+def _build_cofe001(tau_deg: float = 55.0, l_max: int = 16, radius_A: float = 10.0, z_c: float = 0.22) -> kp.Cluster:
+    """Converged multi-layer tilted CO/Fe(001) hollow site (Saiki et al., Surf. Sci. 220, 305, 1989: tau=55+-2 deg, N>=150, l_max>=16)."""
     fe_a = 2.8665
     h = fe_a / 2.0
-    tau = math.radians(tau_deg)
+    tau = math.radians(float(tau_deg))
     c_pos = np.array([0.0, 0.0, 0.0])
     o_pos = np.array([1.15 * math.sin(tau), 0.0, 1.15 * math.cos(tau)])
     pos = [c_pos, o_pos]
     syms = ["C", "O"]
-    # Layer 1: bcc(001) hollow site around C -> odd (ix, iy)
-    for ix in (-3, -1, 1, 3):
-        for iy in (-3, -1, 1, 3):
-            p = np.array([ix * h, iy * h, -z_c])
-            if np.linalg.norm(p) <= radius_A:
-                pos.append(p); syms.append("Fe")
-    # Layer 2: even (ix, iy) directly beneath hollow site
-    for ix in (-2, 0, 2):
-        for iy in (-2, 0, 2):
-            p = np.array([ix * h, iy * h, -z_c - h])
-            if np.linalg.norm(p) <= radius_A:
-                pos.append(p); syms.append("Fe")
-    # z_surf = -z_c puts the surface barrier at the Fe plane (no artificial vacuum attenuation above CO)
-    return kp.Cluster(np.asarray(pos, dtype=np.float64), syms, emitter_index=0, l_max=l_max, z_surf=-z_c, V0_eV=10.0, temperature_K=300.0, core_level="1s")
+    n_lat = int(math.ceil(radius_A / h)) + 2
+    n_layers = int(math.ceil(radius_A / h)) + 1
+    for lk in range(n_layers):
+        z_layer = -float(z_c) - lk * h
+        want_odd = (lk % 2 == 0)
+        for ix in range(-n_lat, n_lat + 1):
+            if (abs(ix) % 2 == 1) != want_odd:
+                continue
+            for iy in range(-n_lat, n_lat + 1):
+                if (abs(iy) % 2 == 1) != want_odd:
+                    continue
+                p = np.array([ix * h, iy * h, z_layer])
+                if float(np.linalg.norm(p)) <= radius_A:
+                    pos.append(p)
+                    syms.append("Fe")
+    return kp.Cluster(np.asarray(pos, dtype=np.float64), syms, emitter_index=0, l_max=l_max, z_surf=-float(z_c), V0_eV=10.0, temperature_K=300.0, core_level="1s")
 
 
 def main() -> int:
@@ -389,15 +398,29 @@ def main() -> int:
         trows = [r for r in csv.reader(ln for ln in open(DATA_CONI_THEORY_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
         tarr = np.array(trows[1:], dtype=np.float64)
         e_sim = np.arange(72.0, 305.0, 6.0)
+        e_pad = np.arange(54.0, 325.0, 6.0)
         chi_e = np.interp(e_sim, e_exp, chi_exp)
         chi_co_aut = np.interp(e_sim, tarr[:, 0], tarr[:, 1])
-        cl_co = _build_coni100(radius_A=5.8, l_max=7)
-        imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_sim], dtype=np.float64)
-        i_kt, t_kt = _run_korringa_taris(cl_co, e_sim, np.array([0.0]), np.array([0.0]), imfp_co, pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, cone_sigma_deg=2.5)
-        i_ed, t_ed = _run_edac_rec(cl_co, "energy", e_sim, np.array([0.0]), np.array([0.0]), imfp_co, td / "co_ni", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
-        chi_kt, chi_ed = _phd_chi(e_sim, i_kt), _phd_chi(e_sim, i_ed)
-        dv_kt, rp_kt, r_kt = _best_energy_shift(e_sim, chi_kt, chi_e)
-        dv_ed, rp_ed, r_ed = _best_energy_shift(e_sim, chi_ed, chi_e)
+        cl_co = _build_coni100(radius_A=6.8, l_max=7)
+        imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_pad], dtype=np.float64)
+        i_kt, t_kt = _run_korringa_taris(cl_co, e_pad, np.array([0.0]), np.array([0.0]), imfp_co, pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, cone_sigma_deg=2.5)
+        i_ed, t_ed = _run_edac_rec(cl_co, "energy", e_pad, np.array([0.0]), np.array([0.0]), imfp_co, td / "co_ni", pol_theta=30.0, temperature_K=300.0, debye_temp_K=450.0, orders=6, cone_window_deg=2.5)
+        chi_kt_pad, chi_ed_pad = _phd_chi(e_pad, i_kt), _phd_chi(e_pad, i_ed)
+        chi_kt = np.interp(e_sim, e_pad, chi_kt_pad)
+        chi_ed = np.interp(e_sim, e_pad, chi_ed_pad)
+        best_kt = (-1.0, 9.0, 0.0)
+        best_ed = (-1.0, 9.0, 0.0)
+        for dv in np.arange(-16.0, 16.5, 1.0):
+            ck = np.interp(e_sim, e_pad + float(dv), chi_kt_pad)
+            mk = _rp_and_r(e_sim, ck, chi_e, input_kind="chi")
+            if mk["pendry_rp"] < best_kt[1]:
+                best_kt = (float(dv), mk["pendry_rp"], mk["pearson_r"])
+            ce = np.interp(e_sim, e_pad + float(dv), chi_ed_pad)
+            me = _rp_and_r(e_sim, ce, chi_e, input_kind="chi")
+            if me["pendry_rp"] < best_ed[1]:
+                best_ed = (float(dv), me["pendry_rp"], me["pearson_r"])
+        dv_kt, rp_kt, r_kt = best_kt
+        dv_ed, rp_ed, r_ed = best_ed
         m_co_aut = _rp_and_r(e_sim, chi_co_aut, chi_e, input_kind="chi")
         m_cc = _rp_and_r(e_sim, chi_kt, chi_ed, input_kind="chi")
         print(f"      N={cl_co.n_atoms} | Author vs Exp: R_P={m_co_aut['pendry_rp']:.3f} r={m_co_aut['pearson_r']:.3f} | Taris vs Exp: R_P={rp_kt:.3f} r={r_kt:.3f} (dV={dv_kt:+.0f}eV) | EDAC vs Exp: R_P={rp_ed:.3f} r={r_ed:.3f} (dV={dv_ed:+.0f}eV) | Taris vs EDAC: R_P={m_cc['pendry_rp']:.3f} r={m_cc['pearson_r']:.3f}")
@@ -405,13 +428,13 @@ def main() -> int:
             "title": "c(2×2)-CO/Ni(100) C 1s PhD (Hoeft 2003)", "n_atoms": int(cl_co.n_atoms),
             "x_label": "Kinetic energy E_k (eV)", "y_label": "χ", "x": e_sim.tolist(),
             "exp": chi_e.tolist(), "author": chi_co_aut.tolist(),
-            "taris": np.interp(e_sim, e_sim + dv_kt, chi_kt).tolist(), "edac": np.interp(e_sim, e_sim + dv_ed, chi_ed).tolist(),
-            "author_vs_exp": m_co_aut, "author_label": "Hoeft theory",
+            "taris": np.interp(e_sim, e_pad + dv_kt, chi_kt_pad).tolist(), "edac": np.interp(e_sim, e_pad + dv_ed, chi_ed_pad).tolist(),
+            "author_vs_exp": m_co_aut, "author_label": "Hoeft theory", "edac_label": "EDAC MT",
             "taris_vs_exp": {"pendry_rp": rp_kt, "pearson_r": r_kt, "dv0_eV": dv_kt},
             "edac_vs_exp": {"pendry_rp": rp_ed, "pearson_r": r_ed, "dv0_eV": dv_ed},
             "taris_vs_edac": m_cc,
             "wall_ms": {"taris": t_kt, "edac": t_ed},
-            "notes": "c(2x2) CO overlayer, pol_theta=30 deg (60 deg beam), uniform T_D=450 K, energy-dep TPP-2M IMFP(Ni), z_surf=1.13 A, 2.5 deg cone, cubic log baseline",
+            "notes": "c(2x2) CO/Ni(100), d_Ni-C=1.80 A, d_C-O=1.13 A, R=6.8 A (N=56), pol_theta=30 deg (60 deg beam), uniform T_D=450 K, energy-dep TPP-2M IMFP(Ni), z_surf=1.13 A, 2.5 deg cone, padded E=[54,324] eV (zero edge clamp)",
         }
 
         # 2. h-BN/Ni(111) N 1s 1D PhD (hbnni-data.zip + solid_hbn/README.md: 60 deg beam -> pol_theta=30 deg, T_D=450 K, 2.5 deg cone)
@@ -449,16 +472,16 @@ def main() -> int:
             "notes": "pol_theta=30 deg (60 deg beam), uniform T_D=450 K, z_surf=0.0 A, energy-dep TPP-2M IMFP(Ni), 2.5 deg cone, cubic log baseline",
         }
 
-        # 3. Sb/Ag(111) Sb 4d azimuthal LEPD (Cruguel 1997, Ek=45 eV, theta=40 deg, sbag_c N~52, [0,1] scale)
-        print("[Exp] 3/4 Sb/Ag(111) Sb 4d azimuthal LEPD (Cruguel 1997)...", flush=True)
+        # 3. Sb/Ag(111) Sb 4d azimuthal LEPD (Cruguel 1997, dilute substitutional Sb, Ek=45 eV, theta=40 deg, R=6.5 A, full dataset)
+        print("[Exp] 3/4 Substitutional Sb/Ag(111) Sb 4d azimuthal LEPD (Cruguel 1997, R=6.5 A)...", flush=True)
         raw_sb = np.loadtxt(DATA_SBAG_TXT)
-        phi_sb, y_sb = raw_sb[::2, 0], raw_sb[::2, 1]
+        phi_sb, y_sb = raw_sb[:, 0], raw_sb[:, 1]
         th_sb = np.full_like(phi_sb, 40.0)
         imfp_sb = float(tpp2m_imfp_A(45.0, material="Ag"))
         # Compare hcp vs fcc stacking side-by-side (3-fold-preserving unpolarized light, z_surf=0.0, uniform T_D=225 K)
         sb_variants: Dict[str, Any] = {}
         for stk in ("hcp", "fcc"):
-            cl_s = _build_sbag111(radius_A=6.5, l_max=6, stacking=stk)
+            cl_s = _build_sbag111(radius_A=6.5, l_max=6, stacking=stk, dz_sb=0.05)
             i_kt_s, t_kt_s = _run_korringa_taris(cl_s, np.array([45.0]), th_sb, phi_sb, imfp_sb, pol_mode="unpolarized", light_theta=0.0, temperature_K=300.0, debye_temp_K=225.0)
             i_ed_s, t_ed_s = _run_edac_rec(cl_s, "azim", np.array([45.0]), th_sb, phi_sb, imfp_sb, td / f"sb_ag_{stk}", pol_mode="unpolarized", temperature_K=300.0, debye_temp_K=225.0, orders=6)
             m_s_kt = _rp_and_r(phi_sb, i_kt_s, y_sb, input_kind="intensity", vi=10.0)
@@ -488,16 +511,16 @@ def main() -> int:
                 }
                 for stk in ("hcp", "fcc")
             },
-            "notes": f"r=6.5 A, unpolarized (light_theta=0), uniform T_D=225 K, z_surf=0.0, plotted on shared [0,1] min-max scale (exp is bg-subtracted [0,1]), best={best_stk}",
+            "notes": f"R=6.5 A (N={int(cl_sb.n_atoms)}, dilute substitutional Sb, dz_Sb=+0.05 A, V0=10.5 eV), theta=40 deg, unpolarized (light_theta=0), uniform T_D=225 K, z_surf=0.0, plotted on shared [0,1] min-max scale (exp is bg-subtracted [0,1]), best={best_stk}",
         }
 
-        # 4. CO/Fe(001) C 1s / O 1s polar XPD ratio (Saiki 1989, cofe_big/case.json: z_C=0.2169, tau=53.19, N=15, z_surf=-z_C)
-        print("[Exp] 4/4 CO/Fe(001) C 1s / O 1s polar XPD ratio (Saiki 1989, 1202 eV)...", flush=True)
+        # 4. CO/Fe(001) C 1s / O 1s polar XPD ratio (Saiki 1989: tau=55+-2 deg, converged N>=150, l_max=16)
+        print("[Exp] 4/4 CO/Fe(001) C 1s / O 1s polar XPD ratio (Saiki 1989, 1202 eV, converged N>=150, l_max=16)...", flush=True)
         raw_fe = np.loadtxt(DATA_COFE_TXT)
         m_pos = raw_fe[:, 0] >= 0.0
         th_fe = raw_fe[m_pos, 0][::2]
         y_fe = raw_fe[m_pos, 1][::2]
-        cl_fe = _build_cofe001(tau_deg=53.19, l_max=12, radius_A=4.5, z_c=0.2169)
+        cl_fe = _build_cofe001(tau_deg=55.0, l_max=16, radius_A=10.0, z_c=0.22)
         imfp_fe = float(tpp2m_imfp_A(1202.0, material="Fe"))
         i_kt_c, t_kt_c = _run_korringa_taris(
             cl_fe, np.array([1202.0]), th_fe, np.zeros_like(th_fe), imfp_fe,
@@ -544,10 +567,18 @@ def main() -> int:
             "exp": c_fe_exp.tolist(), "taris": c_fe_kt.tolist(), "edac": c_fe_ed.tolist(),
             "taris_vs_exp": m_fe_kt, "edac_vs_exp": m_fe_ed, "taris_vs_edac": m_fe_cc,
             "wall_ms": {"taris": t_kt_fe, "edac": t_ed_fe},
-            "notes": "cofe_big/case.json geometry: z_C=0.2169 A, tau=53.19 deg, d_CO=1.15 A, z_surf=-0.2169 A (Fe plane, no vacuum slab above CO), uniform T_D=470 K, rotating-sample goniometer (light_theta=55 deg), EDAC uniform-to-exp theta interp",
+            "notes": "Saiki 1989 literature tilt tau=55 deg, z_C=0.22 A, d_CO=1.15 A, converged R=10.0 A multi-layer Fe(001) hemisphere (N>=150, l_max=16), z_surf=-0.22 A, uniform T_D=470 K, rotating-sample goniometer (light_theta=55 deg)",
         }
 
     (_OUT_DIR / "experimental_grounded.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
+    final_eg = _SCRIPT_DIR / "final_v050" / "experimental_grounded.json"
+    if final_eg.exists():
+        merged = json.loads(final_eg.read_text(encoding="utf-8"))
+        merged["timestamp_utc"] = out["timestamp_utc"]
+        merged.setdefault("systems", {}).update(out["systems"])
+        final_eg.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    elif final_eg.parent.exists():
+        final_eg.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
     # Plot 2x2 comparison figure
     import matplotlib

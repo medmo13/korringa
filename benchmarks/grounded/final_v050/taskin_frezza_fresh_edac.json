@@ -1,0 +1,165 @@
+{
+  "edac_binary": ".cache/ref_codes/edac/edac",
+  "normalization": "Taskin: log-space background subtraction chi=I-I0_log (sigma=10\u00b0); Frezza: 50/50 0\u00b0+60\u00b0 twin + ring-mean subtraction chi=I-mean_phi(I)",
+  "taskin_s2": {
+    "edac_info": {
+      "n_atoms": 406,
+      "emitter": "Fe",
+      "core_level": "2p",
+      "ek_eV": 840.0,
+      "l_max": 12,
+      "V0_eV": 14.0,
+      "imfp_A": 12.5,
+      "orders": 5,
+      "window_deg": 2.0,
+      "dipole_norm": "exact 1-atom EDAC bare I0_fixed(theta) divided out",
+      "twin_60": false,
+      "chi_mode": "sub_log",
+      "n_angles_wedge": 1890,
+      "wall_s": 93.03
+    },
+    "vs_pub_edac": {
+      "r": 0.9715,
+      "rot_deg": 179.0
+    },
+    "vs_pub_edac_0_80": {
+      "r": 0.9715,
+      "rot_deg": 89.0
+    },
+    "vs_pub_edac_rim_60_80": {
+      "r": 0.9414,
+      "rot_deg": 89.0
+    },
+    "vs_exp": {
+      "r": 0.7318,
+      "rot_deg": 179.0
+    },
+    "korringa_vs_fresh_edac": {
+      "r": 0.9804,
+      "rot_deg": 90.0
+    },
+    "korringa_wall_s": 1.8,
+    "korringa_vs_exp": {
+      "r": 0.7064,
+      "rot_deg": 89.0
+    },
+    "korringa_vs_pub": {
+      "r": 0.9725,
+      "rot_deg": 89.0
+    },
+    "pub_edac_vs_exp": {
+      "r": 0.7055,
+      "rot_deg": 89.0
+    },
+    "stats": {
+      "pub_th0": 0.703,
+      "pub_th78_mean": 0.006,
+      "pub_th78_std": 0.098,
+      "fedac_th0": 0.513,
+      "fedac_th78_mean": -0.086,
+      "fedac_th78_std": 0.112
+    }
+  },
+  "taskin_s6": {
+    "edac_info": {
+      "n_atoms": 530,
+      "emitter": "Fe",
+      "core_level": "2p",
+      "ek_eV": 840.0,
+      "l_max": 12,
+      "V0_eV": 14.0,
+      "imfp_A": 12.5,
+      "orders": 5,
+      "window_deg": 2.0,
+      "dipole_norm": "exact 1-atom EDAC bare I0_fixed(theta) divided out",
+      "twin_60": false,
+      "chi_mode": "sub_log",
+      "n_angles_wedge": 1890,
+      "wall_s": 163.88
+    },
+    "vs_pub_edac": {
+      "r": 0.9613,
+      "rot_deg": 271.0
+    },
+    "vs_pub_edac_0_80": {
+      "r": 0.9701,
+      "rot_deg": 271.0
+    },
+    "vs_pub_edac_rim_60_80": {
+      "r": 0.7687,
+      "rot_deg": 271.0
+    },
+    "vs_exp": {
+      "r": 0.7183,
+      "rot_deg": 91.0
+    },
+    "korringa_vs_fresh_edac": {
+      "r": 0.9761,
+      "rot_deg": 0.0
+    },
+    "korringa_wall_s": 1.42,
+    "korringa_vs_exp": {
+      "r": 0.715,
+      "rot_deg": 1.0
+    },
+    "korringa_vs_pub": {
+      "r": 0.9643,
+      "rot_deg": 1.0
+    },
+    "pub_edac_vs_exp": {
+      "r": 0.7014,
+      "rot_deg": 0.0
+    },
+    "stats": {
+      "pub_th0": 1.014,
+      "pub_th78_mean": 0.024,
+      "pub_th78_std": 0.04,
+      "fedac_th0": 0.917,
+      "fedac_th78_mean": -0.057,
+      "fedac_th78_std": 0.041
+    }
+  },
+  "frezza_sn3d": {
+    "edac_info": {
+      "n_atoms": 167,
+      "emitter": "Sn",
+      "core_level": "3d",
+      "ek_eV": 1001.6,
+      "l_max": 14,
+      "V0_eV": 12.0,
+      "imfp_A": 14.0,
+      "orders": 6,
+      "window_deg": 1.5,
+      "dipole_norm": "exact 1-atom EDAC bare I0_fixed(theta) divided out",
+      "twin_60": true,
+      "chi_mode": "sub_ring_mean",
+      "n_angles_wedge": 1080,
+      "wall_s": 88.11
+    },
+    "vs_pub_edac": {
+      "r": 0.8755,
+      "rot_deg": 90.0
+    },
+    "vs_exp": {
+      "r": 0.6663,
+      "rot_deg": 91.0
+    },
+    "korringa_vs_fresh_edac": {
+      "r": 0.969,
+      "rot_deg": 240.0
+    },
+    "korringa_wall_s": 0.44,
+    "korringa_vs_exp": {
+      "r": 0.5925,
+      "rot_deg": 31.0
+    },
+    "korringa_vs_pub": {
+      "r": 0.8457,
+      "rot_deg": 330.0
+    },
+    "pub_edac_vs_exp": {
+      "r": 0.7093,
+      "rot_deg": 300.0
+    }
+  }
+}

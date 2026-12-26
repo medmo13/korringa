@@ -70,24 +70,50 @@ def wiscombe_l_eff(k_bohr_inv: float, r_mt_bohr: float, cap: int = 32) -> int:
     return int(max(4, min(cap, math.ceil(x + 3.5 * (x ** (1.0 / 3.0))) + 2)))
 
 
-def audit_optical_theorem(t_vals: np.ndarray, tol: float = 1e-10) -> float:
-    """Check unitarity/optical-theorem inequality for ``t_l = (S_l - 1)/(2i)``.
+def audit_optical_theorem(
+    t_vals: np.ndarray,
+    tol: float = 1e-10,
+    *,
+    convention: str = "standard",
+    k_tilde: np.ndarray | complex | None = None,
+    r_mt_A: float = 1.35,
+) -> float:
+    """Check passive optical-theorem / S-matrix unitarity inequality ``|S_l| <= 1``.
 
-    For an absorptive optical potential (``Im(delta_l) >= 0``, ``|S_l| <= 1``),
-    ``Im(t_l) - |t_l|^2 = (1 - |S_l|^2) / 4 >= 0``, i.e. ``Im(t_l) >= |t_l|^2``.
-    Returns max violation ``max(0, |t_l|^2 - Im(t_l) - tol)`` (auto-detecting the
-    conjugate sign convention when ``mean(Im(t)) < 0``).
+    In the standard partial-wave convention ``t_l = (S_l - 1) / (2i) = exp(i*delta_l)*sin(delta_l)``,
+    an absorptive optical potential (``Im(delta_l) >= 0``) satisfies ``|S_l|^2 = |1 + 2i*t_l|^2 <= 1``,
+    equivalently ``|t_l|^2 - Im(t_l) <= 0`` (with equality for elastic real ``delta_l`` and
+    ``t_l = +0.5i`` at the passive total-absorption limit ``S_l = 0``).
+
+    In Korringa's dimensionless solver convention ``t_l^Kor = i * t_l = (S_l - 1) / 2``,
+    passivity reads ``|t_l^Kor|^2 + Re(t_l^Kor) <= 0`` (pass ``convention='korringa'``).
+
+    When phase shifts are matched at ``r_mt_A`` against an already-damped complex interstitial
+    wavevector ``k_tilde`` (``Im(k_tilde) > 0``), local vs. interstitial damping allows passive
+    slack ``(|exp(2*Im(k_tilde)*r_mt_A)|^2 - 1) / 4``.
     """
     arr = np.asarray(t_vals, dtype=np.complex128)
     if arr.size == 0:
         return 0.0
     t2 = np.abs(arr) ** 2
-    im = np.imag(arr)
-    if float(np.mean(im)) >= 0.0:
-        viol = float(np.max(np.maximum(0.0, t2 - im - tol)))
+    conv = str(convention).strip().lower()
+    if conv in ("korringa", "dimensionless"):
+        dissip = -np.real(arr)
+    elif conv in ("standard", "std"):
+        dissip = np.imag(arr)
     else:
-        viol = float(np.max(np.maximum(0.0, t2 + im - tol)))
-    return viol
+        raise ValueError(f"Unknown audit_optical_theorem convention={convention!r}")
+
+    slack: float | np.ndarray = 0.0
+    if k_tilde is not None:
+        k_im = np.maximum(0.0, np.imag(np.asarray(k_tilde, dtype=np.complex128)))
+        s_vec = 0.25 * (np.exp(4.0 * k_im * max(0.1, float(r_mt_A))) - 1.0)
+        if s_vec.ndim == 1 and arr.ndim >= 2 and s_vec.shape[0] == arr.shape[0]:
+            slack = s_vec.reshape((s_vec.shape[0],) + (1,) * (arr.ndim - 1))
+        else:
+            slack = float(np.max(s_vec)) if s_vec.size > 0 else 0.0
+
+    return float(np.max(np.maximum(0.0, t2 - dissip - slack - float(tol))))
 
 
 def chebyshev_lobatto_nodes(a: float, b: float, n: int) -> np.ndarray:
@@ -359,6 +385,17 @@ def run_workflow(
     )
 
     cap = capture if capture is not None else Capture()
+    spec_tok = str(probe.spectroscopy or "PED").strip().upper()
+    if spec_tok not in ("PED", "XPD", "PHD", "EXAFS"):
+        raise ValueError(
+            f"Unsupported Probe.spectroscopy={probe.spectroscopy!r}; "
+            "supported modes are 'PED', 'XPD', 'PhD', and 'EXAFS' (K-edge)."
+        )
+    if spec_tok == "EXAFS" and str(probe.core_level).strip().lower() not in ("1s", "2s", "3s", "4s", "k", "s"):
+        raise ValueError(
+            f"Probe(spectroscopy='EXAFS') currently supports s-shell / K-edge initial states, "
+            f"got core_level={probe.core_level!r}."
+        )
     cluster = _resolve_cluster(sample, probe)
     energies = np.atleast_1d(np.asarray(probe.energies_ev, dtype=np.float64)).ravel()
     if energies.size == 0:
@@ -427,7 +464,13 @@ def run_workflow(
     pot_backend_used = engine.potential_backend
     if str(engine.potential_backend).strip().lower() == "taris":
         try:
-            import taris  # type: ignore[import-not-found]
+            try:
+                import taris  # type: ignore[import-not-found]
+            except ModuleNotFoundError:
+                _tp = Path(__file__).resolve().parents[2] / "extern" / "taris" / "python"
+                if (_tp / "taris" / "__init__.py").is_file() and str(_tp) not in sys.path:
+                    sys.path.insert(0, str(_tp))
+                import taris  # type: ignore[import-not-found]
             from . import from_taris
             from .crystal import Cluster as _Cluster
 
@@ -524,49 +567,68 @@ def run_workflow(
     if cap.amplitudes:
         post_cfg.store_detector_amps = True
 
-    sim = Simulation(
-        cluster,
-        external_phases=ext_phases,
-        potential_config=pot_cfg,
-        propagator_config=prop_cfg,
-        solver_config=solv_cfg,
-        post_config=post_cfg,
-    )
-    scan_tok = str(probe.scan_type or "custom").strip().lower()
-    g_shape = tuple(int(x) for x in probe.grid_shape) if probe.grid_shape is not None else None
-    doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
     all_timings: list[dict[str, Any]] = []
-    if len(doms) > 1 or (len(doms) == 1 and abs(doms[0]) > 1e-9):
-        res_acc = None
-        i_sum = None
-        i0_sum = None
-        base_pol_phi = float(post_cfg.pol_phi_deg)
-        is_fixed_lin = str(post_cfg.pol_mode).lower() == "fixed_linear" and bool(post_cfg.fixed_crystal)
-        for d_deg in doms:
-            run_kw: dict[str, Any] = {"scan_type": scan_tok, "grid_shape": g_shape}
-            if is_fixed_lin:
-                run_kw["pol_phi_deg"] = (base_pol_phi + d_deg) % 360.0
-            r_d = sim.run(energies, th, (ph + d_deg) % 360.0, **run_kw)
-            if getattr(r_d, "timings", None):
-                all_timings.extend(dict(t) for t in r_d.timings)
-            if res_acc is None:
-                res_acc = r_d
-                i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
-                i0_sum = np.asarray(r_d.intensity_direct, dtype=np.float64).copy()
-            else:
-                i_sum += np.asarray(r_d.intensity, dtype=np.float64)
-                i0_sum += np.asarray(r_d.intensity_direct, dtype=np.float64)
-        assert res_acc is not None and i_sum is not None and i0_sum is not None
-        res_acc.intensity = i_sum / float(len(doms))
-        res_acc.intensity_direct = i0_sum / float(len(doms))
-        valid_d = np.isfinite(res_acc.intensity_direct) & (np.abs(res_acc.intensity_direct) > 1e-30)
-        res_acc.chi = np.zeros_like(res_acc.intensity, dtype=np.float64)
-        np.divide(res_acc.intensity - res_acc.intensity_direct, res_acc.intensity_direct, out=res_acc.chi, where=valid_d)
-        res = res_acc
+    if spec_tok == "EXAFS":
+        from .exafs import compute_k_edge_exafs
+
+        full_ms_exafs = str(_normalize_method(engine.method)).strip().lower() not in (
+            "ss",
+            "single_scattering",
+            "singlescattering",
+        )
+        res = compute_k_edge_exafs(
+            cluster,
+            ext_phases,
+            energies_eV=energies,
+            full_ms=full_ms_exafs,
+            potential_config=pot_cfg,
+            propagator_config=prop_cfg,
+            solver_config=solv_cfg,
+        )
+        all_timings.extend(dict(t) for t in getattr(res, "timings", ()))
     else:
-        res = sim.run(energies, th, ph, scan_type=scan_tok, grid_shape=g_shape)
-        if getattr(res, "timings", None):
-            all_timings.extend(dict(t) for t in res.timings)
+        sim = Simulation(
+            cluster,
+            external_phases=ext_phases,
+            potential_config=pot_cfg,
+            propagator_config=prop_cfg,
+            solver_config=solv_cfg,
+            post_config=post_cfg,
+        )
+        scan_tok = str(probe.scan_type or "custom").strip().lower()
+        g_shape = tuple(int(x) for x in probe.grid_shape) if probe.grid_shape is not None else None
+        doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
+        if len(doms) > 1 or (len(doms) == 1 and abs(doms[0]) > 1e-9):
+            res_acc = None
+            i_sum = None
+            i0_sum = None
+            base_pol_phi = float(post_cfg.pol_phi_deg)
+            is_fixed_lin = str(post_cfg.pol_mode).lower() == "fixed_linear" and bool(post_cfg.fixed_crystal)
+            for d_deg in doms:
+                run_kw: dict[str, Any] = {"scan_type": scan_tok, "grid_shape": g_shape}
+                if is_fixed_lin:
+                    run_kw["pol_phi_deg"] = (base_pol_phi + d_deg) % 360.0
+                r_d = sim.run(energies, th, (ph + d_deg) % 360.0, **run_kw)
+                if getattr(r_d, "timings", None):
+                    all_timings.extend(dict(t) for t in r_d.timings)
+                if res_acc is None:
+                    res_acc = r_d
+                    i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
+                    i0_sum = np.asarray(r_d.intensity_direct, dtype=np.float64).copy()
+                else:
+                    i_sum += np.asarray(r_d.intensity, dtype=np.float64)
+                    i0_sum += np.asarray(r_d.intensity_direct, dtype=np.float64)
+            assert res_acc is not None and i_sum is not None and i0_sum is not None
+            res_acc.intensity = i_sum / float(len(doms))
+            res_acc.intensity_direct = i0_sum / float(len(doms))
+            valid_d = np.isfinite(res_acc.intensity_direct) & (np.abs(res_acc.intensity_direct) > 1e-30)
+            res_acc.chi = np.zeros_like(res_acc.intensity, dtype=np.float64)
+            np.divide(res_acc.intensity - res_acc.intensity_direct, res_acc.intensity_direct, out=res_acc.chi, where=valid_d)
+            res = res_acc
+        else:
+            res = sim.run(energies, th, ph, scan_type=scan_tok, grid_shape=g_shape)
+            if getattr(res, "timings", None):
+                all_timings.extend(dict(t) for t in res.timings)
     t0 = dict(all_timings[0]) if all_timings else {}
 
     # Real Capture materialization (RAM dict + optional disk artifacts)
@@ -583,6 +645,9 @@ def run_workflow(
                 captured_shapes[attr] = str(tuple(a_np.shape))
 
     t_vals_for_audit = None
+    k_tilde_for_audit = None
+    if isinstance(ext_phases, dict) and "k_tilde" in ext_phases:
+        k_tilde_for_audit = np.asarray(ext_phases["k_tilde"], dtype=np.complex128)
     if isinstance(ext_phases, dict) and "delta_l" in ext_phases:
         dl = np.asarray(ext_phases["delta_l"], dtype=np.complex128)
         t_vals_for_audit = np.exp(1j * dl) * np.sin(dl)
@@ -677,7 +742,11 @@ def run_workflow(
         im_arr = np.asarray(ext_phases["imfp_A"], dtype=np.float64).ravel()
         if im_arr.size > 0 and np.all(np.isfinite(im_arr)):
             imfp_val = float(np.mean(im_arr))
-    opt_viol = audit_optical_theorem(t_vals_for_audit) if t_vals_for_audit is not None else None
+    opt_viol = (
+        audit_optical_theorem(t_vals_for_audit, k_tilde=k_tilde_for_audit)
+        if t_vals_for_audit is not None
+        else None
+    )
     extra_scattering = {
         "n_prototypes": n_protos,
         "v0_ev": float(cluster.V0_eV),

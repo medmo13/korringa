@@ -9,6 +9,10 @@ window) and certified cluster builder from this module.
 
 from __future__ import annotations
 
+import os as _os
+_EXT = _os.environ.get("KORRINGA_EXT_ROOT", str(__import__("pathlib").Path(__file__).resolve().parent / "data")) + "/"
+_ART = _os.environ.get("KORRINGA_ART_DIR", str(__import__("pathlib").Path(__file__).resolve().parent / "final_v050"))
+
 import math
 from pathlib import Path
 import sys
@@ -34,7 +38,7 @@ from korringa.verify import (
     verify_cluster,
 )
 
-_HBNNI_ZIP = Path("/home/mohammed/Desktop/REAL-WORK/hbnni-data.zip")
+_HBNNI_ZIP = Path(_EXT + "hbnni-data.zip")
 
 
 # ---------------------------------------------------------------------------

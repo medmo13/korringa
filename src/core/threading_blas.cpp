@@ -128,6 +128,12 @@ void set_blas_num_threads(int n_threads) noexcept {
 }
 
 SingleThreadBlasGuard::SingleThreadBlasGuard() noexcept {
+#ifdef _OPENMP
+    if (omp_in_parallel()) {
+        // Never mutate global OpenBLAS/MKL thread pools from inside an active OpenMP worker team.
+        return;
+    }
+#endif
     std::lock_guard<std::mutex> lk(g_blas_guard_mtx);
     if (g_blas_guard_depth == 0) {
         g_saved_blas_status = query_blas_threads();

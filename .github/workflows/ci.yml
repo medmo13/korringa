@@ -35,12 +35,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libopenblas-dev liblapack-dev
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install numpy pytest ruff
       - run: ruff check python/korringa tests/
-      - run: python -c "import sys; sys.path.insert(0, 'python'); import korringa; print(korringa.__version__)"
+      - name: Build CPU extension & bundled libtaris
+        run: |
+          cmake --preset cpu-release
+          cmake --build --preset cpu-release -j$(nproc)
+          cp build/cpu-release/_korringa.so python/korringa/_korringa.so
+      - name: Run full pytest suite (default env, OPENBLAS_NUM_THREADS unset)
+        run: PYTHONPATH=python:extern/taris/python pytest -q tests/
 
   lean4-proofs:
     runs-on: ubuntu-latest

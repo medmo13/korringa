@@ -220,23 +220,28 @@ def check_benchmark_matrix(contract: Dict[str, Any]) -> Dict[str, Any]:
     findings: List[Dict[str, str]] = []
 
     scaling_path = _REPO_ROOT / bc.get("scaling_json", "benchmarks/grounded/final_v050/solver_scaling.json")
+    stress_path = _REPO_ROOT / bc.get("stress_json", "benchmarks/grounded/final_v050/solver_stress_35eV_and_fmm.json")
     present_solvers: set[str] = set()
     max_n = 0
     min_ek = float("inf")
     if not scaling_path.is_file():
         findings.append({"kind": "missing_scaling_json", "detail": str(scaling_path.relative_to(_REPO_ROOT))})
     else:
-        data = json.loads(_read_text(scaling_path))
-        rows = data.get("rows", [])
-        for r in rows:
-            if r.get("status") == "ok":
-                present_solvers.add(str(r.get("solver", "")))
-                n_val = int(r.get("n_atoms", 0) or 0)
-                if n_val > max_n:
-                    max_n = n_val
-                ek_val = r.get("ek_eV") or r.get("energy_eV") or data.get("ek_eV")
-                if ek_val is not None:
-                    min_ek = min(min_ek, float(ek_val))
+        json_sources = [scaling_path]
+        if stress_path.is_file() and stress_path != scaling_path:
+            json_sources.append(stress_path)
+        for src_p in json_sources:
+            data = json.loads(_read_text(src_p))
+            rows = data.get("rows", [])
+            for r in rows:
+                if r.get("status") == "ok":
+                    present_solvers.add(str(r.get("solver", "")))
+                    n_val = int(r.get("n_atoms", 0) or 0)
+                    if n_val > max_n:
+                        max_n = n_val
+                    ek_val = r.get("ek_eV") or r.get("energy_eV") or data.get("ek_eV")
+                    if ek_val is not None:
+                        min_ek = min(min_ek, float(ek_val))
 
         req_map = bc.get("required_solvers_v050") or {}
         missing_solvers = []

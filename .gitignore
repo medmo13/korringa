@@ -5,6 +5,7 @@ paper/
 build/
 obj_cpu/
 *.so
+*.so.*
 *.o
 *.a
 *.pyd
@@ -39,4 +40,7 @@ benchmarks/grounded/full_suite/
 benchmarks/grounded/interchange_study/
 benchmarks/grounded/msspec_feff_parity/
 benchmarks/grounded/row01_cu111_1s_oblique/
-benchmarks/grounded/final_v050/
+benchmarks/grounded/final_v050/*
+!benchmarks/grounded/final_v050/*.json
+!benchmarks/grounded/final_v050/*.csv
+!benchmarks/grounded/final_v050/*.npz
