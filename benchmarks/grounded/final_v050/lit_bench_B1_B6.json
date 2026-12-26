@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-22T18:08:27.839263+00:00",
-  "edac_binary": "/home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/.cache/ref_codes/edac/edac_fast",
+  "edac_binary": ".cache/ref_codes/edac/edac_fast",
   "msspec_mi_env": {
     "OMP_NUM_THREADS": "14",
     "OPENBLAS_NUM_THREADS": "14"

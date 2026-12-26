@@ -137,7 +137,13 @@ def _run_korringa(
         prec_used = str(tel.get("precision_used", precision))
         return np.asarray(res.intensity, dtype=np.float64).ravel(), wall_ms, vram_mb, iters, "ok", dev_used, prec_used
     except Exception as exc:
-        return None, 0.0, 0.0, -1, f"err:{type(exc).__name__}:{str(exc)[:80]}", device, precision
+        msg = str(exc).replace(str(_REPO_ROOT), "<repo>").replace("/home/mohammed", "<user>")
+        low_m = msg.lower()
+        if "out of memory" in low_m or "cudaerrorMemoryAllocation".lower() in low_m or "vram" in low_m:
+            clean_st = "oom_4gb_vram"
+        else:
+            clean_st = f"err:{type(exc).__name__}:{msg[:80]}"
+        return None, 0.0, 0.0, -1, clean_st, device, precision
 
 
 def _run_mscd_v137() -> Optional[Dict[str, Any]]:
@@ -403,10 +409,14 @@ def main() -> int:
             cl_th.to_taris(), kinetic_energy=[150.0], level="2p",
         )
         _, pt_th = kp.from_taris((cl_th, t_res_th), v0_eV=10.5, imfp_A=imfp)
-        arr_br, w_br, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="brouder_debye", temp_k=300.0)
+        arr_br, w_br, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="brouder", temp_k=300.0)
         arr_cd, w_cd, *_ = _run_korringa(cl_th, pt_th, 150.0, th, ph, imfp, "dense_lu", "cpu", "fp64", thermal_model="correlated_debye_edge", temp_k=300.0)
         rp_bc, r_bc = _compare_rp_r(th, arr_cd, arr_br) if (arr_cd is not None and arr_br is not None) else (float("nan"), float("nan"))
-        mc_res = thermal_mc.run_mc_frozen_phonon(cl_th, 150.0, th, ph, n_samples=8, seed=42, external_phases=pt_th)
+        mc_res = thermal_mc.run_mc_frozen_phonon(
+            cl_th, [150.0], th, ph,
+            mc_config=thermal_mc.MonteCarloThermalConfig(n_configs=8, seed=42),
+            external_phases=pt_th,
+        )
         mc_i = np.asarray(mc_res.intensity, dtype=np.float64).ravel() if hasattr(mc_res, "intensity") else np.asarray(mc_res.get("intensity", []), dtype=np.float64).ravel()
         rp_bm, r_bm = _compare_rp_r(th, mc_i, arr_br) if (mc_i.size == th.size and arr_br is not None) else (float("nan"), float("nan"))
         th_audit.update({
@@ -419,7 +429,8 @@ def main() -> int:
             "status": "ok",
         })
     except Exception as exc:
-        th_audit.update({"status": f"err:{type(exc).__name__}:{str(exc)[:100]}"})
+        msg_t = str(exc).replace(str(_REPO_ROOT), "<repo>").replace("/home/mohammed", "<user>")
+        th_audit.update({"status": f"err:{type(exc).__name__}:{msg_t[:100]}"})
     (_OUT_DIR / "thermal_audit.json").write_text(json.dumps(th_audit, indent=2), encoding="utf-8")
     print(f"[Wave C] Thermal audit: {th_audit}", flush=True)
 

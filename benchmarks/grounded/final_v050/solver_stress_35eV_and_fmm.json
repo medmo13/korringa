@@ -1,6 +1,6 @@
 {
   "generated_at": "2026-12-26T00:09:11.739307",
-  "commit": "77729ea",
+  "commit": "cb0552a",
   "ek_eV": 150.0,
   "l_max": 6,
   "imfp_A": 5.5,
@@ -33,8 +33,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -54,8 +54,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -75,8 +75,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -96,8 +96,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -117,8 +117,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -138,8 +138,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -159,8 +159,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -180,8 +180,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -201,8 +201,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -222,8 +222,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -243,8 +243,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -264,8 +264,8 @@
       "iters": -1,
       "rss_mb": 0.0,
       "vram_mb": 0.0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "ref_solver": "peer_mt",
       "status": "ok",
       "propagator": "peer"
@@ -283,8 +283,8 @@
       "vram_mb": 1118.9,
       "rss_mb": 445.8,
       "iters": 0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -742,8 +742,8 @@
       "vram_mb": 1376.0,
       "rss_mb": 613.7,
       "iters": 0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -1201,8 +1201,8 @@
       "vram_mb": 1236.9,
       "rss_mb": 747.8,
       "iters": 0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -1660,8 +1660,8 @@
       "vram_mb": 1373.8,
       "rss_mb": 1089.7,
       "iters": 0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -2034,8 +2034,8 @@
       "vram_mb": 1242.9,
       "rss_mb": 1721.5,
       "iters": 0,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -2221,8 +2221,8 @@
       "vram_mb": 1588.0,
       "rss_mb": 3516.9,
       "iters": 47,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -2578,8 +2578,8 @@
       "vram_mb": 1592.0,
       "rss_mb": 5528.5,
       "iters": 54,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
       "status": "ok"
     },
     {
@@ -2595,9 +2595,9 @@
       "vram_mb": 0.0,
       "rss_mb": 5528.5,
       "iters": -1,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
-      "status": "err:RuntimeError:CUDA error at /home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/src/cuda"
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
+      "status": "oom_4gb_vram"
     },
     {
       "n_atoms": 5000,
@@ -2612,9 +2612,9 @@
       "vram_mb": 0.0,
       "rss_mb": 5528.5,
       "iters": -1,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
-      "status": "err:RuntimeError:CUDA error at /home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/src/cuda"
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
+      "status": "oom_4gb_vram"
     },
     {
       "n_atoms": 10000,
@@ -2629,9 +2629,9 @@
       "vram_mb": 0.0,
       "rss_mb": 5528.5,
       "iters": -1,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
-      "status": "err:RuntimeError:CUDA error at /home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/src/cuda"
+      "rp_vs_ref": null,
+      "r_vs_ref": null,
+      "status": "oom_4gb_vram"
     },
     {
       "n_atoms": 40,
@@ -2725,15 +2725,15 @@
       "solver": "korringa_cuda_block_pcocr_mixed",
       "method": "block_pcocr",
       "propagator": "pair_rtr",
-      "device": "cuda",
-      "precision": "mixed_fp32_fp64",
-      "wall_ms": 0.0,
-      "vram_mb": 0.0,
+      "device": "CPU",
+      "precision": "FP64",
+      "wall_ms": 129.74,
+      "vram_mb": 872.6,
       "rss_mb": 5528.5,
-      "iters": -1,
-      "rp_vs_ref": NaN,
-      "r_vs_ref": NaN,
-      "status": "err:RuntimeError:CUDA error at /home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/src/cuda"
+      "iters": 20,
+      "rp_vs_ref": 5.2509498587639366e-17,
+      "r_vs_ref": 1.0,
+      "status": "ok"
     },
     {
       "n_atoms": 40,

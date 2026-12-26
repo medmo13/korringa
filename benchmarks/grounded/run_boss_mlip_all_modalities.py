@@ -1029,10 +1029,14 @@ def _pp(p: Any) -> str:
     if p is None:
         return "n/a"
     if len(p) == 1:
-        return f"{p[0]:.3f}"
+        v0 = float(p[0])
+        return f"{v0:.2f}" if abs(v0) >= 10.0 else f"{v0:.3f}"
     if p[1] is None:
-        return f"{p[0]:.1f}±2, --"
-    return f"{p[0]:.2f}, {p[1]:.2f}"
+        return f"{float(p[0]):.0f}±2, --"
+    a, b = float(p[0]), float(p[1])
+    fa = f"{a:.2f}" if abs(a) >= 10.0 else f"{a:.3f}"
+    fb = f"{b:.2f}" if abs(b) >= 10.0 else f"{b:.3f}"
+    return f"{fa}, {fb}"
 
 
 def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
@@ -1210,13 +1214,16 @@ def build_and_plot_8systems_master(res_5: dict[str, Any]) -> dict[str, Any]:
     ax_b.bar(x - bw3, np.minimum(em_v, cap), width=bw3, color="#f59e0b", edgecolor="#0f172a", lw=0.45, label="MACE-D3 only")
     ax_b.bar(x, np.minimum(ee_v, cap), width=bw3, color="#2563eb", edgecolor="#0f172a", lw=0.45, label="XPD/PhD only")
     ax_b.bar(x + bw3, np.minimum(ej_v, cap), width=bw3, color="#16a34a", edgecolor="#0f172a", lw=0.45, label="XPD/PhD + MACE-D3")
+    def _pct_lbl(v: float) -> str:
+        return f"{v:.1f}%" if 99.0 < v < 100.0 else f"{v:.0f}%"
+
     for i in range(len(rows)):
         if ee_v[i] > cap:
-            ax_b.text(x[i], cap - 2.0, f"{ee_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
+            ax_b.text(x[i], cap - 2.0, _pct_lbl(ee_v[i]), ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
         if em_v[i] > cap:
-            ax_b.text(x[i] - bw3, cap - 2.0, f"{em_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="#0f172a", fontweight="bold")
+            ax_b.text(x[i] - bw3, cap - 2.0, _pct_lbl(em_v[i]), ha="center", va="top", rotation=90, fontsize=6.0, color="#0f172a", fontweight="bold")
         if ej_v[i] > cap:
-            ax_b.text(x[i] + bw3, cap - 2.0, f"{ej_v[i]:.0f}%", ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
+            ax_b.text(x[i] + bw3, cap - 2.0, _pct_lbl(ej_v[i]), ha="center", va="top", rotation=90, fontsize=6.0, color="white", fontweight="bold")
     ax_b.set_xticks(x); ax_b.set_xticklabels(labels, fontsize=6.4)
     ax_b.set_ylim(0.0, 74.0)
     ax_b.set_ylabel("Mean |p − p_lit| / |p_lit| (%)", fontsize=8.2)

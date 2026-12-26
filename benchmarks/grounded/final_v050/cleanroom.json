@@ -1,6 +1,6 @@
 {
   "passed": true,
-  "repo_root": "/home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa",
+  "repo_root": ".",
   "checks": {
     "licenses": {
       "passed": true,

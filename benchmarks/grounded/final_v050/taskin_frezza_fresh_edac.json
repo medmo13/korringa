@@ -1,5 +1,5 @@
 {
-  "edac_binary": "/home/mohammed/Desktop/REAL-WORK/MY_OWN_PES_CODE/korringa/.cache/ref_codes/edac/edac",
+  "edac_binary": ".cache/ref_codes/edac/edac",
   "normalization": "Taskin: log-space background subtraction chi=I-I0_log (sigma=10\u00b0); Frezza: 50/50 0\u00b0+60\u00b0 twin + ring-mean subtraction chi=I-mean_phi(I)",
   "taskin_s2": {
     "edac_info": {
