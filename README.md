@@ -123,7 +123,7 @@ Comparison of `korringa` GPU `FmmOctree` against four experimental XPD datasets,
 | **h-BN/Rh(111)** 3.2 nm moiré (de Lima 2020) | `1,000`, `l=9` | `1−R_SI = 0.790` (wire), `0.768` (pore) | `z_pore = 2.212 Å`, `z_wire = 2.927 Å` | `1.86` vs `149.0 GiB` (`80.0×`) |
 | **Fe₃O₄(001)** `S-2` as-grown (Taskin 2023) | `406`, `l=12` | `r = +0.723` *(lit. `+0.706`)* | `EDAC` `+0.980` · `51.7×` (`93.0→1.80 s`) | `FmmOctree` GPU |
 | **Fe₃O₄(001)** `S-4/S-6` annealed (Taskin 2023) | `530`, `l=12` | `r = +0.721` *(lit. `+0.701`)* | `EDAC` `+0.976` · `115.4×` (`163.9→1.42 s`) | `FmmOctree` GPU |
-| **β-SnSe/Au(111)** `Sn 3d` (Frezza 2023) | `167`, `l=14` | `r = +0.711` *(lit. `+0.709`)* | `EDAC` `+0.969` · `200.2×` (`88.1→0.44 s`) | `FmmOctree` GPU |
+| **β-SnSe/Au(111)** `Sn 3d` (Frezza 2023) | `167`, `l=14` | `r = +0.712` *(lit. `+0.709`)* | `EDAC` `+0.969` · `200.2×` (`88.1→0.44 s`) | `FmmOctree` GPU |
 | **BLG/SiC(0001)** `C 1s` (Razado-Colambo 2018) | `403→1,514` | `r = +0.932` *(5-polar)* | `θ=37.5°` `r = +0.917` (`2.0–11.1 s`) | `1.06` vs `500.1 GiB` (`472.5×`) |
 
 Summary data: `benchmarks/grounded/final_v050/modern_3papers_unified_summary.json` (built by `benchmarks/grounded/build_modern_3papers_summary.py`).

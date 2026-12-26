@@ -620,6 +620,8 @@ def main() -> None:
     import sys
     if "--replot" in sys.argv:
         data = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+        plot_figure(data)
+        render_optimized_clusters(data)
         render_before_after_structures(data)
         return
     print("=== Phase 2: BOSS-Coupled Structure Determination Benchmarks ===", flush=True)
