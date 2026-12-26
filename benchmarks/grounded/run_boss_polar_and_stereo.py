@@ -398,7 +398,8 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     ax.scatter(Xo[:, 0], Xo[:, 1], s=28, c="white", edgecolor="#0f172a", lw=0.6, label=f"Samples (n={len(Xo)})")
     ax.scatter([d["tau_init"]], [d["zc_init"]], s=75, c="#94a3b8", marker="s", edgecolor="#0f172a", label=f"Init ({d['tau_init']:.0f}°, {d['zc_init']:.2f} Å)")
     ax.scatter([d["tau_opt"]], [d["zc_opt"]], s=140, c="#ef4444", marker="*", edgecolor="white", zorder=6, label=f"BOSS ({d['tau_opt']:.1f}°, {d['zc_opt']:.2f} Å)")
-    ax.scatter([d["tau_lit"]], [d["zc_lit"]], s=60, c="#38bdf8", marker="D", edgecolor="#0f172a", zorder=5, label=f"Saiki lit ({d['tau_lit']:.1f}°, {d['zc_lit']:.2f} Å)")
+    ax.axvspan(53.0, 57.0, color="#38bdf8", alpha=0.22, zorder=2, label=r"Saiki 1989 ($\tau=55^\circ\pm 2^\circ$)")
+    ax.axvline(55.0, color="#38bdf8", ls="--", lw=1.4, zorder=3)
     ax.set_ylim(0.01, 0.72)
     ax.set_xlabel("CO Tilt Angle τ (°)"); ax.set_ylabel("C Height z_C (Å)")
     ax.set_title("(a) BOSS 2D GP Surrogate R_P(τ, z_C)", fontweight="bold", fontsize=9.8)
@@ -476,7 +477,7 @@ def plot_demo_a_polar(d: dict[str, Any]) -> None:
     kvs.draw_vesta_ball_2d(ax, xo_o, zo_o, 0.130, "O", z_atomic=8, zorder=5)
     # Legend proxies
     ax.plot([], [], "-", color="#334155", lw=2.2, label=f"BOSS opt (τ={d['tau_opt']:.1f}°)")
-    ax.plot([0, 1.15 * math.sin(tl)], [d["zc_lit"], d["zc_lit"] + 1.15 * math.cos(tl)], ":", color="#0284c7", lw=2.2, zorder=4, label=f"Saiki lit (τ={d['tau_lit']:.1f}°)")
+    ax.plot([0, 1.15 * math.sin(tl)], [d["zc_lit"], d["zc_lit"] + 1.15 * math.cos(tl)], ":", color="#0284c7", lw=2.2, zorder=4, label=f"{d['tau_lit']:.0f}° tilt ref.")
     ax.plot([], [], "-", color="#64748b", lw=1.6, label="Top Fe(001) plane (z=0)")
     ax.annotate("", xy=(xo_o, zo_o + 0.14), xytext=(xi_o, zi_o - 0.14), arrowprops=dict(arrowstyle="->", color="#dc2626", lw=2.0), zorder=6)
     ax.text(0.5 * (xi_o + xo_o) + 0.11, 0.5 * (zi_o + zo_o) + 0.07, f"Δτ={d['tau_opt'] - d['tau_init']:+.1f}°", color="#991b1b", fontsize=8.0, fontweight="bold",
