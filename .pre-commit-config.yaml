@@ -1,0 +1,19 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        files: ^(python|extern/taris/python|tests)/.*\.py$
+
+  - repo: local
+    hooks:
+      - id: contract-audit
+        name: Contract audit (staged)
+        entry: python3 scripts/check_contract.py --staged-only
+        language: system
+        pass_filenames: false
+      - id: cleanroom
+        name: Cleanroom check
+        entry: python3 scripts/check_cleanroom.py
+        language: system
+        pass_filenames: false

@@ -90,7 +90,7 @@ except ImportError:
 
 if _TEXTUAL_AVAILABLE:
 
-    class KorringaTUIApp(App[None]):
+    class KorringaTUIApp(App[None]):  # type: ignore[no-redef,misc]
         """Interactive 5-tab Textual workbench for ``korringa`` PED / XPD / PhD simulations."""
 
         TITLE = f"Korringa Studio v{korringa.version()} + Taris v0.2.0 — Unified PED / XPD / PhD Workbench"
@@ -970,7 +970,8 @@ if _TEXTUAL_AVAILABLE:
                 if timings:
                     for idx, t in enumerate(timings):
                         ev = float(energies[idx]) if idx < len(energies) else 0.0
-                        get = (lambda k, d=0, _t=t: _t.get(k, d)) if isinstance(t, dict) else (lambda k, d=0, _t=t: getattr(_t, k, d))
+                        def get(k: str, d: Any = 0, _t: Any = t) -> Any:
+                            return _t.get(k, d) if isinstance(_t, dict) else getattr(_t, k, d)
                         tbl.add_row(
                             f"{ev:.1f}",
                             str(get("method_used", method)),

@@ -300,7 +300,8 @@ def run_config(
             dft_grid = _load_dft_grid(cfg_dict, cluster)
             ext_phases = _load_external_phases(cfg_dict, cluster)
 
-            pot_cfg = PotentialConfig(**dict(cfg_dict.get("potential") or {"l_max": cluster.l_max}))
+            pot_raw: Dict[str, Any] = dict(cfg_dict.get("potential") or {"l_max": cluster.l_max})
+            pot_cfg = PotentialConfig(**pot_raw)
             prop_cfg = PropagatorConfig(**dict(cfg_dict.get("propagator") or {}))
             fmm_cfg = FmmConfig(**dict(cfg_dict.get("fmm") or {}))
             solv_cfg = SolverConfig(**dict(cfg_dict.get("solver") or {}))
@@ -313,13 +314,19 @@ def run_config(
         raise TypeError(f"config must be KorringaConfig or mapping, got {type(config).__name__}")
 
     dom_spec = cfg_dict.get("domains")
-    dom_rots = None
+    dom_rots: Optional[Union[str, np.ndarray]] = None
     rots_deg = (0.0,)
     mirs_deg = ()
-    if isinstance(dom_spec, (str, list)):
+    if isinstance(dom_spec, str):
         dom_rots = dom_spec
+    elif isinstance(dom_spec, list):
+        dom_rots = np.asarray(dom_spec, dtype=np.float64)
     elif isinstance(dom_spec, dict):
-        dom_rots = dom_spec.get("matrices", dom_spec.get("symmetry"))
+        raw_mats = dom_spec.get("matrices", dom_spec.get("symmetry"))
+        if isinstance(raw_mats, str) or isinstance(raw_mats, np.ndarray) or raw_mats is None:
+            dom_rots = raw_mats
+        else:
+            dom_rots = np.asarray(raw_mats, dtype=np.float64)
         rots_deg = tuple(dom_spec.get("rotations_deg", (0.0,)))
         mirs_deg = tuple(dom_spec.get("mirrors_deg", ()))
 
@@ -747,7 +754,7 @@ def _cmd_descriptors(args: argparse.Namespace) -> int:
                         if isinstance(v, (np.ndarray, list, tuple, int, float)):
                             arrays[f"{section}_{k}"] = np.asarray(v)
             arrays["metadata_json"] = np.array(json.dumps({"source": payload["source"], "r_cut_A": payload["r_cut_A"]}))
-            np.savez_compressed(out_p, **arrays)
+            np.savez_compressed(out_p, **arrays)  # type: ignore[arg-type]
         else:
             out_p.write_text(_json_dumps_safe(payload), encoding="utf-8")
         print(json.dumps({"output": str(out_p), "sections": [k for k in ("local", "diffraction") if k in payload]}, indent=2))

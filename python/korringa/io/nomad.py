@@ -666,10 +666,14 @@ def _build_settings_section(cfg_dict: Mapping[str, Any] | None) -> dict[str, Any
     if not isinstance(cfg_dict, Mapping):
         return {"config_json": "null"}
 
-    prop = cfg_dict.get("propagator") if isinstance(cfg_dict.get("propagator"), Mapping) else {}
-    solv = cfg_dict.get("solver") if isinstance(cfg_dict.get("solver"), Mapping) else {}
-    post = cfg_dict.get("post") if isinstance(cfg_dict.get("post"), Mapping) else {}
-    fmm = cfg_dict.get("fmm") if isinstance(cfg_dict.get("fmm"), Mapping) else {}
+    prop_raw = cfg_dict.get("propagator")
+    prop: Mapping[str, Any] = prop_raw if isinstance(prop_raw, Mapping) else {}
+    solv_raw = cfg_dict.get("solver")
+    solv: Mapping[str, Any] = solv_raw if isinstance(solv_raw, Mapping) else {}
+    post_raw = cfg_dict.get("post")
+    post: Mapping[str, Any] = post_raw if isinstance(post_raw, Mapping) else {}
+    fmm_raw = cfg_dict.get("fmm")
+    fmm: Mapping[str, Any] = fmm_raw if isinstance(fmm_raw, Mapping) else {}
 
     sec: dict[str, Any] = {
         "config_json": json.dumps(_strict_json_sanitize(dict(cfg_dict)), sort_keys=True, allow_nan=False),
@@ -1062,7 +1066,7 @@ def bundle_nomad_zip(
                 normalized.append((str(item[0]), item[1]))
             elif isinstance(item, (str, Path)):
                 normalized.append((Path(item).stem, item))
-            elif _is_nomad_archive_dict(item):
+            elif isinstance(item, Mapping) and _is_nomad_archive_dict(item):
                 ename = str(item["data"].get("entry_name") or f"entry_{idx:04d}")
                 normalized.append((ename, item))
             else:

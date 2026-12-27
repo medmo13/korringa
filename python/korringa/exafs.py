@@ -57,8 +57,8 @@ class ExafsResult:
 def _normalize_exafs_phases(
     cluster: Any,
     phases: Optional[Dict[str, Any]],
-    energies_eV: Optional[Sequence[float]],
-    k_A_inv: Optional[Sequence[float]],
+    energies_eV: Optional[Union[Sequence[float], np.ndarray]],
+    k_A_inv: Optional[Union[Sequence[float], np.ndarray]],
     potential_config: Any,
     thermal_tmatrix: bool,
 ) -> Dict[str, Any]:
@@ -150,9 +150,9 @@ def compute_k_edge_exafs(
     cluster: Any,
     phases: Optional[Dict[str, Any]] = None,
     *,
-    energies_eV: Optional[Sequence[float]] = None,
-    k_A_inv: Optional[Sequence[float]] = None,
-    s02: Union[float, Sequence[float]] = 1.0,
+    energies_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
+    k_A_inv: Optional[Union[Sequence[float], np.ndarray]] = None,
+    s02: Union[float, Sequence[float], np.ndarray] = 1.0,
     full_ms: bool = True,
     potential_config: Any = None,
     propagator_config: Any = None,

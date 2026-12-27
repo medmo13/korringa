@@ -246,7 +246,11 @@ def generate_msspec_script(
     """Generate a runnable MsSpec Python driver script (for phd_mi or phd_se)."""
     em_sp = cluster.species[int(cluster.species_ids[cluster.emitter_index])]
     th_list = [0.0] if theta_deg is None else [float(x) for x in theta_deg]
-    ph_val = [float(x) for x in phi_deg] if np.ndim(phi_deg) > 0 else float(phi_deg)
+    ph_val: Union[float, List[float]] = (
+        [float(x) for x in phi_deg]
+        if isinstance(phi_deg, (Sequence, np.ndarray)) and np.ndim(phi_deg) > 0
+        else float(np.asarray(phi_deg, dtype=np.float64).ravel()[0])
+    )
     e_list = [float(ke_eV)] if energies_eV is None else [float(x) for x in energies_eV]
 
     lines = [
@@ -1444,9 +1448,9 @@ def to_korringa_phase_table(
     cluster: Optional[Cluster] = None,
     rmat: Optional[Dict[str, Any]] = None,
     v0_eV: Optional[float] = None,
-    imfp_A: Optional[Union[float, Sequence[float]]] = None,
+    imfp_A: Optional[Union[float, Sequence[float], np.ndarray]] = None,
     v_mt0_eV: float = 0.0,
-    target_energies_ext_eV: Optional[Sequence[float]] = None,
+    target_energies_ext_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
     l_max: Optional[int] = None,
     tmatrix_symmetry: Optional[Union[int, str]] = None,
 ) -> Dict[str, Any]:
@@ -1794,10 +1798,10 @@ def load_edac_scattering_inputs(
     rmat_file: Optional[Union[str, Path]] = None,
     rad_plus: Optional[Any] = None,
     rad_minus: Optional[Any] = None,
-    energies_ext_eV: Optional[Sequence[float]] = None,
+    energies_ext_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
     cluster: Optional[Cluster] = None,
     v0_eV: Optional[float] = None,
-    imfp_A: Optional[Union[float, Sequence[float]]] = None,
+    imfp_A: Optional[Union[float, Sequence[float], np.ndarray]] = None,
     l_max: Optional[int] = None,
     energies_are_internal: bool = True,
     tmatrix_symmetry: Optional[Union[int, str]] = None,
@@ -1896,10 +1900,10 @@ def load_edac_scattering_inputs(
 def load_phagen_scattering_inputs(
     tl_path: Union[str, Path],
     rad_path: Optional[Union[str, Path]] = None,
-    energies_ext_eV: Optional[Sequence[float]] = None,
+    energies_ext_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
     cluster: Optional[Cluster] = None,
     v0_eV: Optional[float] = None,
-    imfp_A: Optional[Union[float, Sequence[float]]] = None,
+    imfp_A: Optional[Union[float, Sequence[float], np.ndarray]] = None,
     l_max: Optional[int] = None,
     per_atom: bool = True,
     l_core: Optional[int] = None,
@@ -1942,7 +1946,7 @@ def load_phagen_scattering_inputs(
     phagen_k_tilde = np.asarray(parsed["k_tilde"], dtype=np.complex128).copy()
     if energies_ext_eV is not None and len(parsed["energies_ext_eV"]) == len(energies_ext_eV):
         parsed["energies_ext_eV"] = np.asarray(energies_ext_eV, dtype=np.float64).ravel()
-        tgt_e: Optional[Sequence[float]] = None
+        tgt_e: Optional[Union[Sequence[float], np.ndarray]] = None
     else:
         tgt_e = energies_ext_eV
 
@@ -2132,8 +2136,8 @@ def _apply_so_l0_fallback(
 
 def _match_taris_exact_energies(
     e_ext: np.ndarray,
-    target_energies_ext_eV: Sequence[float],
-) -> Tuple[Optional[List[int]], Optional[Sequence[float]]]:
+    target_energies_ext_eV: Union[Sequence[float], np.ndarray],
+) -> Tuple[Optional[List[int]], Optional[Union[Sequence[float], np.ndarray]]]:
     """Match target energies against Taris energies_ev (tol=1e-8).
 
     Raises ValueError on miss when n_e == 1 instead of silently repeating a single energy.
@@ -2228,15 +2232,15 @@ def load_taris_bundle(
     path: Union[str, Path],
     cluster: Optional[Cluster] = None,
     v0_eV: Optional[float] = None,
-    imfp_A: Optional[Union[float, Sequence[float]]] = None,
-    target_energies_ext_eV: Optional[Sequence[float]] = None,
+    imfp_A: Optional[Union[float, Sequence[float], np.ndarray]] = None,
+    target_energies_ext_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
     l_max: Optional[int] = None,
     spin_channel: str = "plus",
     preserve_taris_k_tilde: bool = True,
     t_convention: Optional[str] = None,
     t_units: Optional[str] = None,
     prefer_delta: bool = True,
-    atom_to_type: Optional[Sequence[int]] = None,
+    atom_to_type: Optional[Union[Sequence[int], np.ndarray]] = None,
     tmatrix_symmetry: Optional[Union[int, str]] = None,
 ) -> Dict[str, Any]:
     """Strictly load and validate a ``taris.korringa_bundle/v1`` ``.npz`` archive.
@@ -2428,7 +2432,7 @@ def load_taris_bundle(
     )
 
     exact_idx: Optional[List[int]] = None
-    tgt_list: Optional[Sequence[float]] = target_energies_ext_eV
+    tgt_list: Optional[Union[Sequence[float], np.ndarray]] = target_energies_ext_eV
     if target_energies_ext_eV is not None:
         exact_idx, tgt_list = _match_taris_exact_energies(e_ext_all, target_energies_ext_eV)
 
@@ -2637,20 +2641,20 @@ def _extract_raw_device_ptrs(obj: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, Mapping):
         if "taris_device_ptrs" in obj:
             raw = obj["taris_device_ptrs"]
-            return None if raw is None else dict(raw)
+            return None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
         if "d_k_eff" in obj or "d_t_plus" in obj:
-            return dict(obj)
+            return {str(k): v for k, v in obj.items()}
         return None
     dev_fn = getattr(obj, "device_ptrs", None)
     if callable(dev_fn):
         raw = dev_fn()
-        return None if raw is None else dict(raw)
+        return None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
     tm = getattr(obj, "tmatrix", None)
     if tm is not None:
         tm_fn = getattr(tm, "device_ptrs", None)
         if callable(tm_fn):
             raw = tm_fn()
-            return None if raw is None else dict(raw)
+            return None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
     return None
 
 
@@ -2711,13 +2715,13 @@ def load_taris_scattering_inputs(
     taris_source: Any,
     cluster: Optional[Cluster] = None,
     v0_eV: Optional[float] = None,
-    imfp_A: Optional[Union[float, Sequence[float]]] = None,
-    target_energies_ext_eV: Optional[Sequence[float]] = None,
+    imfp_A: Optional[Union[float, Sequence[float], np.ndarray]] = None,
+    target_energies_ext_eV: Optional[Union[Sequence[float], np.ndarray]] = None,
     l_max: Optional[int] = None,
     spin_channel: str = "plus",
     preserve_taris_k_tilde: bool = True,
     v_mt0_eV: float = 0.0,
-    atom_to_type: Optional[Sequence[int]] = None,
+    atom_to_type: Optional[Union[Sequence[int], np.ndarray]] = None,
     tmatrix_symmetry: Optional[Union[int, str]] = None,
     keep_device_ptrs: bool = False,
     require_device_ptrs: bool = False,
@@ -2840,7 +2844,7 @@ def load_taris_scattering_inputs(
                 "t_units='Angstrom' is required to confirm scattering-amplitude convention."
             )
 
-    tgt_list: Optional[Sequence[float]] = target_energies_ext_eV
+    tgt_list: Optional[Union[Sequence[float], np.ndarray]] = target_energies_ext_eV
     exact_idx: Optional[List[int]] = None
     if target_energies_ext_eV is not None and orig_n_e > 0:
         exact_idx, tgt_list = _match_taris_exact_energies(e_ext_all, target_energies_ext_eV)
@@ -3197,7 +3201,7 @@ def load_feff_scattering_inputs(
     if imfp_A is None:
         from korringa.slab import tpp2m_imfp_A
         imfp_arr = np.asarray([float(tpp2m_imfp_A(float(e), material=cluster.symbols[em_idx])) for e in e_ext], dtype=np.float64)
-    elif np.ndim(imfp_A) == 0:
+    elif isinstance(imfp_A, (int, float, np.integer, np.floating)) and not isinstance(imfp_A, bool):
         imfp_arr = np.full(n_e, float(imfp_A), dtype=np.float64)
     else:
         imfp_arr = np.asarray(imfp_A, dtype=np.float64).ravel()

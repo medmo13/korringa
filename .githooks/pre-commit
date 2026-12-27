@@ -2,5 +2,16 @@
 set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+
+# Fast lint gate on staged Python files only (< 1 s)
+mapfile -d '' STAGED_PY < <(git diff --cached --name-only --diff-filter=ACMR -z -- 'python/*.py' 'python/**/*.py' 'extern/taris/python/*.py' 'extern/taris/python/**/*.py' 'tests/*.py' 'tests/**/*.py')
+if (( ${#STAGED_PY[@]} > 0 )); then
+    if command -v ruff >/dev/null 2>&1; then
+        ruff check "${STAGED_PY[@]}"
+    elif command -v uvx >/dev/null 2>&1; then
+        uvx ruff check "${STAGED_PY[@]}"
+    fi
+fi
+
 python3 scripts/check_contract.py --staged-only
 python3 scripts/check_cleanroom.py >/dev/null

@@ -267,6 +267,8 @@ def read_vasp_locpot(
 ) -> DftGrid:
     """Read VASP LOCPOT (in eV) and optional CHGCAR (converted from e*V_cell to e/A^3)."""
     st, _, v_tot = _read_vasp_grid(locpot_path)
+    if st.cell is None:
+        raise ValueError(f"VASP grid file {locpot_path} is missing a lattice cell")
     rho = None
     if chgcar_path is not None:
         _, _, chg_raw = _read_vasp_grid(chgcar_path)

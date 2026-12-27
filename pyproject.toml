@@ -58,6 +58,7 @@ ignore = ["E501", "E702", "E741", "B905"]
 pythonVersion = "3.11"
 typeCheckingMode = "basic"
 include = ["python/korringa"]
+extraPaths = ["python", "extern/taris/python"]
 exclude = ["benchmarks", "scripts", "build", ".cache", "paper"]
 reportMissingImports = "warning"
 reportAttributeAccessIssue = "warning"

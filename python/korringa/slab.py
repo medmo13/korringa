@@ -611,12 +611,13 @@ def _mirror_azimuth_3x3(alpha_deg: float) -> np.ndarray:
 
 
 def symmetry_rotations_from_rotations_mirrors(
-    rotations_deg: Sequence[float] = (0.0,),
-    mirrors_deg: Sequence[float] = (),
+    rotations_deg: Union[Sequence[float], np.ndarray] = (0.0,),
+    mirrors_deg: Union[Sequence[float], np.ndarray] = (),
 ) -> np.ndarray:
     """Convert angle-space rotation & mirror list to shape (N_dom, 3, 3) orthogonal matrices."""
     mats: List[np.ndarray] = []
-    for rot in (rotations_deg or (0.0,)):
+    rot_seq = rotations_deg if len(rotations_deg) > 0 else (0.0,)
+    for rot in rot_seq:
         mats.append(_rot_z_3x3(float(rot)))
     for m_phi in mirrors_deg:
         mir = _mirror_azimuth_3x3(float(m_phi))
@@ -1090,45 +1091,44 @@ def _eval_pendry_rp(
     vi: float,
 ) -> float:
     if is_polar_1d:
-        return float(
-            metrics.pendry_rp(
-                theta_arr.ravel(),
-                calc_inten.ravel(),
-                ref_inten.ravel(),
-                axis="angle",
-                vi=vi,
-            )
-        )
-    if is_2d_grid:
-        th_1d = theta_arr[:, 0]
-        ph_1d = phi_arr[0, :]
-        return float(
-            metrics.pendry_rp_2d(
-                th_1d,
-                ph_1d,
-                calc_inten.reshape(theta_arr.shape),
-                ref_inten.reshape(theta_arr.shape),
-                axis="angle",
-                vi=vi,
-            )
-        )
-    th_f = theta_arr.ravel()
-    ph_f = phi_arr.ravel()
-    if np.ptp(th_f) <= 1e-9 and np.unique(np.round(ph_f, 9)).size == ph_f.size:
-        return float(metrics.pendry_rp(ph_f, calc_inten.ravel(), ref_inten.ravel(), axis="angle", vi=vi))
-    if np.unique(np.round(th_f, 9)).size == th_f.size:
-        return float(metrics.pendry_rp(th_f, calc_inten.ravel(), ref_inten.ravel(), axis="angle", vi=vi))
-    idx_axis = np.arange(th_f.size, dtype=np.float64)
-    return float(
-        metrics.pendry_rp(
-            idx_axis,
+        rp_val = metrics.pendry_rp(
+            theta_arr.ravel(),
             calc_inten.ravel(),
             ref_inten.ravel(),
             axis="angle",
-            grid="native",
             vi=vi,
         )
+        return float(rp_val[0] if isinstance(rp_val, tuple) else rp_val)
+    if is_2d_grid:
+        th_1d = theta_arr[:, 0]
+        ph_1d = phi_arr[0, :]
+        rp_val = metrics.pendry_rp_2d(
+            th_1d,
+            ph_1d,
+            calc_inten.reshape(theta_arr.shape),
+            ref_inten.reshape(theta_arr.shape),
+            axis="angle",
+            vi=vi,
+        )
+        return float(rp_val[0] if isinstance(rp_val, tuple) else rp_val)
+    th_f = theta_arr.ravel()
+    ph_f = phi_arr.ravel()
+    if np.ptp(th_f) <= 1e-9 and np.unique(np.round(ph_f, 9)).size == ph_f.size:
+        rp_val = metrics.pendry_rp(ph_f, calc_inten.ravel(), ref_inten.ravel(), axis="angle", vi=vi)
+        return float(rp_val[0] if isinstance(rp_val, tuple) else rp_val)
+    if np.unique(np.round(th_f, 9)).size == th_f.size:
+        rp_val = metrics.pendry_rp(th_f, calc_inten.ravel(), ref_inten.ravel(), axis="angle", vi=vi)
+        return float(rp_val[0] if isinstance(rp_val, tuple) else rp_val)
+    idx_axis = np.arange(th_f.size, dtype=np.float64)
+    rp_val = metrics.pendry_rp(
+        idx_axis,
+        calc_inten.ravel(),
+        ref_inten.ravel(),
+        axis="angle",
+        grid="native",
+        vi=vi,
     )
+    return float(rp_val[0] if isinstance(rp_val, tuple) else rp_val)
 
 
 def check_slab_convergence(
@@ -1262,9 +1262,10 @@ def check_slab_convergence(
                 preset_default_v0 = def_v0
             else:
                 struct_loaded, dft_loaded, meta = _load_structure_or_dft(src)  # type: ignore[arg-type]
-                if "preset" in meta:
-                    preset_info = meta["preset"]
-                    _, sp, _ = preset_info
+                raw_preset = meta.get("preset")
+                if raw_preset is not None:
+                    preset_info = raw_preset
+                    _, sp, _ = raw_preset
                     sp_key = "".join(sp) if isinstance(sp, (list, tuple)) else str(sp)
                     if sp_key == "Ag":
                         preset_default_core, preset_default_v0 = "3d", 10.5

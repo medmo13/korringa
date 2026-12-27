@@ -25,7 +25,9 @@ def dlpack_device(obj: Any) -> Tuple[int, int]:
     fn = getattr(obj, "__dlpack_device__", None)
     if callable(fn):
         dev = fn()
-        return (int(dev[0]), int(dev[1]))
+        if isinstance(dev, (tuple, list)) and len(dev) >= 2:
+            return (int(dev[0]), int(dev[1]))
+        raise TypeError(f"__dlpack_device__ returned invalid value: {dev!r}")
     if isinstance(obj, np.ndarray):
         return (DL_DEVICE_CPU, 0)
     if hasattr(obj, "__cuda_array_interface__"):

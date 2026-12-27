@@ -317,10 +317,10 @@ class MLIPPrior:
             n_atoms = pos.shape[0]
             out = calc(pos, syms)
             if isinstance(out, tuple) and len(out) == 2:
-                e_tot = float(out[0])
+                e_tot = float(np.asarray(out[0], dtype=np.float64).item())
                 f_raw = out[1]
             else:
-                e_tot = float(out)
+                e_tot = float(np.asarray(out, dtype=np.float64).item())
                 f_raw = None
             forces = None if f_raw is None else np.asarray(f_raw, dtype=np.float64)
         else:
@@ -417,7 +417,7 @@ class MLIPPrior:
             if idx_fix:
                 atoms.set_constraint(FixAtoms(indices=idx_fix))
         atoms.calc = self.calculator
-        opt = LBFGS(atoms, logfile=None)
+        opt = LBFGS(atoms, logfile=None)  # type: ignore[arg-type]
         opt.run(fmax=float(fmax), steps=int(steps))
         ev = self.evaluate(atoms)
         return atoms, ev

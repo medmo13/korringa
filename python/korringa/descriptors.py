@@ -576,9 +576,9 @@ def export_ml_dataset(
             "metadata_json": np.array(metadata_json),
         }
         if compression:
-            np.savez_compressed(out_path, **payload)
+            np.savez_compressed(out_path, **payload)  # type: ignore[arg-type]
         else:
-            np.savez(out_path, **payload)
+            np.savez(out_path, **payload)  # type: ignore[arg-type]
         return out_path
 
     try:

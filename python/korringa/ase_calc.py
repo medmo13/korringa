@@ -114,7 +114,7 @@ class KorringaASECalculator:
         th_arr = np.atleast_1d(np.asarray(theta_deg, dtype=np.float64)).ravel()
         if th_arr.size == 0 or not np.all(np.isfinite(th_arr)):
             raise ValueError("theta_deg must be non-empty and finite")
-        if np.ndim(phi_deg) == 0:
+        if isinstance(phi_deg, (int, float, np.integer, np.floating)) and not isinstance(phi_deg, bool):
             ph_arr = np.full_like(th_arr, float(phi_deg))
         else:
             ph_arr = np.atleast_1d(np.asarray(phi_deg, dtype=np.float64)).ravel()
@@ -530,7 +530,7 @@ class KorringaASECalculator:
         class _KorringaASEAdapter(_ASECalculator):
             implemented_properties = list(inner.implemented_properties)
             default_parameters = dict(inner.default_parameters)
-            name = "korringa"
+            name = "korringa"  # type: ignore[assignment]
 
             def __init__(self) -> None:
                 super().__init__(**inner.parameters)

@@ -40,8 +40,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pytest ruff
+      - run: pip install numpy pytest ruff pyright
       - run: ruff check python/korringa tests/
+      - run: pyright
       - name: Build CPU extension & bundled libtaris
         run: |
           cmake --preset cpu-release

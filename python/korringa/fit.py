@@ -175,7 +175,7 @@ class FitParameter:
 
 
 def _flatten_param_entries(
-    items: Union[Sequence[FitParameter], Mapping[str, Any], "FitParameterTree"],
+    items: Union[FitParameter, Sequence[FitParameter], Mapping[str, Any], "FitParameterTree"],
     prefix: str = "",
 ) -> List[FitParameter]:
     out: List[FitParameter] = []
@@ -292,7 +292,12 @@ class FitParameterTree:
         src = self.free_params if free_only else self._params
         return np.asarray([p.value for p in src], dtype=np.float64)
 
-    def unpack(self, vec: Sequence[float], *, include_fixed: bool = True) -> Dict[str, float]:
+    def unpack(
+        self,
+        vec: Union[Sequence[float], np.ndarray],
+        *,
+        include_fixed: bool = True,
+    ) -> Dict[str, float]:
         """Unpack a free-parameter vector into an ordered ``{name: value}`` dictionary."""
         arr = np.asarray(vec, dtype=np.float64).ravel()
         free = self.free_params
@@ -334,7 +339,7 @@ class FitParameterTree:
         src = self.free_params if free_only else self._params
         return np.asarray([p.effective_step_scale() for p in src], dtype=np.float64)
 
-    def clamp(self, vec: Sequence[float]) -> np.ndarray:
+    def clamp(self, vec: Union[Sequence[float], np.ndarray]) -> np.ndarray:
         """Clamp free-parameter vector to parameter box bounds."""
         arr = np.asarray(vec, dtype=np.float64).ravel()
         free = self.free_params
@@ -349,8 +354,8 @@ class FitParameterTree:
 
     def clamp_step(
         self,
-        vec_prev: Sequence[float],
-        vec_next: Sequence[float],
+        vec_prev: Union[Sequence[float], np.ndarray],
+        vec_next: Union[Sequence[float], np.ndarray],
         max_spatial_step_A: Optional[float],
     ) -> np.ndarray:
         """Clamp ``vec_next`` to bounds and cap spatial displacement from ``vec_prev`` to ``<= max_spatial_step_A``."""
@@ -722,8 +727,10 @@ def _parse_obj_output(raw: Any) -> Tuple[float, Optional[float]]:
         rp = None if raw.get("pendry_rp") is None else float(raw["pendry_rp"])
         return loss, rp
     if isinstance(raw, tuple) and len(raw) == 2:
-        return float(raw[0]), None if raw[1] is None else float(raw[1])
-    return float(raw), None
+        return float(np.asarray(raw[0], dtype=np.float64).item()), (
+            None if raw[1] is None else float(np.asarray(raw[1], dtype=np.float64).item())
+        )
+    return float(np.asarray(raw, dtype=np.float64).item()), None
 
 
 class _FitObjectiveTracker:
@@ -1894,7 +1901,10 @@ def _parse_param_specs(
                 raise ValueError(f"Unsupported spatial axis {raw_axis!r}; expected x/y/z/xyz")
             axes = _AXIS_MAP[ax_key]
 
-            bounds = tuple(spec.get("bounds", (-0.5, 0.5)))
+            raw_bounds = spec.get("bounds", (-0.5, 0.5))
+            if len(raw_bounds) != 2:
+                raise ValueError(f"Spatial bounds must have length 2, got {raw_bounds!r}")
+            bounds = (float(raw_bounds[0]), float(raw_bounds[1]))
             step_scale = spec.get("step_scale")
             fixed = bool(spec.get("fixed", False))
             per_atom = bool(spec.get("per_atom", len(atom_idx) > 1 and not raw_name))
@@ -1918,7 +1928,7 @@ def _parse_param_specs(
                 if spec.get("value") is not None:
                     val0 = float(spec["value"])
                 elif mode == "absolute":
-                    val0 = float(base_pos[atom_idx[0], ax])
+                    val0 = float(base_pos[int(atom_idx[0]), ax])  # type: ignore[misc]
                 else:
                     val0 = 0.0
 
@@ -2173,13 +2183,21 @@ def fit_structure(
             e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
             ph_arr = x_arr if phi_deg is None else np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
             th_in = 45.0 if theta_deg is None else theta_deg
-            th_arr = np.full_like(ph_arr, float(th_in)) if np.ndim(th_in) == 0 else np.ascontiguousarray(th_in, dtype=np.float64).ravel()
+            th_arr = (
+                np.full_like(ph_arr, float(th_in))
+                if isinstance(th_in, (int, float, np.integer, np.floating)) and not isinstance(th_in, bool)
+                else np.ascontiguousarray(th_in, dtype=np.float64).ravel()
+            )
         else:
             # "polar" or "custom"
             e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
             th_arr = x_arr if theta_deg is None else np.ascontiguousarray(theta_deg, dtype=np.float64).ravel()
             ph_in = 0.0 if phi_deg is None else phi_deg
-            ph_arr = np.full_like(th_arr, float(ph_in)) if np.ndim(ph_in) == 0 else np.ascontiguousarray(ph_in, dtype=np.float64).ravel()
+            ph_arr = (
+                np.full_like(th_arr, float(ph_in))
+                if isinstance(ph_in, (int, float, np.integer, np.floating)) and not isinstance(ph_in, bool)
+                else np.ascontiguousarray(ph_in, dtype=np.float64).ravel()
+            )
 
     if th_arr.shape != ph_arr.shape:
         raise ValueError(f"theta_deg and phi_deg shapes must match, got {th_arr.shape} vs {ph_arr.shape}")
@@ -2314,11 +2332,12 @@ def fit_structure(
                 ref = max(float(np.sum(es ** 2)), 1e-30)
                 loss_val = float(np.sum((scale * cs - es) ** 2) / ref)
                 dL_dI_eff = np.zeros_like(i_eff)
-            elif cfg.loss_mode == "pendry_rp":
+            elif cfg.loss_mode == "pendry_rp" and th_1d_stereo is not None and ph_1d_stereo is not None:
                 # NaN-safe 2D Pendry R_P across rings
                 s_fill = np.where(valid, sim_2d, 0.0)
                 e_fill = np.where(valid, exp_2d, 0.0)
-                loss_val = float(kp_metrics.pendry_rp_2d(th_1d_stereo, ph_1d_stereo, s_fill, e_fill, vi=cfg.vi))
+                rp_2d_val = kp_metrics.pendry_rp_2d(th_1d_stereo, ph_1d_stereo, s_fill, e_fill, vi=cfg.vi)
+                loss_val = float(rp_2d_val[0] if isinstance(rp_2d_val, tuple) else rp_2d_val)
                 dL_dI_eff = np.zeros_like(i_eff)
             else:
                 sm, em = sim_2d[valid], exp_2d[valid]
@@ -2349,10 +2368,11 @@ def fit_structure(
             from .verify import verify_cluster
 
             cl_chk, _, _ = _materialize_state(p_dict)
-            try:
-                verify_cluster(cl_chk, allow_above_surface=True)
-            except Exception:
-                return float(cfg.verify_penalty)
+            if cl_chk is not None:
+                try:
+                    verify_cluster(cl_chk, allow_above_surface=True)
+                except Exception:
+                    return float(cfg.verify_penalty)
         loss_val, _, _ = _eval_forward(x_vec)
         if cfg.mlip_prior is not None:
             cl_ml = cl_chk if cl_chk is not None else _materialize_state(p_dict)[0]
@@ -2502,22 +2522,22 @@ def fit_structure(
     _, i_sim_best, _ = _eval_forward(result.best_vector)
     _, _, s02_best = _materialize_state(result.best_params)
     i_eff_best = s02_best * i_sim_best
-    if is_stereo and grid_shape is not None:
+    if is_stereo and grid_shape is not None and th_1d_stereo is not None and ph_1d_stereo is not None:
         s2 = i_eff_best.reshape(grid_shape)
         e2 = y_arr.reshape(grid_shape)
         vm = np.isfinite(s2) & np.isfinite(e2)
-        rp_best = float(
-            kp_metrics.pendry_rp_2d(
-                th_1d_stereo,
-                ph_1d_stereo,
-                np.where(vm, s2, 0.0),
-                np.where(vm, e2, 0.0),
-                vi=cfg.vi,
-            )
+        rp_best_raw = kp_metrics.pendry_rp_2d(
+            th_1d_stereo,
+            ph_1d_stereo,
+            np.where(vm, s2, 0.0),
+            np.where(vm, e2, 0.0),
+            vi=cfg.vi,
         )
+        rp_best = float(rp_best_raw[0] if isinstance(rp_best_raw, tuple) else rp_best_raw)
     else:
         ax_str = "energy" if scan_tok == "energy" else "angle"
-        rp_best = float(kp_metrics.pendry_rp(x_arr, i_eff_best, y_arr, vi=cfg.vi, axis=ax_str))
+        rp_best_raw = kp_metrics.pendry_rp(x_arr, i_eff_best, y_arr, vi=cfg.vi, axis=ax_str)
+        rp_best = float(rp_best_raw[0] if isinstance(rp_best_raw, tuple) else rp_best_raw)
     result.pendry_rp = rp_best
     result.model_bias_caveat = _build_model_bias_caveat(rp_best)
     if cfg.mlip_prior is not None:

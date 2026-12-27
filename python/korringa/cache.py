@@ -506,7 +506,12 @@ class SingleSiteT:
 
         if "basis_meta" in pt and pt["basis_meta"] is not None:
             bm_raw = pt["basis_meta"]
-            basis_meta = bm_raw if isinstance(bm_raw, BasisMeta) else BasisMeta.from_dict(bm_raw)
+            if not isinstance(bm_raw, BasisMeta):
+                if not isinstance(bm_raw, Mapping):
+                    raise ValueError("SingleSiteT.from_dict missing valid 'basis_meta' mapping")
+                basis_meta = BasisMeta.from_dict(bm_raw)
+            else:
+                basis_meta = bm_raw
         else:
             rel_raw = str(pt.get("relativistic_mode", pt.get("relativity", "sr")))
             lpa_raw = pt.get("l_max_per_atom")
@@ -662,7 +667,12 @@ class SingleSiteT:
         if not isinstance(d, Mapping):
             raise ValueError(f"SingleSiteT.from_dict expected a mapping, got {type(d).__name__}")
         bm_raw = d.get("basis_meta")
-        basis_meta = bm_raw if isinstance(bm_raw, BasisMeta) else BasisMeta.from_dict(bm_raw)
+        if not isinstance(bm_raw, BasisMeta):
+            if not isinstance(bm_raw, Mapping):
+                raise ValueError("SingleSiteT.from_dict missing valid 'basis_meta' mapping")
+            basis_meta = BasisMeta.from_dict(bm_raw)
+        else:
+            basis_meta = bm_raw
         return cls(
             energies_ext_eV=np.asarray(d["energies_ext_eV"], dtype=np.float64),
             k_tilde_angstrom=_decode_complex_array(d["k_tilde_angstrom"], ndim_hint=1),
@@ -918,7 +928,7 @@ class KorringaCache:
         meta_json = json.dumps({"schema": "korringa.cache/v1", "tree": tree}, separators=(",", ":"))
         payload = {"__korringa_cache_meta__": np.array(meta_json)}
         payload.update(arrays)
-        _atomic_write_bytes(npz_path, lambda fh: np.savez(fh, **payload))
+        _atomic_write_bytes(npz_path, lambda fh: np.savez(fh, **payload))  # type: ignore[arg-type]
 
     def _write_disk_json(self, json_path: Path, tree: Any) -> None:
         text = json.dumps({"schema": "korringa.cache/v1", "tree": tree}, separators=(",", ":")).encode("utf-8")

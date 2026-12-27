@@ -55,7 +55,7 @@ def _parse_facet(facet: Union[str, Sequence[int]]) -> Tuple[int, int, int]:
 
 def _tag_layers_by_z(
     positions: np.ndarray,
-    is_adsorbate: Optional[Sequence[int]] = None,
+    is_adsorbate: Optional[Union[Sequence[int], np.ndarray]] = None,
     tol: float = 0.25,
 ) -> np.ndarray:
     """Assign 1-based layer indices from topmost substrate z downward (adsorbates get 0)."""

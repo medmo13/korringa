@@ -601,8 +601,8 @@ def run_workflow(
         doms = tuple(dict.fromkeys(float(d) % 360.0 for d in (probe.domains_deg or ())))
         if len(doms) > 1 or (len(doms) == 1 and abs(doms[0]) > 1e-9):
             res_acc = None
-            i_sum = None
-            i0_sum = None
+            i_sum: np.ndarray | None = None
+            i0_sum: np.ndarray | None = None
             base_pol_phi = float(post_cfg.pol_phi_deg)
             is_fixed_lin = str(post_cfg.pol_mode).lower() == "fixed_linear" and bool(post_cfg.fixed_crystal)
             for d_deg in doms:
@@ -612,7 +612,7 @@ def run_workflow(
                 r_d = sim.run(energies, th, (ph + d_deg) % 360.0, **run_kw)
                 if getattr(r_d, "timings", None):
                     all_timings.extend(dict(t) for t in r_d.timings)
-                if res_acc is None:
+                if res_acc is None or i_sum is None or i0_sum is None:
                     res_acc = r_d
                     i_sum = np.asarray(r_d.intensity, dtype=np.float64).copy()
                     i0_sum = np.asarray(r_d.intensity_direct, dtype=np.float64).copy()
@@ -700,7 +700,7 @@ def run_workflow(
         od = Path(cap.output_dir)
         od.mkdir(parents=True, exist_ok=True)
         npz_path = od / "capture_arrays.npz"
-        np.savez_compressed(npz_path, **captured_dict)
+        np.savez_compressed(npz_path, **captured_dict)  # type: ignore[arg-type]
         exported_files["capture_npz"] = str(npz_path)
 
     if cap.hdf5 is not None:

@@ -462,12 +462,12 @@ class Cluster:
         V0_eV: float = 10.0,
         temperature_K: float = 300.0,
         species: Optional[Sequence[Species]] = None,
-        species_ids: Optional[Sequence[int]] = None,
+        species_ids: Optional[Union[Sequence[int], np.ndarray]] = None,
         emitter: Optional[Emitter] = None,
         core_level: str = "3p",
-        atom_l_max: Optional[Sequence[int]] = None,
-        atom_u2_3d_A2: Optional[Sequence[float]] = None,
-        atom_r_mt_A: Optional[Sequence[float]] = None,
+        atom_l_max: Optional[Union[Sequence[int], np.ndarray]] = None,
+        atom_u2_3d_A2: Optional[Union[Sequence[float], np.ndarray]] = None,
+        atom_r_mt_A: Optional[Union[Sequence[float], np.ndarray]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         debye_temp_K: Optional[float] = None,
     ) -> None:
@@ -552,7 +552,7 @@ class Cluster:
 
     def update_positions(
         self,
-        positions: Sequence[Sequence[float]],
+        positions: Union[Sequence[Sequence[float]], np.ndarray],
         *,
         z_surf: Optional[float] = None,
     ) -> int:
@@ -987,8 +987,9 @@ class Cluster:
         n = self.n_atoms
         holes: Optional[List[Optional[str]]] = None
         if core_hole:
-            holes = [None] * n
-            holes[self.emitter_index] = self.emitter.core_level
+            hole_list: List[Optional[str]] = [None] * n
+            hole_list[self.emitter_index] = self.emitter.core_level
+            holes = hole_list
         crelax = np.ones(n, dtype=np.int32) if charge_relaxation else np.zeros(n, dtype=np.int32)
         debye_out: Optional[float] = None
         if (
@@ -1366,11 +1367,13 @@ class Structure:
     def from_ase(cls, atoms: Any) -> "Structure":
         cell = np.asarray(atoms.get_cell(), dtype=np.float64)
         has_cell = bool(np.any(np.abs(cell) > 1e-10))
+        pbc_raw = tuple(bool(x) for x in atoms.get_pbc())
+        pbc_3: Tuple[bool, bool, bool] = (pbc_raw[0], pbc_raw[1], pbc_raw[2])
         return cls(
             positions=np.asarray(atoms.get_positions(), dtype=np.float64),
             symbols=list(atoms.get_chemical_symbols()),
             cell=cell if has_cell else None,
-            pbc=tuple(bool(x) for x in atoms.get_pbc()),
+            pbc=pbc_3,
         )
 
     def to_ase(self) -> Any:
@@ -1433,8 +1436,9 @@ class Structure:
                 "use `Structure.as_dict()` for zero-dependency monty/JSON serialization."
             ) from exc
         if self.cell is not None:
+            pbc_3: tuple[bool, bool, bool] = (bool(self.pbc[0]), bool(self.pbc[1]), bool(self.pbc[2]))
             return PMGStructure(
-                Lattice(self.cell, pbc=self.pbc),
+                Lattice(self.cell, pbc=pbc_3),
                 list(self.symbols),
                 self.positions.copy(),
                 coords_are_cartesian=True,

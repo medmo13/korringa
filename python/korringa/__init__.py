@@ -533,8 +533,8 @@ class SimulationResult:
 
 def _resolve_domain_matrices(
     domain_rotations: Optional[Union[str, Sequence[Sequence[Sequence[float]]], np.ndarray]],
-    rotations_deg: Sequence[float],
-    mirrors_deg: Sequence[float],
+    rotations_deg: Union[Sequence[float], np.ndarray],
+    mirrors_deg: Union[Sequence[float], np.ndarray],
 ) -> Optional[np.ndarray]:
     if domain_rotations is not None:
         if isinstance(domain_rotations, str):
@@ -1108,9 +1108,9 @@ class Simulation:
 
     def run(
         self,
-        energies_eV: Sequence[float],
-        theta_deg: Sequence[float],
-        phi_deg: Sequence[float],
+        energies_eV: Union[float, Sequence[float], np.ndarray],
+        theta_deg: Union[float, Sequence[float], np.ndarray],
+        phi_deg: Union[float, Sequence[float], np.ndarray],
         scan_type: str = "custom",
         grid_shape: Optional[Tuple[int, ...]] = None,
         device: Optional[str] = None,
@@ -1130,9 +1130,9 @@ class Simulation:
         apply_snell_jacobian: Optional[bool] = None,
         store_per_emitter: Optional[bool] = None,
         domain_rotations: Optional[Union[str, np.ndarray]] = None,
-        domain_weights: Optional[Sequence[float]] = None,
-        rotations_deg: Optional[Sequence[float]] = None,
-        mirrors_deg: Optional[Sequence[float]] = None,
+        domain_weights: Optional[Union[Sequence[float], np.ndarray]] = None,
+        rotations_deg: Optional[Union[Sequence[float], np.ndarray]] = None,
+        mirrors_deg: Optional[Union[Sequence[float], np.ndarray]] = None,
     ) -> SimulationResult:
         """Execute a full PED scan through `_korringa.run_ped_scan` with optional domain averaging."""
         c_mod = _require_extension()
@@ -1601,7 +1601,7 @@ class Propagator:
 
     def update_positions(
         self,
-        positions: Sequence[Sequence[float]],
+        positions: Union[Sequence[Sequence[float]], np.ndarray],
         *,
         z_surf: Optional[float] = None,
     ) -> int:
@@ -1866,13 +1866,13 @@ class Propagator:
             )
             return y_c - t_scale * g0c_y
 
-        return LinearOperator(
+        return LinearOperator(  # type: ignore[call-arg]
             shape=(n, n),
             dtype=np.complex128,
-            matvec=_apply_op,
-            rmatvec=_apply_adjoint,
-            matmat=_apply_op,
-            rmatmat=_apply_adjoint,
+            matvec=_apply_op,  # type: ignore[call-arg]
+            rmatvec=_apply_adjoint,  # type: ignore[call-arg]
+            matmat=_apply_op,  # type: ignore[call-arg]
+            rmatmat=_apply_adjoint,  # type: ignore[call-arg]
         )
 
 
@@ -1963,7 +1963,13 @@ def build_propagator(
     )
 
 
-def simulate(cluster: Cluster, energies_eV: Sequence[float], theta_deg: Sequence[float], phi_deg: Sequence[float], **kwargs: Any) -> SimulationResult:
+def simulate(
+    cluster: Cluster,
+    energies_eV: Union[float, Sequence[float], np.ndarray],
+    theta_deg: Union[float, Sequence[float], np.ndarray],
+    phi_deg: Union[float, Sequence[float], np.ndarray],
+    **kwargs: Any,
+) -> SimulationResult:
     """Functional one-shot PED execution wrapper."""
     sim_keys = {
         "initial_state", "potential_config", "propagator_config", "fmm_config",
@@ -2081,7 +2087,7 @@ def compute_potential(
 def compute_phase_shifts(
     cluster: Cluster,
     pot_data: Dict[str, Any],
-    energies_eV: Sequence[float],
+    energies_eV: Union[Sequence[float], np.ndarray],
     initial_state: Optional[Union[Emitter, MolecularOrbital]] = None,
     potential_config: Optional[PotentialConfig] = None,
 ) -> Dict[str, Any]:
@@ -2300,17 +2306,17 @@ def list_solvers() -> List[Dict[str, Any]]:
 
 def _prepare_adjoint_inputs(
     cluster: Cluster,
-    energies_eV: Union[float, Sequence[float]],
-    theta_deg: Sequence[float],
-    phi_deg: Sequence[float],
+    energies_eV: Union[float, Sequence[float], np.ndarray],
+    theta_deg: Union[float, Sequence[float], np.ndarray],
+    phi_deg: Union[float, Sequence[float], np.ndarray],
     *,
     initial_state: Optional[Union[Emitter, MolecularOrbital]],
     potential_config: Optional[PotentialConfig],
     propagator_config: Optional[PropagatorConfig],
     solver_config: Optional[SolverConfig],
     post_config: Optional[PostConfig],
-    target_intensity: Optional[Sequence[float]],
-    weights: Optional[Sequence[float]],
+    target_intensity: Optional[Union[Sequence[float], np.ndarray]],
+    weights: Optional[Union[Sequence[float], np.ndarray]],
     tmat: Optional[Dict[str, Any]],
     external_phases: Optional[Any],
     dft_grid: Optional[DftGrid],
@@ -2415,8 +2421,8 @@ def _compute_adjoint_loss_and_dL_dI(
     loss_mode: str,
     vi: float,
     axis: str,
-    x_axis: Optional[Sequence[float]],
-    custom_dL_dI: Optional[Sequence[float]],
+    x_axis: Optional[Union[Sequence[float], np.ndarray]],
+    custom_dL_dI: Optional[Union[Sequence[float], np.ndarray]],
     dom_mats: Optional[np.ndarray],
     domain_average_after: bool,
 ) -> Tuple[Optional[float], Optional[np.ndarray]]:
@@ -2522,17 +2528,17 @@ def _compute_adjoint_loss_and_dL_dI(
 
 def compute_adjoint_gradients(
     cluster: Cluster,
-    energies_eV: Union[float, Sequence[float]],
-    theta_deg: Sequence[float],
-    phi_deg: Sequence[float],
+    energies_eV: Union[float, Sequence[float], np.ndarray],
+    theta_deg: Union[float, Sequence[float], np.ndarray],
+    phi_deg: Union[float, Sequence[float], np.ndarray],
     *,
     initial_state: Optional[Union[Emitter, MolecularOrbital]] = None,
     potential_config: Optional[PotentialConfig] = None,
     propagator_config: Optional[PropagatorConfig] = None,
     solver_config: Optional[SolverConfig] = None,
     post_config: Optional[PostConfig] = None,
-    target_intensity: Optional[Sequence[float]] = None,
-    weights: Optional[Sequence[float]] = None,
+    target_intensity: Optional[Union[Sequence[float], np.ndarray]] = None,
+    weights: Optional[Union[Sequence[float], np.ndarray]] = None,
     tmat: Optional[Dict[str, Any]] = None,
     external_phases: Optional[Any] = None,
     dft_grid: Optional[DftGrid] = None,
@@ -2540,8 +2546,8 @@ def compute_adjoint_gradients(
     loss_mode: str = "auto",
     vi: float = 4.0,
     axis: str = "angle",
-    x_axis: Optional[Sequence[float]] = None,
-    custom_dL_dI: Optional[Sequence[float]] = None,
+    x_axis: Optional[Union[Sequence[float], np.ndarray]] = None,
+    custom_dL_dI: Optional[Union[Sequence[float], np.ndarray]] = None,
     domain_rotations: Optional[Union[str, Sequence[Sequence[Sequence[float]]], np.ndarray]] = None,
     domain_average_after: bool = False,
 ) -> Dict[str, Any]:
@@ -2633,17 +2639,17 @@ def compute_adjoint_gradients(
 
 def compute_parameter_gradients(
     cluster: Cluster,
-    energies_eV: Union[float, Sequence[float]],
-    theta_deg: Sequence[float],
-    phi_deg: Sequence[float],
+    energies_eV: Union[float, Sequence[float], np.ndarray],
+    theta_deg: Union[float, Sequence[float], np.ndarray],
+    phi_deg: Union[float, Sequence[float], np.ndarray],
     *,
     initial_state: Optional[Union[Emitter, MolecularOrbital]] = None,
     potential_config: Optional[PotentialConfig] = None,
     propagator_config: Optional[PropagatorConfig] = None,
     solver_config: Optional[SolverConfig] = None,
     post_config: Optional[PostConfig] = None,
-    target_intensity: Optional[Sequence[float]] = None,
-    weights: Optional[Sequence[float]] = None,
+    target_intensity: Optional[Union[Sequence[float], np.ndarray]] = None,
+    weights: Optional[Union[Sequence[float], np.ndarray]] = None,
     tmat: Optional[Dict[str, Any]] = None,
     external_phases: Optional[Any] = None,
     dft_grid: Optional[DftGrid] = None,
@@ -2651,8 +2657,8 @@ def compute_parameter_gradients(
     loss_mode: str = "auto",
     vi: float = 4.0,
     axis: str = "angle",
-    x_axis: Optional[Sequence[float]] = None,
-    custom_dL_dI: Optional[Sequence[float]] = None,
+    x_axis: Optional[Union[Sequence[float], np.ndarray]] = None,
+    custom_dL_dI: Optional[Union[Sequence[float], np.ndarray]] = None,
 ) -> Dict[str, Any]:
     """Compute exact adjoint gradients w.r.t. optical/thermal scalar parameters.
 

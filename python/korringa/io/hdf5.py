@@ -112,7 +112,7 @@ def _to_mapping(obj: Any) -> dict[str, Any] | None:
     if hasattr(obj, "to_dict") and callable(obj.to_dict):
         return _json_safe(obj.to_dict())
     if hasattr(obj, "to_json") and callable(obj.to_json):
-        return json.loads(obj.to_json())
+        return json.loads(str(obj.to_json()))
     raise TypeError(f"Expected mapping or serializable object, got {type(obj).__name__}")
 
 

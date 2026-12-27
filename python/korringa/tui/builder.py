@@ -294,9 +294,8 @@ def state_to_job(state: TUIState) -> Any:
         sample.mod_ops = [dict(o) for o in state.mod_ops]
     sample.domains_deg = _parse_domains_tuple(state.domains_deg)
 
-    pot_cls = PotentialSpec.taris if state.potential_backend == "taris" else PotentialSpec.builtin
     if state.potential_backend == "taris":
-        potential = pot_cls(
+        potential = PotentialSpec.taris(
             xc=state.xc_model,
             relativity=state.relativity,
             mt_rule=state.mt_rule,
@@ -308,7 +307,7 @@ def state_to_job(state: TUIState) -> Any:
             thermal_tmatrix=bool(state.thermal_tmatrix),
         )
     else:
-        potential = pot_cls(
+        potential = PotentialSpec.builtin(
             xc=state.xc_model,
             imfp_model=state.imfp_model,
             core_hole=state.emitter_screening,
@@ -597,9 +596,11 @@ def run_bo_empty_spheres(
         and np.isfinite(float(emt_b))
         and np.isfinite(float(emt_o))
     )
+    emt_b_f = float(emt_b) if (has_emt and emt_b is not None) else float("nan")
+    emt_o_f = float(emt_o) if (has_emt and emt_o is not None) else float("nan")
     metric_key = "interstitial_std_ev" if has_emt else "loss"
     metric_label = "E_MT (eV)" if has_emt else "Loss"
-    base_val = float(emt_b) if has_emt else float(bo.baseline_loss)
+    base_val = emt_b_f if has_emt else float(bo.baseline_loss)
 
     history = list(getattr(bo, "history", ()) or ())
     trial_vals = np.asarray(
@@ -618,8 +619,8 @@ def run_bo_empty_spheres(
         "best_loss": float(bo.best_loss),
         "void_before": 100.0 * float(bm.get("interstitial_frac", 0.0)),
         "void_after": 100.0 * float(om.get("interstitial_frac", 0.0)),
-        "emt_before": float(emt_b) if has_emt else float("nan"),
-        "emt_after": float(emt_o) if has_emt else float("nan"),
+        "emt_before": emt_b_f,
+        "emt_after": emt_o_f,
         "best_params": dict(bo.best_params or {}),
         "evals": evals,
         "trial_vals": trial_vals,
