@@ -15,7 +15,7 @@ import korringa as _kp
 
 def _require_jax() -> Any:
     try:
-        import jax  # Lazy optional dependency
+        import jax  # type: ignore[import-not-found]  # Lazy optional dependency
     except ImportError as exc:
         raise ImportError("Install jax to use korringa.ml.jax") from exc
     return jax

@@ -11,6 +11,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install system deps
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libopenblas-dev liblapack-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy
       - name: Configure & build cpu-release
         run: |
           cmake --preset cpu-release
@@ -25,6 +29,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install system deps
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libopenblas-dev liblapack-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy
       - name: Configure & build ASan+UBSan
         run: |
           cmake --preset cpu-asan-ubsan -DKORRINGA_USE_MEMORY_POOL=OFF
@@ -40,7 +48,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pytest ruff pyright
+      - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml
       - run: ruff check python/korringa tests/
       - run: pyright
       - name: Build CPU extension & bundled libtaris
@@ -60,7 +68,21 @@ jobs:
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.37.0
           export PATH="$HOME/.elan/bin:$PATH"
           cd proofs && lake build
-          ! grep -rnE '\bsorry\b|\baxiom\b|\badmit\b' KorringaProofs/ KorringaProofs.lean
+          python3 -c '
+          import pathlib, re, sys
+          files = list(pathlib.Path("KorringaProofs").rglob("*.lean")) + [pathlib.Path("KorringaProofs.lean")]
+          bad = []
+          for f in files:
+              txt = f.read_text(encoding="utf-8")
+              txt = re.sub(r"/-.*?-/", "", txt, flags=re.S)
+              txt = re.sub(r"--.*", "", txt)
+              for m in re.finditer(r"\b(sorry|axiom|admit)\b", txt):
+                  bad.append(f"{f}: {m.group(0)}")
+          if bad:
+              print("Forbidden Lean tokens:", bad, file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {len(files)} Lean file(s): zero sorry/axiom/admit in code.")
+          '
 
   contract-audit:
     runs-on: ubuntu-latest

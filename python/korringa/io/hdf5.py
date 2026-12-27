@@ -222,8 +222,10 @@ def _extract_certificates(result: Any) -> list[dict[str, Any]]:
             out.append({str(k): _json_safe(v) for k, v in cert.items()})
         elif is_dataclass(cert) and not isinstance(cert, type):
             out.append(_json_safe(asdict(cert)))
-        elif hasattr(cert, "as_dict"):
-            out.append(_json_safe(cert.as_dict()))
+        else:
+            as_dict_fn = getattr(cert, "as_dict", None)
+            if callable(as_dict_fn):
+                out.append(_json_safe(as_dict_fn()))
     return out
 
 

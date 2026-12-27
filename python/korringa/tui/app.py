@@ -1540,7 +1540,12 @@ else:
     class KorringaTUIApp:  # type: ignore[no-redef]
         """Placeholder raised when optional ``textual`` dependency is not installed."""
 
+        last_result: Optional[Any]
+
         def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise ImportError(_MISSING_TEXTUAL_MSG)
+
+        def run(self, *args: Any, **kwargs: Any) -> Any:
             raise ImportError(_MISSING_TEXTUAL_MSG)
 
 

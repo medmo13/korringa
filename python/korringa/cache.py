@@ -65,7 +65,7 @@ def _require_nonempty_str(val: Any, name: str) -> str:
 
 def _encode_array_json_safe(arr: np.ndarray) -> Any:
     if np.iscomplexobj(arr):
-        return {"real": arr.real.tolist(), "imag": arr.imag.tolist()}
+        return {"real": np.real(arr).tolist(), "imag": np.imag(arr).tolist()}
     return arr.tolist()
 
 
@@ -591,15 +591,17 @@ class SingleSiteT:
         if "imfp_A" in self.metadata:
             imfp_arr = np.ascontiguousarray(self.metadata["imfp_A"], dtype=np.float64).ravel()
             if imfp_arr.size != n_e:
+                k_im = np.imag(self.k_tilde_angstrom)
                 imfp_arr = np.where(
-                    np.abs(self.k_tilde_angstrom.imag) > 1e-12,
-                    0.5 / np.maximum(self.k_tilde_angstrom.imag, 1e-12),
+                    np.abs(k_im) > 1e-12,
+                    0.5 / np.maximum(k_im, 1e-12),
                     1e30,
                 )
         else:
+            k_im = np.imag(self.k_tilde_angstrom)
             imfp_arr = np.where(
-                np.abs(self.k_tilde_angstrom.imag) > 1e-12,
-                0.5 / np.maximum(self.k_tilde_angstrom.imag, 1e-12),
+                np.abs(k_im) > 1e-12,
+                0.5 / np.maximum(k_im, 1e-12),
                 1e30,
             )
 

@@ -9,7 +9,12 @@ framework autograd tapes with zero import-time dependency on either framework.
 from __future__ import annotations
 
 import importlib.util
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .jax import predict_ped_jax as predict_ped_jax
+    from .torch import KorringaPEDFunction as KorringaPEDFunction
+    from .torch import predict_ped_torch as predict_ped_torch
 
 
 def has_torch() -> bool:

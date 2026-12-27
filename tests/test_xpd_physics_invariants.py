@@ -26,6 +26,7 @@ _BENCH_DIR = _REPO_ROOT / "benchmarks" / "grounded"
 if str(_BENCH_DIR) not in sys.path:
     sys.path.insert(0, str(_BENCH_DIR))
 
+pytest.importorskip("matplotlib")
 import run_boss_mlip_modern_3papers as m3p
 
 

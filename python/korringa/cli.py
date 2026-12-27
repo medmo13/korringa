@@ -880,18 +880,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             job = Job.from_dict(cfg)
             if args.device:
                 d_map = {"auto": "Auto", "cpu": "CPU", "gpu": "GPU", "cuda": "GPU"}
-                job.engine.device = d_map.get(args.device.lower(), args.device)
+                job.engine.device = d_map.get(args.device.lower(), str(args.device))
             if args.formulation:
                 f_map = {"auto": "Auto", "forward": "Forward", "reciprocity": "Reciprocity"}
-                job.engine.formulation = f_map.get(args.formulation.lower(), args.formulation)
+                job.engine.formulation = f_map.get(args.formulation.lower(), str(args.formulation))
             if args.method:
                 canon_map = {s.lower(): s for s in ALL_SOLVERS}
                 norm_m = args.method.strip().lower().replace("-", "_")
                 canon_map_flat = {s.lower().replace("_", ""): s for s in ALL_SOLVERS}
-                job.engine.method = canon_map.get(norm_m, canon_map_flat.get(norm_m.replace("_", ""), args.method))
+                job.engine.method = canon_map.get(norm_m, canon_map_flat.get(norm_m.replace("_", ""), str(args.method)))
             if args.propagator:
                 p_map = {"auto": "Auto", "pair_rtr": "PairRTR", "shell_gemm": "ShellGEMM", "fmm": "FmmOctree", "edgedp": "EdgeDP"}
-                job.engine.propagator = p_map.get(args.propagator.lower(), args.propagator)
+                job.engine.propagator = p_map.get(args.propagator.lower(), str(args.propagator))
             res, report = job.run()
             if args.output and hasattr(res, "save"):
                 res.save(Path(args.output))

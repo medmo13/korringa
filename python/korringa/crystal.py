@@ -589,6 +589,21 @@ class Cluster:
         return int(self._dirty_mask)
 
     @property
+    def core_level(self) -> str:
+        return self.emitter.core_level
+
+    @core_level.setter
+    def core_level(self, value: str) -> None:
+        self.emitter = Emitter.from_core_level(
+            value,
+            atom_index=self.emitter.atom_index,
+            screening=self.emitter.screening,
+            emitter_indices=self.emitter.emitter_indices,
+            emitter_weights=self.emitter.emitter_weights,
+        )
+        self._dirty_mask |= DIRTY_TMATRIX
+
+    @property
     def n_atoms(self) -> int:
         return int(self.positions.shape[0])
 

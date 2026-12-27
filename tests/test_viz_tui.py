@@ -16,7 +16,10 @@ import pytest
 
 import korringa
 from korringa import viz
-from korringa.tui import builder, renderers
+from korringa.tui import builder
+
+pytest.importorskip("rich")
+from korringa.tui import renderers
 
 
 def test_core_modules_do_not_import_textual_or_matplotlib() -> None:
