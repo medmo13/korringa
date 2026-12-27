@@ -48,7 +48,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml scipy pillow ase
+      - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml scipy pillow ase h5py
       - run: ruff check python/korringa tests/
       - run: pyright
       - name: Build CPU extension, bundled libtaris, and expose korringa CLI

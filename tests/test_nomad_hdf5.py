@@ -145,7 +145,9 @@ def test_import_purity_numpy_only() -> None:
         "import korringa; "
         "import korringa.io; "
         "avail = korringa.io.is_hdf5_available(); "
-        "forbidden = ('h5py', 'yaml', 'requests', 'urllib.request', 'urllib.error', 'urllib.parse'); "
+        # Python <=3.11 stdlib pathlib imports urllib.parse at module level;
+        # verify no HTTP client or optional packages are loaded.
+        "forbidden = ('h5py', 'yaml', 'requests', 'urllib.request', 'urllib.error'); "
         "loaded = [m for m in forbidden if m in sys.modules and m not in before]; "
         "assert not loaded, f'Unexpected imports: {loaded}'; "
         "assert isinstance(avail, bool)"
