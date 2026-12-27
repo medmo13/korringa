@@ -48,12 +48,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml scipy pillow ase scikit-build-core nanobind
+      - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml scipy pillow ase
       - run: ruff check python/korringa tests/
       - run: pyright
-      - name: Build CPU extension, bundled libtaris, and install korringa
+      - name: Build CPU extension, bundled libtaris, and expose korringa CLI
         run: |
-          pip install --no-build-isolation --no-deps -Ccmake.define.ENABLE_CUDA=OFF -Ccmake.define.KORRINGA_BUNDLE_TARIS=ON -e .
+          cmake --preset cpu-release
+          cmake --build --preset cpu-release -j$(nproc)
+          cp build/cpu-release/_korringa.so python/korringa/_korringa.so
+          SITE="$(python -c 'import site; print(site.getsitepackages()[0])')"
+          printf '%s\n%s\n' "$PWD/python" "$PWD/extern/taris/python" > "$SITE/korringa_ci.pth"
+          BIN="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts"))')"
+          printf '#!%s\nimport sys\nfrom korringa.cli import main\nsys.exit(main())\n' "$(command -v python)" > "$BIN/korringa"
+          chmod +x "$BIN/korringa"
       - name: Run full pytest suite (default env, OPENBLAS_NUM_THREADS unset)
         run: PYTHONPATH=python:extern/taris/python pytest -q tests/
 
