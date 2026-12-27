@@ -217,9 +217,7 @@ class TestPendryRpContract(unittest.TestCase):
         y1 = 1.0 + 0.3 * np.sin(np.radians(2.0 * phi))
         y2 = 1.0 + 0.3 * np.sin(np.radians(2.0 * phi + 1.5))
 
-        rp_per = metrics.pendry_rp(
-            phi, y1, y2, axis="angle", grid="native", dx=2.0, periodic_phi=True
-        )
+        rp_per = metrics.pendry_rp(phi, y1, y2, axis="angle", grid="native", dx=2.0, periodic_phi=True)
         self.assertTrue(math.isfinite(rp_per) and 0.0 < rp_per < 0.05)
 
         # Reject axis="energy"
@@ -276,15 +274,22 @@ class TestPendryRpContract(unittest.TestCase):
         self.assertTrue(math.isfinite(rp2) and rp2 > 0.0)
 
         with self.assertRaises(ValueError):
-            metrics.pendry_rp_2d(th, ph, chi_masked, chi_ref, axis="angle", input_kind="chi", nan_policy="raise")
+            metrics.pendry_rp_2d(
+                th, ph, chi_masked, chi_ref, axis="angle", input_kind="chi", nan_policy="raise"
+            )
         with self.assertRaises(ValueError):
             metrics.pendry_rp_2d(th, ph, chi_calc, chi_ref, axis="angle", input_kind="chi", return_rr=True)
 
         # Energy-axis 2D RR factor
         e = np.linspace(50.0, 150.0, 21)
         rp2_e, rr2_e = metrics.pendry_rp_2d(
-            e, ph[:4], 1.0 + chi_calc[:21, :4], 1.0 + chi_ref[:21, :4],
-            axis="energy", input_kind="intensity", return_rr=True,
+            e,
+            ph[:4],
+            1.0 + chi_calc[:21, :4],
+            1.0 + chi_ref[:21, :4],
+            axis="energy",
+            input_kind="intensity",
+            return_rr=True,
         )
         self.assertTrue(math.isfinite(rp2_e))
         self.assertAlmostEqual(rr2_e, math.sqrt(8.0 * 4.0 / 100.0), places=12)
@@ -325,7 +330,9 @@ class TestPendryRpContract(unittest.TestCase):
         )
         self.assertTrue(math.isfinite(rp_neg) and rp_neg > 0.1)
         self.assertAlmostEqual(
-            metrics.pendry_rp(theta, chi_neg_a, chi_neg_a, axis="angle", input_kind="chi", grid="uniform", dx=1.0),
+            metrics.pendry_rp(
+                theta, chi_neg_a, chi_neg_a, axis="angle", input_kind="chi", grid="uniform", dx=1.0
+            ),
             0.0,
             places=12,
         )
@@ -358,7 +365,9 @@ class TestPendryRpContract(unittest.TestCase):
         f_sh = 1.0 + 0.3 * np.cos(np.radians(phi_shift)) + 0.15 * np.sin(np.radians(3.0 * phi_shift))
         g_sh = 1.0 + 0.3 * np.cos(np.radians(phi_shift + 2.0)) + 0.15 * np.sin(np.radians(3.0 * phi_shift))
         rp_p0 = metrics.pendry_rp(phi_0, f_0, g_0, axis="angle", grid="native", dx=5.0, periodic_phi=True)
-        rp_psh = metrics.pendry_rp(phi_shift, f_sh, g_sh, axis="angle", grid="native", dx=5.0, periodic_phi=True)
+        rp_psh = metrics.pendry_rp(
+            phi_shift, f_sh, g_sh, axis="angle", grid="native", dx=5.0, periodic_phi=True
+        )
         self.assertAlmostEqual(rp_p0, rp_psh, places=12)
         rp_psmooth = metrics.pendry_rp(
             phi_0, f_0, f_0, axis="angle", grid="native", dx=5.0, lorentz_fwhm=6.0, periodic_phi=True

@@ -145,9 +145,15 @@ def export_korringa(
         "symbols": np.asarray(list(cl.symbols), dtype=str),
         "atomic_numbers": np.ascontiguousarray(cl.atomic_numbers, dtype=np.int32),
         "absorber_index": np.asarray(int(cl.absorber_index), dtype=np.int32),
-        "z_surf_angstrom": np.asarray(np.nan if cl.z_surf_angstrom is None else float(cl.z_surf_angstrom), dtype=np.float64),
-        "temperature_K": np.asarray(np.nan if cl.temperature_K is None else float(cl.temperature_K), dtype=np.float64),
-        "debye_temp_K": np.asarray(np.nan if cl.debye_temp_K is None else float(cl.debye_temp_K), dtype=np.float64),
+        "z_surf_angstrom": np.asarray(
+            np.nan if cl.z_surf_angstrom is None else float(cl.z_surf_angstrom), dtype=np.float64
+        ),
+        "temperature_K": np.asarray(
+            np.nan if cl.temperature_K is None else float(cl.temperature_K), dtype=np.float64
+        ),
+        "debye_temp_K": np.asarray(
+            np.nan if cl.debye_temp_K is None else float(cl.debye_temp_K), dtype=np.float64
+        ),
         "metadata_json": np.asarray(json.dumps(cl.metadata or {}, sort_keys=True)),
     }
 

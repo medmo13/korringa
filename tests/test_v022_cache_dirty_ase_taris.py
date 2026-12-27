@@ -80,6 +80,7 @@ def _sample_single_site_t() -> kp.SingleSiteT:
 class TestImportHygieneAndSchemaV022(unittest.TestCase):
     def test_import_korringa_strictly_numpy_only_no_ase_h5py_pymatgen_scipy_taris(self) -> None:
         import re
+
         cmake_txt = (_REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
         m_ver = re.search(r"project\s*\(\s*korringa\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", cmake_txt)
         assert m_ver is not None
@@ -195,7 +196,9 @@ class TestDirtyFlagsAndPropagatorUpdateV022(unittest.TestCase):
         new_pos = cl.positions.copy()
         new_pos[1, 2] = 2.75
         mask = cl.update_positions(new_pos)
-        self.assertEqual(mask & (kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR), kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR)
+        self.assertEqual(
+            mask & (kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR), kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR
+        )
         self.assertEqual(cl.clear_dirty(), kp.DIRTY_NONE)
 
         with self.assertRaises(ValueError):
@@ -242,7 +245,9 @@ class TestDirtyFlagsAndPropagatorUpdateV022(unittest.TestCase):
         new_pos = cl.positions.copy()
         new_pos[1] = np.array([0.45, 0.35, 2.85], dtype=np.float64)
         mask = prop.update_positions(new_pos)
-        self.assertEqual(mask & (kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR), kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR)
+        self.assertEqual(
+            mask & (kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR), kp.DIRTY_POSITIONS | kp.DIRTY_PROPAGATOR
+        )
 
         # Even if dirty_mask is manually cleared, stale plan must still rebuild before apply_g0
         prop.clear_dirty()
@@ -337,7 +342,9 @@ class TestThermalMcCleanroomAndTarisDeviceSimulateV022(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
         summary = json.loads(proc.stdout)
-        self.assertTrue(summary["checks"]["thermal_mc_dag"]["passed"], msg=summary["checks"]["thermal_mc_dag"])
+        self.assertTrue(
+            summary["checks"]["thermal_mc_dag"]["passed"], msg=summary["checks"]["thermal_mc_dag"]
+        )
 
         if kp.is_compiled():
             cl = kp.Cluster.dimer(bond_vec=(0.0, 0.0, 2.556), l_max=3, temperature_K=300.0)
@@ -552,9 +559,11 @@ class TestGate2RegressionV022(unittest.TestCase):
 
             target = Path(tmpd) / "abort.npz"
             with self.assertRaises(RuntimeError):
+
                 def _fail(fh):
                     fh.write(b"partial")
                     raise RuntimeError("abort write")
+
                 _atomic_write_bytes(target, _fail)
             self.assertFalse(target.exists())
             self.assertEqual(list(Path(tmpd).glob("*.tmp")), [])

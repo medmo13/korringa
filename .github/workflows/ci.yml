@@ -50,6 +50,7 @@ jobs:
           python-version: "3.11"
       - run: pip install numpy pytest ruff pyright rich matplotlib pyyaml scipy pillow ase h5py
       - run: ruff check python/korringa tests/
+      - run: ruff format --check python/korringa extern/taris/python tests/
       - run: pyright
       - name: Build CPU extension, bundled libtaris, and expose korringa CLI
         run: |

@@ -346,7 +346,9 @@ def _resolve_cluster(sample: Sample, probe: Probe) -> Any:
             )
     if hasattr(s, "get_positions") and hasattr(s, "get_chemical_symbols"):
         em = int(sample.emitter_indices[0]) if sample.emitter_indices else 0
-        return Cluster.from_ase(s, emitter_index=em, temperature_K=float(sample.temperature_k), core_level=str(probe.core_level))
+        return Cluster.from_ase(
+            s, emitter_index=em, temperature_K=float(sample.temperature_k), core_level=str(probe.core_level)
+        )
     raise TypeError(
         "sample.structure must be a korringa.Cluster, ASE Atoms, or {'positions', 'symbols'} dict; "
         f"got {type(s).__name__}"
@@ -392,7 +394,14 @@ def run_workflow(
             f"Unsupported Probe.spectroscopy={probe.spectroscopy!r}; "
             "supported modes are 'PED', 'XPD', 'PhD', and 'EXAFS' (K-edge)."
         )
-    if spec_tok == "EXAFS" and str(probe.core_level).strip().lower() not in ("1s", "2s", "3s", "4s", "k", "s"):
+    if spec_tok == "EXAFS" and str(probe.core_level).strip().lower() not in (
+        "1s",
+        "2s",
+        "3s",
+        "4s",
+        "k",
+        "s",
+    ):
         raise ValueError(
             f"Probe(spectroscopy='EXAFS') currently supports s-shell / K-edge initial states, "
             f"got core_level={probe.core_level!r}."
@@ -624,7 +633,12 @@ def run_workflow(
             res_acc.intensity_direct = i0_sum / float(len(doms))
             valid_d = np.isfinite(res_acc.intensity_direct) & (np.abs(res_acc.intensity_direct) > 1e-30)
             res_acc.chi = np.zeros_like(res_acc.intensity, dtype=np.float64)
-            np.divide(res_acc.intensity - res_acc.intensity_direct, res_acc.intensity_direct, out=res_acc.chi, where=valid_d)
+            np.divide(
+                res_acc.intensity - res_acc.intensity_direct,
+                res_acc.intensity_direct,
+                out=res_acc.chi,
+                where=valid_d,
+            )
             res = res_acc
         else:
             res = sim.run(energies, th, ph, scan_type=scan_tok, grid_shape=g_shape)
@@ -765,8 +779,12 @@ def run_workflow(
         "estimated_rho": float(t0.get("estimated_spectral_radius", 0.0)),
         "iterations": int(t0.get("iterations", 0)),
         "final_rel_residual": float(t0.get("final_rel_residual", 0.0)),
-        "lmax_truncation_bound": float(getattr(cert_obj, "lmax_truncation_bound", 0.0)) if cert_obj is not None else 0.0,
-        "fmm_multipole_bound": float(getattr(cert_obj, "fmm_multipole_bound", 0.0)) if cert_obj is not None else 0.0,
+        "lmax_truncation_bound": float(getattr(cert_obj, "lmax_truncation_bound", 0.0))
+        if cert_obj is not None
+        else 0.0,
+        "fmm_multipole_bound": float(getattr(cert_obj, "fmm_multipole_bound", 0.0))
+        if cert_obj is not None
+        else 0.0,
         "lmax_min_used": int(getattr(cert_obj, "lmax_min_used", 0)) if cert_obj is not None else 0,
         "lmax_max_used": int(getattr(cert_obj, "lmax_max_used", 0)) if cert_obj is not None else 0,
         "fallback_reason": str(t0.get("fallback_reason", "")),
@@ -777,7 +795,9 @@ def run_workflow(
         "post_ms": float(sum(float(t.get("post_ms", 0.0)) for t in all_timings)),
         "total_ms": float(sum(float(t.get("total_ms", 0.0)) for t in all_timings)),
         "host_rss_mib": float(max((float(t.get("host_rss_mib", 0.0)) for t in all_timings), default=0.0)),
-        "gpu_peak_vram_mib": float(max((float(t.get("gpu_vram_mib", 0.0)) for t in all_timings), default=0.0)),
+        "gpu_peak_vram_mib": float(
+            max((float(t.get("gpu_vram_mib", 0.0)) for t in all_timings), default=0.0)
+        ),
         "simd_isa": str(t0.get("simd_isa_used", "")),
     }
     # Record actual backend used in report

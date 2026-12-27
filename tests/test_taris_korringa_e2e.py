@@ -321,13 +321,17 @@ class TestTarisKorringaIngestion(unittest.TestCase):
             atol=1e-15,
         )
         np.testing.assert_allclose(
-            io_legacy._taris_tmatrix_to_korringa(t_taris_kkr, "taris_kkr", t_units="Angstrom", k_tilde_angstrom=k_tilde),
+            io_legacy._taris_tmatrix_to_korringa(
+                t_taris_kkr, "taris_kkr", t_units="Angstrom", k_tilde_angstrom=k_tilde
+            ),
             t_korr_ref,
             rtol=1e-14,
             atol=1e-15,
         )
         np.testing.assert_allclose(
-            io_legacy._taris_tmatrix_to_korringa(t_taris_kkr, "kkr", t_units="Angstrom", k_tilde_angstrom=k_tilde),
+            io_legacy._taris_tmatrix_to_korringa(
+                t_taris_kkr, "kkr", t_units="Angstrom", k_tilde_angstrom=k_tilde
+            ),
             t_korr_ref,
             rtol=1e-14,
             atol=1e-15,
@@ -353,9 +357,13 @@ class TestTarisKorringaIngestion(unittest.TestCase):
                 ("taris_kkr", "Angstrom"),
                 ("kkr", "Angstrom"),
             ):
-                p = _save_bundle(tmpd, _make_bundle_payload(t_convention=conv, t_units=units), f"{conv}_{units}.npz")
+                p = _save_bundle(
+                    tmpd, _make_bundle_payload(t_convention=conv, t_units=units), f"{conv}_{units}.npz"
+                )
                 pt = io_legacy.load_taris_bundle(p, prefer_delta=False)
-                np.testing.assert_allclose(pt["delta_l"], _make_bundle_payload()["delta"], rtol=1e-12, atol=1e-13)
+                np.testing.assert_allclose(
+                    pt["delta_l"], _make_bundle_payload()["delta"], rtol=1e-12, atol=1e-13
+                )
 
             # Bare "kkr" bundle rejected even when delta is present
             p_amb = _save_bundle(
@@ -385,7 +393,10 @@ class TestTarisKorringaIngestion(unittest.TestCase):
         e_int = e_ext + v0_snell
         c_au = 1.0 / io_legacy.ALPHA_FS
         two_mc2_ry = 2.0 * (2.0 * c_au * c_au)  # 2 * m_e * c^2 in Ry (m_e*c^2 = 2*c^2 Ry)
-        k_sr = np.sqrt((e_int / io_legacy.RYDBERG_EV) * (1.0 + (e_int / io_legacy.RYDBERG_EV) / two_mc2_ry)) / io_legacy.BOHR_A
+        k_sr = (
+            np.sqrt((e_int / io_legacy.RYDBERG_EV) * (1.0 + (e_int / io_legacy.RYDBERG_EV) / two_mc2_ry))
+            / io_legacy.BOHR_A
+        )
         k_nr = np.sqrt(e_int / io_legacy.HBAR2_2ME)
         self.assertGreater(float(k_sr[0] - k_nr[0]), 0.02)
 
@@ -467,8 +478,12 @@ class TestTarisKorringaIngestion(unittest.TestCase):
                 pt_m = io_legacy.load_taris_bundle(bp, spin_channel="minus")
             self.assertTrue(pt_m["so_l0_fallback_applied"])
             # l=0 must fall back to delta_plus[:, :, 0], NOT vanish to 0!
-            np.testing.assert_allclose(pt_m["delta_l"][:, :, 0], payload["delta"][:, :, 0], rtol=0.0, atol=0.0)
-            np.testing.assert_allclose(pt_m["delta_l"][:, :, 1:], payload["delta_minus"][:, :, 1:], rtol=0.0, atol=0.0)
+            np.testing.assert_allclose(
+                pt_m["delta_l"][:, :, 0], payload["delta"][:, :, 0], rtol=0.0, atol=0.0
+            )
+            np.testing.assert_allclose(
+                pt_m["delta_l"][:, :, 1:], payload["delta_minus"][:, :, 1:], rtol=0.0, atol=0.0
+            )
             self.assertTrue(any("2p -> s" in str(w.message) for w in caught))
 
             # Bad e1_so shape raises ValueError
@@ -590,9 +605,17 @@ class TestTarisKorringaIngestion(unittest.TestCase):
             n0=3,
             l0=2,
             e1=np.array([[0.04 + 0.01j, -0.09 + 0.02j], [0.05 + 0.01j, -0.08 + 0.02j]], dtype=np.complex128),
-            e1_so=np.array([[0.035 + 0.01j, -0.085 + 0.02j], [0.045 + 0.01j, -0.075 + 0.02j]], dtype=np.complex128),
-            e2=np.array([[0.02 + 0.03j, 0.0j, -0.04 + 0.01j], [0.03 + 0.02j, 0.0j, -0.03 + 0.01j]], dtype=np.complex128),
-            e2_so=np.array([[0.018 + 0.028j, 0.0j, -0.038 + 0.01j], [0.028 + 0.018j, 0.0j, -0.028 + 0.01j]], dtype=np.complex128),
+            e1_so=np.array(
+                [[0.035 + 0.01j, -0.085 + 0.02j], [0.045 + 0.01j, -0.075 + 0.02j]], dtype=np.complex128
+            ),
+            e2=np.array(
+                [[0.02 + 0.03j, 0.0j, -0.04 + 0.01j], [0.03 + 0.02j, 0.0j, -0.03 + 0.01j]],
+                dtype=np.complex128,
+            ),
+            e2_so=np.array(
+                [[0.018 + 0.028j, 0.0j, -0.038 + 0.01j], [0.028 + 0.018j, 0.0j, -0.028 + 0.01j]],
+                dtype=np.complex128,
+            ),
         )
 
         # 1. In-memory mock TarisResult + tmatrix_symmetry pass-through {-1, 0, 1, 2}
@@ -766,7 +789,9 @@ class TestTarisKorringaIngestion(unittest.TestCase):
                 self.assertTrue(pt_3d["has_radial"])
                 self.assertIn("e1_units", pt_3d)
                 self.assertIn("e2_units", pt_3d)
-                np.testing.assert_allclose(pt_3d["radial_dipole_minus"], res_3d.radial.e1_so[:, 0], rtol=1e-14)
+                np.testing.assert_allclose(
+                    pt_3d["radial_dipole_minus"], res_3d.radial.e1_so[:, 0], rtol=1e-14
+                )
                 np.testing.assert_allclose(pt_3d["radial_dipole_plus"], res_3d.radial.e1_so[:, 1], rtol=1e-14)
         finally:
             if added and str(taris_py) in sys.path:

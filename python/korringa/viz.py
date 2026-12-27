@@ -262,13 +262,65 @@ def _camera_basis(elev_deg: float, azim_deg: float) -> np.ndarray:
 
 
 _COV_RADII_VIZ: dict[str, float] = {
-    "H": 0.31, "He": 0.28, "Li": 1.28, "Be": 0.96, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
-    "Na": 1.66, "Mg": 1.41, "Al": 1.21, "Si": 1.11, "P": 1.07, "S": 1.05, "Cl": 1.02, "K": 2.03, "Ca": 1.76,
-    "Sc": 1.70, "Ti": 1.60, "V": 1.53, "Cr": 1.39, "Mn": 1.39, "Fe": 1.32, "Co": 1.26, "Ni": 1.24, "Cu": 1.32,
-    "Zn": 1.22, "Ga": 1.22, "Ge": 1.20, "As": 1.19, "Se": 1.20, "Br": 1.20, "Sr": 1.95, "Y": 1.90, "Zr": 1.75,
-    "Nb": 1.64, "Mo": 1.54, "Ru": 1.46, "Rh": 1.42, "Pd": 1.39, "Ag": 1.45, "In": 1.42, "Sn": 1.39, "Sb": 1.39,
-    "Te": 1.38, "I": 1.39, "Cs": 2.44, "Ba": 2.15, "Hf": 1.75, "Ta": 1.70, "W": 1.62, "Re": 1.51, "Os": 1.44,
-    "Ir": 1.41, "Pt": 1.36, "Au": 1.36, "Pb": 1.46, "Bi": 1.48,
+    "H": 0.31,
+    "He": 0.28,
+    "Li": 1.28,
+    "Be": 0.96,
+    "B": 0.84,
+    "C": 0.76,
+    "N": 0.71,
+    "O": 0.66,
+    "F": 0.57,
+    "Na": 1.66,
+    "Mg": 1.41,
+    "Al": 1.21,
+    "Si": 1.11,
+    "P": 1.07,
+    "S": 1.05,
+    "Cl": 1.02,
+    "K": 2.03,
+    "Ca": 1.76,
+    "Sc": 1.70,
+    "Ti": 1.60,
+    "V": 1.53,
+    "Cr": 1.39,
+    "Mn": 1.39,
+    "Fe": 1.32,
+    "Co": 1.26,
+    "Ni": 1.24,
+    "Cu": 1.32,
+    "Zn": 1.22,
+    "Ga": 1.22,
+    "Ge": 1.20,
+    "As": 1.19,
+    "Se": 1.20,
+    "Br": 1.20,
+    "Sr": 1.95,
+    "Y": 1.90,
+    "Zr": 1.75,
+    "Nb": 1.64,
+    "Mo": 1.54,
+    "Ru": 1.46,
+    "Rh": 1.42,
+    "Pd": 1.39,
+    "Ag": 1.45,
+    "In": 1.42,
+    "Sn": 1.39,
+    "Sb": 1.39,
+    "Te": 1.38,
+    "I": 1.39,
+    "Cs": 2.44,
+    "Ba": 2.15,
+    "Hf": 1.75,
+    "Ta": 1.70,
+    "W": 1.62,
+    "Re": 1.51,
+    "Os": 1.44,
+    "Ir": 1.41,
+    "Pt": 1.36,
+    "Au": 1.36,
+    "Pb": 1.46,
+    "Bi": 1.48,
 }
 
 
@@ -377,14 +429,14 @@ def _compute_bonds(
         return bonds
 
     if surface_mask is None or bulk_mask is None:
-        syms_use = symbols if (symbols is not None and len(symbols) == pos.shape[0]) else ["Cu"] * pos.shape[0]
+        syms_use = (
+            symbols if (symbols is not None and len(symbols) == pos.shape[0]) else ["Cu"] * pos.shape[0]
+        )
         _, surface_mask, bulk_mask, _, _ = _detect_surface_and_bulk(pos, syms_use, z_arr)
     syms_use = symbols if (symbols is not None and len(symbols) == pos.shape[0]) else ["Cu"] * pos.shape[0]
 
     surf_dists = [
-        float(np.linalg.norm(pos[a] - pos[b]))
-        for a, b in bonds
-        if surface_mask[a] and surface_mask[b]
+        float(np.linalg.norm(pos[a] - pos[b])) for a, b in bonds if surface_mask[a] and surface_mask[b]
     ]
     d_min_surf = min(surf_dists) if surf_dists else float("inf")
     filtered: list[tuple[int, int]] = []
@@ -413,7 +465,10 @@ def _radii_for_style(
 ) -> np.ndarray:
     if str(style).strip().lower() == "vesta":
         r_cov = np.array(
-            [0.32 if int(z_arr[i]) == 0 else _COV_RADII_VIZ.get(symbols[i].strip(), 1.30) for i in range(z_arr.size)],
+            [
+                0.32 if int(z_arr[i]) == 0 else _COV_RADII_VIZ.get(symbols[i].strip(), 1.30)
+                for i in range(z_arr.size)
+            ],
             dtype=np.float64,
         )
         radii = np.where(z_arr == 0, 0.24, np.clip(0.42 * r_cov, 0.28, 0.66))
@@ -447,7 +502,11 @@ def compute_camera_frame(
     aspect = float(w) / float(h)
     pos, symbols, z_arr, em_idx, rmt = _extract_cluster_arrays(cluster)
     if pos.shape[0] == 0:
-        c = np.zeros(3, dtype=np.float64) if center is None else np.asarray(center, dtype=np.float64).reshape(3)
+        c = (
+            np.zeros(3, dtype=np.float64)
+            if center is None
+            else np.asarray(center, dtype=np.float64).reshape(3)
+        )
         hy = 2.0 if half_extent is None else float(half_extent)
         return c, hy, 0.5 * h / max(hy, 1e-6)
     radii = _radii_for_style(z_arr, symbols, rmt, style, atom_radius_scale)
@@ -857,7 +916,9 @@ def render_cluster_rgb(
             is_bond_buf[iy0:iy1, ix0:ix1][upd] = True
             s_u = s_proj[upd]
             first_half = (s_u <= 0.5 * blen)[:, None]
-            c_hit = np.where(first_half, albedos[a][None, :], albedos[b][None, :]) * (0.90 if is_vesta else 0.88)
+            c_hit = np.where(first_half, albedos[a][None, :], albedos[b][None, :]) * (
+                0.90 if is_vesta else 0.88
+            )
             c_buf[iy0:iy1, ix0:ix1][upd] = c_hit
             sp_buf[iy0:iy1, ix0:ix1][upd] = 52.0 if is_vesta else 24.0
             ss_buf[iy0:iy1, ix0:ix1][upd] = 0.16 if is_vesta else 0.22
@@ -956,7 +1017,11 @@ def render_cluster_rgb(
                 v0, v1, v2 = lig_cam[i0], lig_cam[i1], lig_cam[i2]
                 # Orient normal toward viewer for double-sided translucent shading
                 nf_use = n_f if n_f[2] >= 0.0 else -n_f
-                shade = 0.45 + 0.50 * max(0.0, float(np.dot(nf_use, L_key))) + 0.16 * max(0.0, float(np.dot(nf_use, L_fill)))
+                shade = (
+                    0.45
+                    + 0.50 * max(0.0, float(np.dot(nf_use, L_key)))
+                    + 0.16 * max(0.0, float(np.dot(nf_use, L_fill)))
+                )
                 col_f = np.clip(base_c * shade * 1.12, 0.0, 1.0)
                 zc = float((v0[2] + v1[2] + v2[2]) / 3.0)
                 tri_items.append((zc, v0, v1, v2, col_f, nf_use))
@@ -998,19 +1063,31 @@ def render_cluster_rgb(
     if show_surface_plane and int(np.sum(surface_mask)) >= 3:
         n_seg = 96
         th_ring = np.linspace(0.0, 2.0 * math.pi, n_seg + 1, dtype=np.float64)
-        ring_w = np.column_stack([
-            surf_center_xy[0] + surf_radius * np.cos(th_ring),
-            surf_center_xy[1] + surf_radius * np.sin(th_ring),
-            np.full(n_seg + 1, z_surf_plane, dtype=np.float64),
-        ])
+        ring_w = np.column_stack(
+            [
+                surf_center_xy[0] + surf_radius * np.cos(th_ring),
+                surf_center_xy[1] + surf_radius * np.sin(th_ring),
+                np.full(n_seg + 1, z_surf_plane, dtype=np.float64),
+            ]
+        )
         ring_cam = (ring_w - c_arr[None, :]) @ R_cam
         ring_col = np.array([0.15, 0.45, 0.82]) if is_vesta else np.array([0.22, 0.65, 0.96])
         rthick = 1.6 * ss
         for k_seg in range(n_seg):
             if k_seg % 2 == 0:
                 _rasterize_segment_2d(
-                    img, z_buf, xs, ys, half_x, half_y, px_per_ang,
-                    ring_cam[k_seg], ring_cam[k_seg + 1], ring_col, 0.85, rthick,
+                    img,
+                    z_buf,
+                    xs,
+                    ys,
+                    half_x,
+                    half_y,
+                    px_per_ang,
+                    ring_cam[k_seg],
+                    ring_cam[k_seg + 1],
+                    ring_col,
+                    0.85,
+                    rthick,
                 )
 
     # 4. Highlighted emitter halo ring (always visible so emitter identity is clear)
@@ -1031,7 +1108,9 @@ def render_cluster_rgb(
             r_mid = 0.5 * (r_inner + r_outer)
             half_band = min(0.32 * r_mid, max(0.5 * (r_outer - r_inner), (1.8 * ss) / max(px_per_ang, 1.0)))
             ring_alpha = np.clip(1.0 - np.abs(dist - r_mid) / half_band, 0.0, 1.0) ** 1.4
-            glow_alpha = (0.16 if is_vesta else 0.30) * np.exp(-((dist - r_mid) / max(0.28 * r_em, 1e-6)) ** 2)
+            glow_alpha = (0.16 if is_vesta else 0.30) * np.exp(
+                -(((dist - r_mid) / max(0.28 * r_em, 1e-6)) ** 2)
+            )
             alpha = np.clip(np.maximum(ring_alpha * 0.94, glow_alpha), 0.0, 0.95)
             sub = img[iy0:iy1, ix0:ix1]
             sub[:, :, :] = sub * (1.0 - alpha[:, :, None]) + ring_col[None, None, :] * alpha[:, :, None]

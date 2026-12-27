@@ -100,10 +100,12 @@ class PrototypeTMatrix:
     energy_idx: int
     proto_idx: int
     lmax_used: int
-    t: np.ndarray        # complex128 shape (lmax_used+1,)
+    t: np.ndarray  # complex128 shape (lmax_used+1,)
     t_minus: np.ndarray  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals t in NR/SR)
-    delta: np.ndarray    # complex128 shape (lmax_used+1,)
-    delta_minus: np.ndarray | None = None  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals delta in NR/SR)
+    delta: np.ndarray  # complex128 shape (lmax_used+1,)
+    delta_minus: np.ndarray | None = (
+        None  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals delta in NR/SR)
+    )
 
     def __post_init__(self) -> None:
         if self.delta_minus is None:
@@ -121,8 +123,8 @@ class TMatrixResult:
     max_l_global: int
     n_energies: int
     n_prototypes: int
-    k_eff: np.ndarray     # complex128 (Bohr^-1)
-    v0_ry: np.ndarray     # complex128 (Ry)
+    k_eff: np.ndarray  # complex128 (Bohr^-1)
+    v0_ry: np.ndarray  # complex128 (Ry)
     table: list[list[PrototypeTMatrix]]  # [ie][ip]
     _handle: int = field(repr=False)
     telemetry: dict[str, int | float | str] = field(default_factory=dict)
@@ -360,9 +362,13 @@ def compute_tmatrix(
         opts.l_promote_cutoff = int(l_promote_cutoff)
         opts.backend = int(be_enum)
         opts.precision = int(prec_enum)
-        opts.poles_override = ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+        opts.poles_override = (
+            ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+        )
         c_mcfg = mcfg.to_c_struct() if mcfg is not None else None
-        opts.mpse_override = ctypes.pointer(c_mcfg) if c_mcfg is not None else ctypes.POINTER(C_TarisMpseConfig)()
+        opts.mpse_override = (
+            ctypes.pointer(c_mcfg) if c_mcfg is not None else ctypes.POINTER(C_TarisMpseConfig)()
+        )
         handle = lib.taris_compute_tmatrix_v3(
             ctypes.c_void_p(mt._handle),
             e_ry.size,

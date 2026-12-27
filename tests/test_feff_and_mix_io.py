@@ -91,7 +91,9 @@ class TestFeffAndMixIO(unittest.TestCase):
         expected_k_re = np.sqrt((150.0 + 10.5) / 3.80998212)
         self.assertAlmostEqual(float(pt_ovr["v0_per_energy_eV"][0]), 10.5, places=10)
         self.assertAlmostEqual(float(pt_ovr["k_tilde"][0].real), float(expected_k_re), delta=1e-3)
-        self.assertNotAlmostEqual(float(pt_nat["k_tilde"][0].real), float(pt_ovr["k_tilde"][0].real), places=2)
+        self.assertNotAlmostEqual(
+            float(pt_nat["k_tilde"][0].real), float(pt_ovr["k_tilde"][0].real), places=2
+        )
 
 
 if __name__ == "__main__":

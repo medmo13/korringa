@@ -66,7 +66,9 @@ def _normalize_exafs_phases(
 
     c_mod = _require_extension()
     n_at = int(cluster.n_atoms)
-    l_max = int(cluster.l_max if potential_config is None else getattr(potential_config, "l_max", cluster.l_max))
+    l_max = int(
+        cluster.l_max if potential_config is None else getattr(potential_config, "l_max", cluster.l_max)
+    )
     pot = PotentialConfig(l_max=l_max) if potential_config is None else potential_config
 
     if phases is None:
@@ -74,13 +76,18 @@ def _normalize_exafs_phases(
             e_arr = np.ascontiguousarray(np.atleast_1d(energies_eV), dtype=np.float64).ravel()
         elif k_A_inv is not None:
             k_arr = np.ascontiguousarray(np.atleast_1d(k_A_inv), dtype=np.float64).ravel()
-            e_arr = np.maximum(1.0, _HBAR2_OVER_2ME_EV_A2 * (k_arr ** 2) - float(cluster.V0_eV))
+            e_arr = np.maximum(1.0, _HBAR2_OVER_2ME_EV_A2 * (k_arr**2) - float(cluster.V0_eV))
         else:
             raise ValueError("compute_k_edge_exafs requires either `phases`, `energies_eV`, or `k_A_inv`.")
         if e_arr.size == 0:
             raise ValueError("energies_eV / k_A_inv must be non-empty.")
         cl_dict = cluster.to_c_dict()
-        init_d = {"n_core": 1, "l_core": 0, "emitter_indices": [int(cluster.emitter_index)], "emitter_weights": [1.0]}
+        init_d = {
+            "n_core": 1,
+            "l_core": 0,
+            "emitter_indices": [int(cluster.emitter_index)],
+            "emitter_weights": [1.0],
+        }
         pot_data = c_mod.compute_potential(cl_dict, init_d, pot.to_c_dict(), None)
         ph_out = dict(c_mod.compute_phase_shifts(cl_dict, pot_data, init_d, e_arr, pot.to_c_dict()))
         return ph_out
@@ -100,7 +107,9 @@ def _normalize_exafs_phases(
         kt = np.ascontiguousarray(np.atleast_1d(k_A_inv), dtype=np.complex128).ravel()
     elif "energies_ext_eV" in phases:
         e_tmp = np.asarray(phases["energies_ext_eV"], dtype=np.float64).ravel()
-        kt = np.sqrt(np.maximum(0.0, e_tmp + float(cluster.V0_eV)) / _HBAR2_OVER_2ME_EV_A2).astype(np.complex128)
+        kt = np.sqrt(np.maximum(0.0, e_tmp + float(cluster.V0_eV)) / _HBAR2_OVER_2ME_EV_A2).astype(
+            np.complex128
+        )
     else:
         raise ValueError("`phases` must provide 'k_tilde' or 'energies_ext_eV' (or pass `k_A_inv`).")
     if kt.size != n_e:
@@ -194,7 +203,11 @@ def compute_k_edge_exafs(
     if em < 0 or em >= n_at:
         raise ValueError(f"emitter_index={em} out of range [0, {n_at}).")
 
-    solv = SolverConfig(method="dense_lu" if n_at <= 64 else "auto", formulation="forward") if solver_config is None else solver_config
+    solv = (
+        SolverConfig(method="dense_lu" if n_at <= 64 else "auto", formulation="forward")
+        if solver_config is None
+        else solver_config
+    )
     # EXAFS return-propagator trace solves the 3-RHS absorber p-wave forward system
     solv_dict = dict(solv.to_c_dict())
     solv_dict["formulation"] = "forward"
@@ -208,7 +221,11 @@ def compute_k_edge_exafs(
         bool(solv.thermal_tmatrix),
     )
     l_max_ph = int(ph_norm["l_max"])
-    pot = PotentialConfig(l_max=min(int(cluster.l_max), l_max_ph)) if potential_config is None else potential_config
+    pot = (
+        PotentialConfig(l_max=min(int(cluster.l_max), l_max_ph))
+        if potential_config is None
+        else potential_config
+    )
     prop = PropagatorConfig() if propagator_config is None else propagator_config
     fmm_cfg = FmmConfig() if fmm_config is None else fmm_config
 
@@ -270,7 +287,9 @@ def compute_k_edge_exafs(
         atom_lmax = np.asarray(rtr_plan["atom_lmax"], dtype=np.int64)
         n_dim = int(rtr_plan["n_dim"])
         if int(atom_lmax[em]) < 1:
-            raise ValueError(f"Absorber atom {em} has effective l_max={int(atom_lmax[em])} < 1 at energy_idx={ie}.")
+            raise ValueError(
+                f"Absorber atom {em} has effective l_max={int(atom_lmax[em])} < 1 at energy_idx={ie}."
+            )
         base_em = int(atom_off[em])
         p_rows = np.array([base_em + 1, base_em + 2, base_em + 3], dtype=np.int64)
 
@@ -300,7 +319,9 @@ def compute_k_edge_exafs(
             c_tot = np.asarray(sol["C_total"], dtype=np.complex128)
             c_dir = np.asarray(sol["C_direct"], dtype=np.complex128)
             d_3x3 = c_dir[p_rows, :]
-            g_scat = np.asarray(c_mod.apply_g0(plan_apply, np.ascontiguousarray(c_tot - c_dir)), dtype=np.complex128)
+            g_scat = np.asarray(
+                c_mod.apply_g0(plan_apply, np.ascontiguousarray(c_tot - c_dir)), dtype=np.complex128
+            )
             r_3x3 = g_scat[p_rows, :]
             # Basis-invariant absorber l=1 return-propagator trace Tr(R_3x3 * D_3x3^{-1})
             m_3x3 = np.linalg.solve(d_3x3.T, r_3x3.T).T
@@ -315,7 +336,7 @@ def compute_k_edge_exafs(
         k_A_inv=k_out,
         k_tilde=kt_arr,
         chi=chi,
-        k2_chi=(k_out ** 2) * chi,
+        k2_chi=(k_out**2) * chi,
         s02=s02_arr,
         full_ms=bool(full_ms),
         timings=timings,

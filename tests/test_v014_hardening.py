@@ -134,15 +134,17 @@ class TestImportAndCompatSurface(unittest.TestCase):
             (_PY_DIR / "korringa" / "__init__.py").read_text(encoding="utf-8"),
         )
         # Verify runtime version fallback matches CMakeLists.txt when _C and metadata are absent
-        code = "\n".join([
-            "import importlib.metadata, sys",
-            f"sys.path.insert(0, {str(_PY_DIR)!r})",
-            "import korringa as kp",
-            "kp._C = None",
-            "def _miss(name): raise importlib.metadata.PackageNotFoundError(name)",
-            "importlib.metadata.version = _miss",
-            f"assert kp._resolve_version() == {expected_version!r}, kp._resolve_version()",
-        ])
+        code = "\n".join(
+            [
+                "import importlib.metadata, sys",
+                f"sys.path.insert(0, {str(_PY_DIR)!r})",
+                "import korringa as kp",
+                "kp._C = None",
+                "def _miss(name): raise importlib.metadata.PackageNotFoundError(name)",
+                "importlib.metadata.version = _miss",
+                f"assert kp._resolve_version() == {expected_version!r}, kp._resolve_version()",
+            ]
+        )
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
@@ -229,10 +231,12 @@ class TestKorringaConfig(unittest.TestCase):
                 KorringaConfig.from_dict(bad_patch)
 
         # Valid upper choices (3 = vector_rre / RadialShell)
-        cfg_mode3 = KorringaConfig.from_dict({
-            "propagator": {"edgedp_extrap_mode": 3},
-            "solver": {"dag_ordering": 3},
-        })
+        cfg_mode3 = KorringaConfig.from_dict(
+            {
+                "propagator": {"edgedp_extrap_mode": 3},
+                "solver": {"dag_ordering": 3},
+            }
+        )
         self.assertEqual(cfg_mode3.propagator.edgedp_extrap_mode, 3)
         self.assertEqual(cfg_mode3.solver.dag_ordering, 3)
 
@@ -396,7 +400,9 @@ class TestFromTarisAndResultSchema(unittest.TestCase):
             import taris  # type: ignore[import-not-found]
 
             tc = taris.make_fcc_cluster("Cu", 3.615, 3.8, core_hole_label="2p")
-            calc = taris.Calculator(spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=5)
+            calc = taris.Calculator(
+                spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=5
+            )
             res = calc.calculate(tc, kinetic_energy=[150.0], level="2p")
             cl, pt = kp.from_taris(res)
             self.assertEqual(cl.n_atoms, tc.n_atoms)
@@ -432,36 +438,46 @@ class TestCliHardening(unittest.TestCase):
     def test_cli_version_and_info_flags(self) -> None:
         env = {**os.environ, "PYTHONPATH": str(_PY_DIR)}
 
-        p_ver = subprocess.run([sys.executable, "-m", "korringa", "version"], env=env, capture_output=True, text=True)
+        p_ver = subprocess.run(
+            [sys.executable, "-m", "korringa", "version"], env=env, capture_output=True, text=True
+        )
         self.assertEqual(p_ver.returncode, 0, msg=p_ver.stderr)
         self.assertTrue(p_ver.stdout.strip().startswith("korringa "))
         self.assertIn(kp.version(), p_ver.stdout)
 
-        p_ver_j = subprocess.run([sys.executable, "-m", "korringa", "version", "--json"], env=env, capture_output=True, text=True)
+        p_ver_j = subprocess.run(
+            [sys.executable, "-m", "korringa", "version", "--json"], env=env, capture_output=True, text=True
+        )
         self.assertEqual(p_ver_j.returncode, 0, msg=p_ver_j.stderr)
         ver_payload = json.loads(p_ver_j.stdout)
         self.assertEqual(ver_payload["version"], kp.version())
         self.assertIn("compiled", ver_payload)
 
         for cmd in (["info"], ["info", "--json"]):
-            p_info = subprocess.run([sys.executable, "-m", "korringa", *cmd], env=env, capture_output=True, text=True)
+            p_info = subprocess.run(
+                [sys.executable, "-m", "korringa", *cmd], env=env, capture_output=True, text=True
+            )
             self.assertEqual(p_info.returncode, 0, msg=p_info.stderr)
             info_payload = json.loads(p_info.stdout)
             self.assertEqual(info_payload["version"], kp.version())
             self.assertIn("compiled", info_payload)
 
-        p_txt = subprocess.run([sys.executable, "-m", "korringa", "info", "--text"], env=env, capture_output=True, text=True)
+        p_txt = subprocess.run(
+            [sys.executable, "-m", "korringa", "info", "--text"], env=env, capture_output=True, text=True
+        )
         self.assertEqual(p_txt.returncode, 0, msg=p_txt.stderr)
         self.assertIn("korringa", p_txt.stdout)
 
     def test_run_config_validates_korringa_config_and_runs(self) -> None:
         # Bad schema key in KorringaConfig JSON must fail fast even before solver dispatch
         with self.assertRaisesRegex(ValueError, "Unknown top-level key"):
-            cli.run_config({
-                "schema_version": KORRINGA_CONFIG_SCHEMA,
-                "cluster": {"builder": "cu_111", "radius": 4.0},
-                "bogus": 123,
-            })
+            cli.run_config(
+                {
+                    "schema_version": KORRINGA_CONFIG_SCHEMA,
+                    "cluster": {"builder": "cu_111", "radius": 4.0},
+                    "bogus": 123,
+                }
+            )
 
         if not kp.is_compiled():
             self.skipTest("_korringa compiled extension required for run_config execution")
@@ -473,7 +489,13 @@ class TestCliHardening(unittest.TestCase):
                 device="cpu",
                 method="dense_lu",
                 cluster={"builder": "cu_111", "radius": 4.0, "shape": "paraboloid", "l_max": 4},
-                scan={"type": "polar", "energy_eV": 150.0, "theta_min_deg": 0.0, "theta_max_deg": 40.0, "theta_step_deg": 20.0},
+                scan={
+                    "type": "polar",
+                    "energy_eV": 150.0,
+                    "theta_min_deg": 0.0,
+                    "theta_max_deg": 40.0,
+                    "theta_step_deg": 20.0,
+                },
             )
             kc.metadata["output"] = str(out_npz)
             res1 = cli.run_config(kc)
@@ -532,7 +554,12 @@ class TestTmatrixSymmetryAndLegacyParsers(unittest.TestCase):
             pt_mscd_def = io_legacy.load_mscd_scattering_inputs(ps_p, cluster=cu)
             self.assertEqual(pt_mscd_def["tmatrix_symmetry"], 1)
             self.assertFalse(pt_mscd_def["has_radial"])
-            self.assertEqual(io_legacy.load_mscd_scattering_inputs(ps_p, cluster=cu, tmatrix_symmetry=2)["tmatrix_symmetry"], 2)
+            self.assertEqual(
+                io_legacy.load_mscd_scattering_inputs(ps_p, cluster=cu, tmatrix_symmetry=2)[
+                    "tmatrix_symmetry"
+                ],
+                2,
+            )
 
             # 5. load_edac_scattering_inputs
             ed_p = td / "scat_cu.dat"
@@ -540,7 +567,12 @@ class TestTmatrixSymmetryAndLegacyParsers(unittest.TestCase):
             pt_ed_def = io_legacy.load_edac_scattering_inputs(ed_p, cluster=cu)
             self.assertEqual(pt_ed_def["tmatrix_symmetry"], 1)
             self.assertFalse(pt_ed_def["has_radial"])
-            self.assertEqual(io_legacy.load_edac_scattering_inputs(ed_p, cluster=cu, tmatrix_symmetry=0)["tmatrix_symmetry"], 0)
+            self.assertEqual(
+                io_legacy.load_edac_scattering_inputs(ed_p, cluster=cu, tmatrix_symmetry=0)[
+                    "tmatrix_symmetry"
+                ],
+                0,
+            )
 
             # 6. load_phagen_scattering_inputs
             k_ph = complex(6.4, 0.08)
@@ -548,18 +580,24 @@ class TestTmatrixSymmetryAndLegacyParsers(unittest.TestCase):
             tl_p = td / "tmatrix.tl"
             tl_lines = [f"{cu.n_atoms:9d}{1:9d}{1:9d}{2:9d}{0:9d}"]
             tl_lines.extend(
-                "".join(f"{2:9d}" for _ in range(min(4, cu.n_atoms - off)))
-                for off in range(0, cu.n_atoms, 4)
+                "".join(f"{2:9d}" for _ in range(min(4, cu.n_atoms - off))) for off in range(0, cu.n_atoms, 4)
             )
             for ia in range(cu.n_atoms):
                 tl_lines.append(f" ATOM {ia + 1}")
                 for lv in range(3):
-                    tl_lines.append(f" {k_ph.real:.8f} {-k_ph.imag:.8f} {t_ms[lv].real:.8f} {-t_ms[lv].imag:.8f}")
+                    tl_lines.append(
+                        f" {k_ph.real:.8f} {-k_ph.imag:.8f} {t_ms[lv].real:.8f} {-t_ms[lv].imag:.8f}"
+                    )
             tl_p.write_text("\n".join(tl_lines) + "\n", encoding="utf-8")
             pt_ph_def = io_legacy.load_phagen_scattering_inputs(tl_p, cluster=cu)
             self.assertEqual(pt_ph_def["tmatrix_symmetry"], 1)
             self.assertFalse(pt_ph_def["has_radial"])
-            self.assertEqual(io_legacy.load_phagen_scattering_inputs(tl_p, cluster=cu, tmatrix_symmetry=2)["tmatrix_symmetry"], 2)
+            self.assertEqual(
+                io_legacy.load_phagen_scattering_inputs(tl_p, cluster=cu, tmatrix_symmetry=2)[
+                    "tmatrix_symmetry"
+                ],
+                2,
+            )
 
     def test_phagen_and_mscd_edge_cases(self) -> None:
         # 1. PHAGEN: empty lines, multi-energy banner, n_atoms=1, tight exponents/D notation, has_radial=False vs True
@@ -569,23 +607,25 @@ class TestTmatrixSymmetryAndLegacyParsers(unittest.TestCase):
         d2 = np.array([0.3 + 0.02j, -0.15 + 0.004j], dtype=np.complex128)
         t1 = np.sin(d1) * np.exp(1.0j * d1)
         t2 = np.sin(d2) * np.exp(1.0j * d2)
-        tl_edge = "\n".join([
-            "# header comment",
-            "        1        2        1        2        0",
-            "",
-            "KINETIC ENERGY POINT   1 :   150.000 eV",
-            "        1",
-            "--------------------------  ATOM   1  -----------------------",
-            f" {k1.real:.8f}{-k1.imag:.8f} {t1[0].real:.8E}{-t1[0].imag:.8E}".replace("E", "D"),
-            f" {k1.real:.8f}{-k1.imag:.8f} {t1[1].real:.8E}{-t1[1].imag:.8E}",
-            "",
-            "KINETIC ENERGY POINT   2 :   200.000 eV",
-            "        1",
-            "--------------------------  ATOM   1  -----------------------",
-            f" {k2.real:.8f}{-k2.imag:.8f} {t2[0].real:.8E}{-t2[0].imag:.8E}",
-            f" {k2.real:.8f}{-k2.imag:.8f} {t2[1].real:.8E}{-t2[1].imag:.8E}",
-            "",
-        ])
+        tl_edge = "\n".join(
+            [
+                "# header comment",
+                "        1        2        1        2        0",
+                "",
+                "KINETIC ENERGY POINT   1 :   150.000 eV",
+                "        1",
+                "--------------------------  ATOM   1  -----------------------",
+                f" {k1.real:.8f}{-k1.imag:.8f} {t1[0].real:.8E}{-t1[0].imag:.8E}".replace("E", "D"),
+                f" {k1.real:.8f}{-k1.imag:.8f} {t1[1].real:.8E}{-t1[1].imag:.8E}",
+                "",
+                "KINETIC ENERGY POINT   2 :   200.000 eV",
+                "        1",
+                "--------------------------  ATOM   1  -----------------------",
+                f" {k2.real:.8f}{-k2.imag:.8f} {t2[0].real:.8E}{-t2[0].imag:.8E}",
+                f" {k2.real:.8f}{-k2.imag:.8f} {t2[1].real:.8E}{-t2[1].imag:.8E}",
+                "",
+            ]
+        )
         p_no_rad = io_legacy.parse_phagen_tl(tl_edge, n_atoms=None)
         self.assertEqual(p_no_rad["delta_l"].shape, (2, 1, 2))
         self.assertFalse(p_no_rad["has_radial"])
@@ -593,44 +633,53 @@ class TestTmatrixSymmetryAndLegacyParsers(unittest.TestCase):
         np.testing.assert_allclose(p_no_rad["delta_l"][0, 0], d1, atol=1e-6)
         np.testing.assert_allclose(p_no_rad["delta_l"][1, 0], d2, atol=1e-6)
 
-        rad_edge = "\n".join([f"hdr {i}" for i in range(7)] + [
-            "",
-            " 3.50000000E-01-1.50000000E-01 8.00000000D-01-2.50000000D-01",
-            " 2.50000000E-01-1.00000000E-01 6.00000000E-01-2.00000000E-01",
-        ])
+        rad_edge = "\n".join(
+            [f"hdr {i}" for i in range(7)]
+            + [
+                "",
+                " 3.50000000E-01-1.50000000E-01 8.00000000D-01-2.50000000D-01",
+                " 2.50000000E-01-1.00000000E-01 6.00000000E-01-2.00000000E-01",
+            ]
+        )
         p_with_rad = io_legacy.parse_phagen_tl(tl_edge, n_atoms=1, rad_path_or_str=rad_edge)
         self.assertTrue(p_with_rad["has_radial"])
         np.testing.assert_allclose(p_with_rad["radial_dipole_minus"], [0.35 + 0.15j, 0.25 + 0.10j], atol=1e-7)
         np.testing.assert_allclose(p_with_rad["radial_dipole_plus"], [0.80 + 0.25j, 0.60 + 0.20j], atol=1e-7)
 
         # 2. MSCD phase file: empty lines + tight scientific notation without spaces + has_radial=False
-        mscd_ps_txt = "\n".join([
-            "   711    10     2     datakind beginning-row linenumbers",
-            "----------------------------------------------------------------",
-            "Cu phase shifts",
-            "        2        3",
-            "",
-            "   5.0000 3.000000e-01-1.000000e-01 5.000000e-02",
-            "",
-            "   7.0000 5.000000D-01-2.000000D-01-9.000000D-02",
-            "",
-        ])
+        mscd_ps_txt = "\n".join(
+            [
+                "   711    10     2     datakind beginning-row linenumbers",
+                "----------------------------------------------------------------",
+                "Cu phase shifts",
+                "        2        3",
+                "",
+                "   5.0000 3.000000e-01-1.000000e-01 5.000000e-02",
+                "",
+                "   7.0000 5.000000D-01-2.000000D-01-9.000000D-02",
+                "",
+            ]
+        )
         p_ms_ps = io_legacy.parse_mscd_phase_file(mscd_ps_txt)
         self.assertFalse(p_ms_ps["has_radial"])
         np.testing.assert_allclose(p_ms_ps["k_int_A"], [5.0, 7.0])
-        np.testing.assert_allclose(p_ms_ps["delta_l"].real, [[0.3, -0.1, 0.05], [0.5, -0.2, -0.09]], atol=1e-12)
+        np.testing.assert_allclose(
+            p_ms_ps["delta_l"].real, [[0.3, -0.1, 0.05], [0.5, -0.2, -0.09]], atol=1e-12
+        )
 
         # 3. MSCD rmat file: empty lines + tight scientific notation + has_radial=True
-        mscd_rm_txt = "\n".join([
-            "   721    10     2     datakind",
-            "----------------------------------------------------------------",
-            "        binding energy = 7.500e+01 eV",
-            "            k     R(li+1)    phase(li+1)     R(li-1)    phase(li-1)",
-            "",
-            "       5.0000 8.00000e-01-0.2500 2.00000e-01-0.4000",
-            "",
-            "       7.0000 5.00000D-01 0.1500 1.20000D-01-0.6000",
-        ])
+        mscd_rm_txt = "\n".join(
+            [
+                "   721    10     2     datakind",
+                "----------------------------------------------------------------",
+                "        binding energy = 7.500e+01 eV",
+                "            k     R(li+1)    phase(li+1)     R(li-1)    phase(li-1)",
+                "",
+                "       5.0000 8.00000e-01-0.2500 2.00000e-01-0.4000",
+                "",
+                "       7.0000 5.00000D-01 0.1500 1.20000D-01-0.6000",
+            ]
+        )
         p_ms_rm = io_legacy.parse_mscd_rmat_file(mscd_rm_txt)
         self.assertTrue(p_ms_rm["has_radial"])
         self.assertAlmostEqual(p_ms_rm["e_bind_eV"], 75.0)
@@ -660,8 +709,13 @@ class TestGate2RegressionProbes(unittest.TestCase):
             with self.subTest(method=method):
                 with self.assertRaises((ValueError, RuntimeError)):
                     kp.simulate(
-                        cl, [150.0], [0.0, 30.0], [0.0, 0.0],
-                        external_phases=ext, device="auto", method=method,
+                        cl,
+                        [150.0],
+                        [0.0, 30.0],
+                        [0.0, 0.0],
+                        external_phases=ext,
+                        device="auto",
+                        method=method,
                     )
 
     def test_edgedp_rejects_nonfinite_phases_without_crash(self) -> None:
@@ -675,27 +729,36 @@ class TestGate2RegressionProbes(unittest.TestCase):
             with self.subTest(case="delta_nan", method=method):
                 with self.assertRaises((ValueError, RuntimeError)):
                     kp.simulate(
-                        cl, [150.0], [0.0, 30.0], [0.0, 0.0],
+                        cl,
+                        [150.0],
+                        [0.0, 30.0],
+                        [0.0, 0.0],
                         external_phases={"energies_ext_eV": [150.0], "delta_l": dl},
-                        device="cpu", method=method,
+                        device="cpu",
+                        method=method,
                     )
 
         # Run k_tilde=NaN in a subprocess so a C++ SIGABRT cannot terminate the test runner.
         for method in ("edgedp", "edgedp_dag"):
             with self.subTest(case="ktilde_nan", method=method):
-                code = "\n".join([
-                    "import sys",
-                    f"sys.path.insert(0, {str(_PY_DIR)!r})",
-                    "import numpy as np, korringa as kp",
-                    "cl = kp.cu_111(radius=4.5, l_max=3, emitter_depth_layers=1)",
-                    "dl = np.zeros((1, 1, 4), dtype=np.complex128)",
-                    "dl[0, 0, 0] = 0.4 + 0.01j",
-                    "ext = {'energies_ext_eV': [150.0], 'delta_l': dl, 'k_tilde': [complex(float('nan'), 0.08)]}",
-                    f"kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], external_phases=ext, device='cpu', method={method!r})",
-                ])
-                proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+                code = "\n".join(
+                    [
+                        "import sys",
+                        f"sys.path.insert(0, {str(_PY_DIR)!r})",
+                        "import numpy as np, korringa as kp",
+                        "cl = kp.cu_111(radius=4.5, l_max=3, emitter_depth_layers=1)",
+                        "dl = np.zeros((1, 1, 4), dtype=np.complex128)",
+                        "dl[0, 0, 0] = 0.4 + 0.01j",
+                        "ext = {'energies_ext_eV': [150.0], 'delta_l': dl, 'k_tilde': [complex(float('nan'), 0.08)]}",
+                        f"kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], external_phases=ext, device='cpu', method={method!r})",
+                    ]
+                )
+                proc = subprocess.run(
+                    [sys.executable, "-c", code], capture_output=True, text=True, check=False
+                )
                 self.assertGreater(
-                    proc.returncode, 0,
+                    proc.returncode,
+                    0,
                     msg=f"{method} with NaN k_tilde returned rc={proc.returncode} (stderr={proc.stderr!r})",
                 )
 

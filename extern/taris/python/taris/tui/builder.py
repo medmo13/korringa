@@ -282,7 +282,9 @@ def _build_bulk_ase(spec: BuilderSpec) -> Any:
     try:
         from ase import build as ase_build
     except ImportError as exc:
-        raise ImportError('General crystal builder requires ASE. Install with: pip install "taris[ase]"') from exc
+        raise ImportError(
+            'General crystal builder requires ASE. Install with: pip install "taris[ase]"'
+        ) from exc
 
     kw: dict[str, Any] = {}
     if spec.crystalstructure and spec.crystalstructure != "auto":
@@ -395,7 +397,9 @@ def build_structure(spec: BuilderSpec, ops: Sequence[ModOp] = ()) -> tuple[Any, 
         try:
             import ase.io as ase_io
         except ImportError as exc:
-            raise ImportError('Loading atomic files requires ASE. Install with: pip install "taris[ase]"') from exc
+            raise ImportError(
+                'Loading atomic files requires ASE. Install with: pip install "taris[ase]"'
+            ) from exc
         path = pathlib.Path(spec.formula_or_path).expanduser()
         if not path.exists():
             raise FileNotFoundError(f"Structure file not found: {path}")
@@ -490,7 +494,9 @@ def generate_builder_script_lines(spec: BuilderSpec, ops: Sequence[ModOp]) -> li
     abs_sym = spec.absorber_symbol.strip() if spec.absorber_symbol else None
 
     if mode == "file_raw":
-        lines.append(f"raw_cl = taris.Cluster.from_file({spec.formula_or_path!r}, core_hole_label={core_hole!r})")
+        lines.append(
+            f"raw_cl = taris.Cluster.from_file({spec.formula_or_path!r}, core_hole_label={core_hole!r})"
+        )
         lines.append("atoms = taris.surface.cluster_to_ase(raw_cl)")
         for op in ops:
             lines.append(_format_op_call(op, "atoms"))

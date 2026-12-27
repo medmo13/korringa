@@ -64,12 +64,30 @@ def test_beamline_sum_types_to_post_config() -> None:
 def test_guard_external_attenuation_blocks_double_imfp() -> None:
     """Buried BLG bottom-layer emitter (depth=3.48 A) must block external rho multiplication."""
     pos = np.array([[0.0, 0.0, 0.0], [1.42, 0.0, 0.0]], dtype=np.float64)
-    cl = kp.Cluster(pos, ["C", "C"], emitter_index=0, l_max=6, z_surf=3.48, V0_eV=16.5, temperature_K=300.0, core_level="1s")
+    cl = kp.Cluster(
+        pos,
+        ["C", "C"],
+        emitter_index=0,
+        l_max=6,
+        z_surf=3.48,
+        V0_eV=16.5,
+        temperature_K=300.0,
+        core_level="1s",
+    )
     vc = verify_cluster(cl, expected_cn=1, attenuation_owner=AttenuationOwner.ENGINE_INTERNAL)
     with pytest.raises(ValueError, match="double|already ENGINE_INTERNAL"):
         guard_external_attenuation(vc)
     # Surface emitter (depth=0) and EXTERNAL_POST are both allowed
-    cl_top = kp.Cluster(pos, ["C", "C"], emitter_index=0, l_max=6, z_surf=0.0, V0_eV=16.5, temperature_K=300.0, core_level="1s")
+    cl_top = kp.Cluster(
+        pos,
+        ["C", "C"],
+        emitter_index=0,
+        l_max=6,
+        z_surf=0.0,
+        V0_eV=16.5,
+        temperature_K=300.0,
+        core_level="1s",
+    )
     guard_external_attenuation(verify_cluster(cl_top))
     guard_external_attenuation(verify_cluster(cl, attenuation_owner=AttenuationOwner.EXTERNAL_POST))
 
@@ -83,12 +101,16 @@ def test_verify_cluster_catches_overlap_wrong_cn_and_above_surface() -> None:
 
     # Wrong coordination number
     pos_ok = np.array([[0.0, 0.0, 0.0], [1.70, 0.0, 0.0], [-1.70, 0.0, 0.0]], dtype=np.float64)
-    cl_ok = kp.Cluster(pos_ok, ["B", "B", "B"], emitter_index=0, l_max=4, z_surf=0.5, V0_eV=10.0, core_level="1s")
+    cl_ok = kp.Cluster(
+        pos_ok, ["B", "B", "B"], emitter_index=0, l_max=4, z_surf=0.5, V0_eV=10.0, core_level="1s"
+    )
     with pytest.raises(ValueError, match="coordination"):
         verify_cluster(cl_ok, expected_cn=6, nn_cutoff_A=2.0)
 
     # Emitter above z_surf
-    cl_ab = kp.Cluster(pos_ok, ["B", "B", "B"], emitter_index=0, l_max=4, z_surf=-1.0, V0_eV=10.0, core_level="1s")
+    cl_ab = kp.Cluster(
+        pos_ok, ["B", "B", "B"], emitter_index=0, l_max=4, z_surf=-1.0, V0_eV=10.0, core_level="1s"
+    )
     with pytest.raises(ValueError, match="above z_surf"):
         verify_cluster(cl_ab)
     # Allowed explicitly for gas-phase molecules
@@ -153,22 +175,33 @@ def test_audit_panel_metrics_and_render_curves_all() -> None:
     class _DummyAx:
         def __init__(self) -> None:
             self.labels = []
+
         def plot(self, x, y, label=None, **kw) -> None:
             self.labels.append(label)
 
     ax = _DummyAx()
-    plotted = render_curves_all(ax, [0, 1, 2], {
-        "Experiment": ([1, 2, 3], {}),
-        "EDAC MT": ([1, 2, 3], {"ls": "--"}),
-        "Hoeft theory": ([1, 2, 3], {"ls": ":"}),
-    })
+    plotted = render_curves_all(
+        ax,
+        [0, 1, 2],
+        {
+            "Experiment": ([1, 2, 3], {}),
+            "EDAC MT": ([1, 2, 3], {"ls": "--"}),
+            "Hoeft theory": ([1, 2, 3], {"ls": ":"}),
+        },
+    )
     assert plotted == ["Experiment", "EDAC MT", "Hoeft theory"]
     assert ax.labels == plotted
 
 
 def test_all_single_source_specs_certify() -> None:
     certs = bench_specs.certify_all_specs()
-    for required in ("co_ni100", "blg_sic0001", "mos2_au111_bana2018", "ws2_au111_bignardi2019", "beta12_borophene_ag111"):
+    for required in (
+        "co_ni100",
+        "blg_sic0001",
+        "mos2_au111_bana2018",
+        "ws2_au111_bignardi2019",
+        "beta12_borophene_ag111",
+    ):
         assert required in certs
     # Verify distinct boron sites in beta12 borophene have exact CN = 6, 5, 4
     for cn in (6, 5, 4):

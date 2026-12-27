@@ -14,9 +14,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any
 
-_INSTALL_MSG = (
-    'Unified TUI requires korringa and textual. Install with: pip install "korringa[tui]"'
-)
+_INSTALL_MSG = 'Unified TUI requires korringa and textual. Install with: pip install "korringa[tui]"'
 
 
 def _import_unified_tui() -> tuple[Any, Any]:

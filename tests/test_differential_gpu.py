@@ -241,12 +241,8 @@ class TestDifferentialGPU(unittest.TestCase):
         self._record_diff(label, rp, err)
 
         rp_tol = 1e-5 if precision in ("fp64", "mixed") else 1e-4
-        self.assertLess(
-            rp, rp_tol, msg=f"{label}: R_P={rp:.3e} >= {rp_tol:.1e} (NRMSE={err:.3e})"
-        )
-        self.assertLess(
-            err, 1e-3, msg=f"{label}: rel_nrmse={err:.3e} >= 1e-3 (R_P={rp:.3e})"
-        )
+        self.assertLess(rp, rp_tol, msg=f"{label}: R_P={rp:.3e} >= {rp_tol:.1e} (NRMSE={err:.3e})")
+        self.assertLess(err, 1e-3, msg=f"{label}: rel_nrmse={err:.3e} >= 1e-3 (R_P={rp:.3e})")
         return res_cpu, res_gpu, rp, err
 
     def test_01_multi_geometry_jitter_and_temperature_matrix(self) -> None:
@@ -273,7 +269,11 @@ class TestDifferentialGPU(unittest.TestCase):
                 ke_eV = self.energies[(geo_idx + (0 if temp_K == 0.0 else 2)) % len(self.energies)]
                 for meth, prec, form in combos:
                     # Also vary energy across combos on Cu111
-                    ke_use = self.energies[combos.index((meth, prec, form)) % len(self.energies)] if geo_name == "Cu111" else ke_eV
+                    ke_use = (
+                        self.energies[combos.index((meth, prec, form)) % len(self.energies)]
+                        if geo_name == "Cu111"
+                        else ke_eV
+                    )
                     label = f"{geo_name}/T={int(temp_K)}K/E={int(ke_use)}/{form}/{meth}/{prec}"
                     with self.subTest(case=label):
                         _, rg, _, _ = self._compare_cpu_gpu(
@@ -286,7 +286,11 @@ class TestDifferentialGPU(unittest.TestCase):
                             formulation=form,
                             label=label,
                         )
-                        self.assertEqual(rg.device_used.upper(), "GPU", msg=f"{label}: unexpected device_used={rg.device_used!r}")
+                        self.assertEqual(
+                            rg.device_used.upper(),
+                            "GPU",
+                            msg=f"{label}: unexpected device_used={rg.device_used!r}",
+                        )
 
     def test_02_cross_solver_precision_formulation_energy_sweep(self) -> None:
         """Exhaustive solver x precision x formulation x energy CPU-vs-GPU differential sweep."""
@@ -298,12 +302,16 @@ class TestDifferentialGPU(unittest.TestCase):
         for ke_eV in self.energies:
             r_fwd = kp.Simulation(
                 cl,
-                solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu", precision="fp64"),
+                solver_config=kp.SolverConfig(
+                    formulation="forward", method="dense_lu", device="cpu", precision="fp64"
+                ),
                 post_config=kp.PostConfig(device="cpu"),
             ).run([ke_eV], th, ph)
             r_rec = kp.Simulation(
                 cl,
-                solver_config=kp.SolverConfig(formulation="reciprocity", method="dense_lu", device="cpu", precision="fp64"),
+                solver_config=kp.SolverConfig(
+                    formulation="reciprocity", method="dense_lu", device="cpu", precision="fp64"
+                ),
                 post_config=kp.PostConfig(device="cpu"),
             ).run([ke_eV], th, ph)
             rp_fr = _pendry_rp_safe(th, r_rec.intensity, r_fwd.intensity)
@@ -337,7 +345,9 @@ class TestDifferentialGPU(unittest.TestCase):
                                 self.assertEqual(rg.device_used.upper(), "CPU")
                                 self.assertEqual(rg.fallback_reason, "gpu_reciprocity_unsupported_method")
                             else:
-                                self.assertEqual(rg.device_used.upper(), "GPU", msg=f"{label}: device={rg.device_used!r}")
+                                self.assertEqual(
+                                    rg.device_used.upper(), "GPU", msg=f"{label}: device={rg.device_used!r}"
+                                )
 
         # FP16_FP64 sanity across energies for DenseLU_FP16 and SymLDL (Forward)
         for ke_eV in self.energies:
@@ -371,8 +381,12 @@ class TestDifferentialGPU(unittest.TestCase):
 
         fmm_cfg_cpu = kp.FmmConfig(leaf_max_atoms=32, multipole_order=12, mac_theta=0.45, device="cpu")
         fmm_cfg_gpu = kp.FmmConfig(leaf_max_atoms=32, multipole_order=12, mac_theta=0.45, device="gpu")
-        solv_cpu = kp.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="mixed", tol=1e-6, max_iters=200)
-        solv_gpu = kp.SolverConfig(method="fgmres_p3_ord2", device="gpu", precision="mixed", tol=1e-6, max_iters=200)
+        solv_cpu = kp.SolverConfig(
+            method="fgmres_p3_ord2", device="cpu", precision="mixed", tol=1e-6, max_iters=200
+        )
+        solv_gpu = kp.SolverConfig(
+            method="fgmres_p3_ord2", device="gpu", precision="mixed", tol=1e-6, max_iters=200
+        )
 
         r_rtr_cpu = kp.Simulation(
             cl,
@@ -446,7 +460,9 @@ class TestDifferentialGPU(unittest.TestCase):
         # 2. Honest fallback telemetry for SymLDL FP64 on GPU
         res_sym_fp64 = kp.Simulation(
             cl,
-            solver_config=kp.SolverConfig(formulation="forward", method="sym_ldl", device="gpu", precision="fp64"),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="sym_ldl", device="gpu", precision="fp64"
+            ),
             post_config=kp.PostConfig(device="gpu"),
         ).run([150.0], th, ph)
         _assert_valid_intensity(self, res_sym_fp64.intensity, "sym_ldl_fp64_gpu")
@@ -485,9 +501,7 @@ class TestDifferentialGPU(unittest.TestCase):
         info_end = kp.gpu_info()
         used_end = float(info_end["vram_used_mib"])
         drift_mib = used_end - used_baseline
-        self.assertLessEqual(
-            float(info_end["vram_free_mib"]), vram_total + 1.0
-        )
+        self.assertLessEqual(float(info_end["vram_free_mib"]), vram_total + 1.0)
         self.assertLess(
             drift_mib,
             64.0,
@@ -498,9 +512,24 @@ class TestDifferentialGPU(unittest.TestCase):
         """Verify compute_adjoint_gradients agrees between CPU and GPU with zero NaNs."""
         rng = np.random.default_rng(self.SEED + 5)
         cases = [
-            ("Cu111_T300_sumI", _jitter_cluster(self.base_cu111_l3, rng, jitter_A=0.025, temperature_K=300.0), 150.0, "sum"),
-            ("Cu111_T0_mse", _jitter_cluster(self.base_cu111_l3, rng, jitter_A=0.025, temperature_K=0.0), 300.0, "mse"),
-            ("Ag111_T300_rp", _jitter_cluster(self.base_ag111, rng, jitter_A=0.025, temperature_K=300.0), 150.0, "pendry_rp"),
+            (
+                "Cu111_T300_sumI",
+                _jitter_cluster(self.base_cu111_l3, rng, jitter_A=0.025, temperature_K=300.0),
+                150.0,
+                "sum",
+            ),
+            (
+                "Cu111_T0_mse",
+                _jitter_cluster(self.base_cu111_l3, rng, jitter_A=0.025, temperature_K=0.0),
+                300.0,
+                "mse",
+            ),
+            (
+                "Ag111_T300_rp",
+                _jitter_cluster(self.base_ag111, rng, jitter_A=0.025, temperature_K=300.0),
+                150.0,
+                "pendry_rp",
+            ),
         ]
         methods_precs = [
             ("dense_lu", "fp64"),
@@ -529,7 +558,10 @@ class TestDifferentialGPU(unittest.TestCase):
 
             for meth, prec in methods_precs:
                 # Keep Ag111 l_max=4 adjoint concise (dense_lu fp64 + fgmres mixed)
-                if case_name.startswith("Ag111") and (meth, prec) not in (("dense_lu", "fp64"), ("fgmres_p3_ord2", "mixed")):
+                if case_name.startswith("Ag111") and (meth, prec) not in (
+                    ("dense_lu", "fp64"),
+                    ("fgmres_p3_ord2", "mixed"),
+                ):
                     continue
                 label = f"adjoint/{case_name}/{meth}/{prec}"
                 with self.subTest(case=label):

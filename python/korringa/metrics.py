@@ -140,6 +140,7 @@ def pendry_r_factor_2d(
 # Uniform Pole-Free Pendry R_P & Secondary Chi Residual (v0.1.3 Contract)
 # =============================================================================
 
+
 def _pole_free_pendry_y(intensity: np.ndarray, d_intensity: np.ndarray, vi: float) -> np.ndarray:
     """Pole-free Pendry Y-function (Pendry 1980, bounded in [-1/(2*V_i), +1/(2*V_i)]):
 
@@ -418,10 +419,18 @@ def pendry_rp(
         raise ValueError(f"lorentz_fwhm must be non-negative and finite, got {lorentz_fwhm!r}")
 
     y_pairs, delta_x = _pendry_rp_segments_y(
-        x, y_calc, y_ref,
-        axis=axis, input_kind=input_kind, vi=vi_val, grid=grid,
-        dx=dx, dx_default=dx_default, lorentz_fwhm=fwhm_val,
-        nan_policy=nan_policy, periodic_phi=periodic_phi,
+        x,
+        y_calc,
+        y_ref,
+        axis=axis,
+        input_kind=input_kind,
+        vi=vi_val,
+        grid=grid,
+        dx=dx,
+        dx_default=dx_default,
+        lorentz_fwhm=fwhm_val,
+        nan_policy=nan_policy,
+        periodic_phi=periodic_phi,
     )
     yc_all = np.concatenate([p[0] for p in y_pairs])
     yr_all = np.concatenate([p[1] for p in y_pairs])
@@ -436,6 +445,7 @@ def pendry_rp(
             raise ValueError("Energy span must be strictly positive to compute RR")
         return rp, math.sqrt(8.0 * vi_val / delta_x)
     return rp
+
 
 def pendry_rp_2d(
     x_axis: np.ndarray,
@@ -499,10 +509,18 @@ def pendry_rp_2d(
             continue
         try:
             y_pairs, _ = _pendry_rp_segments_y(
-                coord, c_arr, r_arr,
-                axis=axis, input_kind=input_kind, vi=vi_val, grid=grid,
-                dx=dx, dx_default=dx_default, lorentz_fwhm=fwhm_val,
-                nan_policy=nan_policy, periodic_phi=False,
+                coord,
+                c_arr,
+                r_arr,
+                axis=axis,
+                input_kind=input_kind,
+                vi=vi_val,
+                grid=grid,
+                dx=dx,
+                dx_default=dx_default,
+                lorentz_fwhm=fwhm_val,
+                nan_policy=nan_policy,
+                periodic_phi=False,
             )
         except ValueError:
             if nan_policy == "raise":
@@ -889,7 +907,7 @@ def r_chi(
 ) -> float:
     """Normalized chi residual metric (secondary to Pendry R_P):
 
-        R_chi = sqrt(sum((chi_calc - chi_ref)^2) / sum(chi_ref^2)).
+    R_chi = sqrt(sum((chi_calc - chi_ref)^2) / sum(chi_ref^2)).
     """
     if nan_policy not in ("mask", "raise"):
         raise ValueError(f"Unknown nan_policy={nan_policy!r}; expected 'mask' or 'raise'")
@@ -972,9 +990,7 @@ def compare_patterns(
         "r1": r1_factor(a, b),
         "r2": r2_factor(a, b),
         "pearson_r": pearson_r(a, b),
-        "max_rel_diff": float(
-            np.max(np.abs(normalize_intensity(a, "mean") - normalize_intensity(b, "mean")))
-        )
+        "max_rel_diff": float(np.max(np.abs(normalize_intensity(a, "mean") - normalize_intensity(b, "mean"))))
         if a.size > 0
         else 0.0,
     }
@@ -992,6 +1008,7 @@ def compare_patterns(
 # =============================================================================
 # Independent Pure-Python Special Functions & Analytic PED References
 # =============================================================================
+
 
 def _sph_hankel1_array(l_max: int, z: complex) -> np.ndarray:
     """Compute outgoing spherical Hankel functions h_l^(1)(z) for l = 0..l_max."""
@@ -1057,9 +1074,7 @@ def _wigner_3j_exact(j1: int, j2: int, j3: int, m1: int, m2: int, m3: int) -> fl
     def lf(n: int) -> float:
         return math.lgamma(n + 1)
 
-    log_delta = 0.5 * (
-        lf(j1 + j2 - j3) + lf(j1 - j2 + j3) + lf(-j1 + j2 + j3) - lf(j1 + j2 + j3 + 1)
-    )
+    log_delta = 0.5 * (lf(j1 + j2 - j3) + lf(j1 - j2 + j3) + lf(-j1 + j2 + j3) - lf(j1 + j2 + j3 + 1))
     log_pref = log_delta + 0.5 * (
         lf(j1 + m1) + lf(j1 - m1) + lf(j2 + m2) + lf(j2 - m2) + lf(j3 + m3) + lf(j3 - m3)
     )
@@ -1237,7 +1252,9 @@ def analytic_dimer_ped(
     intens = np.zeros(n_ang, dtype=np.float64)
     intens_dir = np.zeros(n_ang, dtype=np.float64)
 
-    minus_i_pow = np.array([(-1.0j) ** ((int(math.isqrt(L)) + 1) % 4) for L in range(n_ch)], dtype=np.complex128)
+    minus_i_pow = np.array(
+        [(-1.0j) ** ((int(math.isqrt(L)) + 1) % 4) for L in range(n_ch)], dtype=np.complex128
+    )
     ratio = math.sqrt(energy_ext_eV / e_int) if (energy_ext_eV > 0.0 and e_int > 0.0) else 0.0
 
     for ia in range(n_ang):
@@ -1254,8 +1271,16 @@ def analytic_dimer_ped(
         y_k = sph_harm_condon_shortley(l_max, th_int, ph_rad)
         weights = minus_i_pow * y_k
 
-        att_em = math.exp(-max(0.0, float(z_surf_A) - float(r_em[2])) / (2.0 * imfp_A * c_int)) if imfp_A < 1e29 else 1.0
-        att_sc = math.exp(-max(0.0, float(z_surf_A) - float(r_sc[2])) / (2.0 * imfp_A * c_int)) if imfp_A < 1e29 else 1.0
+        att_em = (
+            math.exp(-max(0.0, float(z_surf_A) - float(r_em[2])) / (2.0 * imfp_A * c_int))
+            if imfp_A < 1e29
+            else 1.0
+        )
+        att_sc = (
+            math.exp(-max(0.0, float(z_surf_A) - float(r_sc[2])) / (2.0 * imfp_A * c_int))
+            if imfp_A < 1e29
+            else 1.0
+        )
         phase_em = cmath.exp(-1.0j * k_r * float(np.dot(k_hat, r_em))) * att_em
         phase_sc = cmath.exp(-1.0j * k_r * float(np.dot(k_hat, r_sc))) * att_sc
 
@@ -1310,8 +1335,14 @@ def analytic_cohen_fano_dimer(
         c_int = math.sqrt(1.0 - s_int * s_int)
         k_hat = np.array([s_int * math.cos(ph_rad), s_int * math.sin(ph_rad), c_int], dtype=np.float64)
         att_0 = math.exp(-max(0.0, float(z_surf_A)) / (2.0 * imfp_A * c_int)) if imfp_A < 1e29 else 1.0
-        att_1 = math.exp(-max(0.0, float(z_surf_A) - float(r_bond[2])) / (2.0 * imfp_A * c_int)) if imfp_A < 1e29 else 1.0
-        interf = complex(coeff_0) * att_0 + complex(coeff_1) * att_1 * cmath.exp(-1.0j * k_r * float(np.dot(k_hat, r_bond)))
+        att_1 = (
+            math.exp(-max(0.0, float(z_surf_A) - float(r_bond[2])) / (2.0 * imfp_A * c_int))
+            if imfp_A < 1e29
+            else 1.0
+        )
+        interf = complex(coeff_0) * att_0 + complex(coeff_1) * att_1 * cmath.exp(
+            -1.0j * k_r * float(np.dot(k_hat, r_bond))
+        )
         dip = abs(np.dot(eps, k_hat)) ** 2
         out[ia] = norm_fac * (abs(interf) ** 2) * dip
     return out

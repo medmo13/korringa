@@ -31,9 +31,7 @@ def spherical_bessel_jy(x: float, lmax: int) -> tuple[np.ndarray, np.ndarray, np
     return j, y, dj, dy
 
 
-def square_well_phase_shifts(
-    k_au: float, v_well_ry: float, radius_bohr: float, lmax: int
-) -> np.ndarray:
+def square_well_phase_shifts(k_au: float, v_well_ry: float, radius_bohr: float, lmax: int) -> np.ndarray:
     """Exact analytical phase shifts delta_l(k) for a spherical square well."""
     nl = int(lmax) + 1
     delta = np.empty(nl, dtype=np.float64)
@@ -104,15 +102,11 @@ def unitarity_residual(t_mat: np.ndarray) -> float:
     tr = np.ascontiguousarray(arr.real).ravel()
     ti = np.ascontiguousarray(arr.imag).ravel()
     return float(
-        get_lib().taris_unitarity_residual(
-            tr.size, tr.ctypes.data_as(_C_DBL_P), ti.ctypes.data_as(_C_DBL_P)
-        )
+        get_lib().taris_unitarity_residual(tr.size, tr.ctypes.data_as(_C_DBL_P), ti.ctypes.data_as(_C_DBL_P))
     )
 
 
-def radial_phase_shifts_nr(
-    k_au: float, r_bohr: np.ndarray, v_ry: np.ndarray, lmax: int
-) -> np.ndarray:
+def radial_phase_shifts_nr(k_au: float, r_bohr: np.ndarray, v_ry: np.ndarray, lmax: int) -> np.ndarray:
     """Integrate radial Schrodinger equation in FP64 on grid r_bohr with potential v_ry."""
     r_arr = np.ascontiguousarray(r_bohr, dtype=np.float64)
     v_arr = np.ascontiguousarray(v_ry, dtype=np.float64)
@@ -162,11 +156,7 @@ def solve_custom_continuum(
     vre_arr = np.ascontiguousarray(v_re_ry, dtype=np.float64)
     if r_arr.ndim != 1 or vre_arr.shape != r_arr.shape:
         raise ValueError("r_bohr and v_re_ry must have identical 1D shapes")
-    vim_arr = (
-        np.ascontiguousarray(v_im_mag_ry, dtype=np.float64)
-        if v_im_mag_ry is not None
-        else None
-    )
+    vim_arr = np.ascontiguousarray(v_im_mag_ry, dtype=np.float64) if v_im_mag_ry is not None else None
     if vim_arr is not None and vim_arr.shape != r_arr.shape:
         raise ValueError("v_im_mag_ry must match r_bohr shape")
 

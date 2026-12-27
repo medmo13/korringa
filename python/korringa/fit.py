@@ -35,6 +35,7 @@ from .metrics import HBAR2_2ME
 # Physics & Information-Content Helpers
 # ---------------------------------------------------------------------------
 
+
 def _require_real_float(value: Any, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
         raise ValueError(f"{name} must be a real number, got {value!r}")
@@ -81,6 +82,7 @@ def pendry_n_idp(span: float, vi: float) -> float:
 # Parameter Tree
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class FitParameter:
     """Single scalar parameter in a structural/electronic fitting problem."""
@@ -114,9 +116,7 @@ class FitParameter:
         self.bounds = (lo, hi)
 
         if self.value < lo or self.value > hi:
-            raise ValueError(
-                f"Initial value {self.value} for {self.name!r} lies outside bounds [{lo}, {hi}]"
-            )
+            raise ValueError(f"Initial value {self.value} for {self.name!r} lies outside bounds [{lo}, {hi}]")
 
         if self.step_scale is not None:
             sc = _require_real_float(self.step_scale, f"FitParameter({self.name}).step_scale")
@@ -302,9 +302,7 @@ class FitParameterTree:
         arr = np.asarray(vec, dtype=np.float64).ravel()
         free = self.free_params
         if arr.size != len(free):
-            raise ValueError(
-                f"Expected vector of length {len(free)} (free parameters), got {arr.size}"
-            )
+            raise ValueError(f"Expected vector of length {len(free)} (free parameters), got {arr.size}")
         free_map = {p.name: float(arr[i]) for i, p in enumerate(free)}
         out: Dict[str, float] = {}
         for p in self._params:
@@ -684,7 +682,9 @@ class FitResult:
                     f"{float(h.get('loss', math.nan)):.10g}"
                 )
 
-        lines.extend(["", "[Iteration History]", "eval_idx,stage,loss,step_norm,spatial_step_A,clamped,params"])
+        lines.extend(
+            ["", "[Iteration History]", "eval_idx,stage,loss,step_norm,spatial_step_A,clamped,params"]
+        )
         for h in self.history:
             p_str = json.dumps(_json_safe(h.get("params", {})), separators=(",", ":"))
             lines.append(
@@ -720,6 +720,7 @@ class FitResult:
 # ---------------------------------------------------------------------------
 # Internal Objective Adapter & Pure-NumPy Optimizers
 # ---------------------------------------------------------------------------
+
 
 def _parse_obj_output(raw: Any) -> Tuple[float, Optional[float]]:
     if isinstance(raw, Mapping):
@@ -826,9 +827,7 @@ class _FitObjectiveTracker:
         delta = x_exec - x_ref_c
         step_norm = float(np.linalg.norm(delta))
         spatial_step = (
-            float(np.max(np.abs(delta[self.spatial_mask])))
-            if bool(np.any(self.spatial_mask))
-            else 0.0
+            float(np.max(np.abs(delta[self.spatial_mask]))) if bool(np.any(self.spatial_mask)) else 0.0
         )
         if stage != "init" and spatial_step > self.max_spatial_step_taken_A:
             self.max_spatial_step_taken_A = spatial_step
@@ -1057,9 +1056,7 @@ def _run_numpy_cma(
         inv_sqrt_c_yw = eigvecs @ (inv_sqrt_d * (eigvecs.T @ y_w))
         ps = (1.0 - cs) * ps + math.sqrt(cs * (2.0 - cs) * mu_eff) * inv_sqrt_c_yw
         ps_norm = float(np.linalg.norm(ps))
-        hsig_thresh = (1.4 + 2.0 / (n + 1.0)) * chi_n * math.sqrt(
-            max(1e-12, 1.0 - (1.0 - cs) ** (2 * iters))
-        )
+        hsig_thresh = (1.4 + 2.0 / (n + 1.0)) * chi_n * math.sqrt(max(1e-12, 1.0 - (1.0 - cs) ** (2 * iters)))
         hsig = 1.0 if ps_norm < hsig_thresh else 0.0
 
         pc = (1.0 - cc) * pc + hsig * math.sqrt(cc * (2.0 - cc) * mu_eff) * y_w
@@ -1078,7 +1075,9 @@ def _run_numpy_cma(
 
         rel_impr = abs(prev_best - tracker.best_loss) / max(abs(prev_best), abs(tracker.best_loss), 1.0)
         prev_best = tracker.best_loss
-        if sigma < 1e-5 or (iters >= 4 and float(np.ptp(cand_f)) <= config.lbfgs_ftol and rel_impr <= config.lbfgs_ftol):
+        if sigma < 1e-5 or (
+            iters >= 4 and float(np.ptp(cand_f)) <= config.lbfgs_ftol and rel_impr <= config.lbfgs_ftol
+        ):
             converged = True
             break
 
@@ -1172,9 +1171,8 @@ def _run_scipy_lbfgs(
             assert cap is not None
             dx_sp = np.abs(x_next[sp_mask] - anchor[sp_mask])
             at_cap = dx_sp >= (cap - 1e-9)
-            not_global_bound = (
-                (x_next[sp_mask] > tracker.lb[sp_mask] + 1e-9)
-                & (x_next[sp_mask] < tracker.ub[sp_mask] - 1e-9)
+            not_global_bound = (x_next[sp_mask] > tracker.lb[sp_mask] + 1e-9) & (
+                x_next[sp_mask] < tracker.ub[sp_mask] - 1e-9
             )
             hit_tr_boundary = bool(np.any(at_cap & not_global_bound))
             if hit_tr_boundary and tracker.history:
@@ -1335,6 +1333,7 @@ def _run_numpy_lbfgs(
 # Hessian / Fisher Information & Statistical Diagnostics
 # ---------------------------------------------------------------------------
 
+
 def _compute_fisher_hessian(
     tracker: _FitObjectiveTracker,
     x_opt: np.ndarray,
@@ -1421,13 +1420,17 @@ def _compute_fisher_hessian(
             x2 = x_opt.copy()
             x1[i] += hi
             x2[i] += 2.0 * hi
-            hess[i, i] = (tracker.call_raw_unlogged(x2) - 2.0 * tracker.call_raw_unlogged(x1) + f0) / (hi * hi)
+            hess[i, i] = (tracker.call_raw_unlogged(x2) - 2.0 * tracker.call_raw_unlogged(x1) + f0) / (
+                hi * hi
+            )
         elif (x_opt[i] - 2.0 * hi) >= lb[i]:
             x1 = x_opt.copy()
             x2 = x_opt.copy()
             x1[i] -= hi
             x2[i] -= 2.0 * hi
-            hess[i, i] = (f0 - 2.0 * tracker.call_raw_unlogged(x1) + tracker.call_raw_unlogged(x2)) / (hi * hi)
+            hess[i, i] = (f0 - 2.0 * tracker.call_raw_unlogged(x1) + tracker.call_raw_unlogged(x2)) / (
+                hi * hi
+            )
 
         for j in range(i + 1, n):
             hj = h_vec[j]
@@ -1436,10 +1439,18 @@ def _compute_fisher_hessian(
             pj_p = (x_opt[j] + hj) <= ub[j]
             pj_m = (x_opt[j] - hj) >= lb[j]
             if pi_p and pi_m and pj_p and pj_m:
-                xpp = x_opt.copy(); xpp[i] += hi; xpp[j] += hj
-                xpm = x_opt.copy(); xpm[i] += hi; xpm[j] -= hj
-                xmp = x_opt.copy(); xmp[i] -= hi; xmp[j] += hj
-                xmm = x_opt.copy(); xmm[i] -= hi; xmm[j] -= hj
+                xpp = x_opt.copy()
+                xpp[i] += hi
+                xpp[j] += hj
+                xpm = x_opt.copy()
+                xpm[i] += hi
+                xpm[j] -= hj
+                xmp = x_opt.copy()
+                xmp[i] -= hi
+                xmp[j] += hj
+                xmm = x_opt.copy()
+                xmm[i] -= hi
+                xmm[j] -= hj
                 val = (
                     tracker.call_raw_unlogged(xpp)
                     - tracker.call_raw_unlogged(xpm)
@@ -1447,9 +1458,13 @@ def _compute_fisher_hessian(
                     + tracker.call_raw_unlogged(xmm)
                 ) / (4.0 * hi * hj)
             elif pi_p and pj_p:
-                xpp = x_opt.copy(); xpp[i] += hi; xpp[j] += hj
-                xp0 = x_opt.copy(); xp0[i] += hi
-                x0p = x_opt.copy(); x0p[j] += hj
+                xpp = x_opt.copy()
+                xpp[i] += hi
+                xpp[j] += hj
+                xp0 = x_opt.copy()
+                xp0[i] += hi
+                x0p = x_opt.copy()
+                x0p[j] += hj
                 val = (
                     tracker.call_raw_unlogged(xpp)
                     - tracker.call_raw_unlogged(xp0)
@@ -1457,9 +1472,13 @@ def _compute_fisher_hessian(
                     + f0
                 ) / (hi * hj)
             elif pi_m and pj_m:
-                xmm = x_opt.copy(); xmm[i] -= hi; xmm[j] -= hj
-                xm0 = x_opt.copy(); xm0[i] -= hi
-                x0m = x_opt.copy(); x0m[j] -= hj
+                xmm = x_opt.copy()
+                xmm[i] -= hi
+                xmm[j] -= hj
+                xm0 = x_opt.copy()
+                xm0[i] -= hi
+                x0m = x_opt.copy()
+                x0m[j] -= hj
                 val = (
                     f0
                     - tracker.call_raw_unlogged(xm0)
@@ -1530,6 +1549,7 @@ def _compute_information_criteria(
 # ---------------------------------------------------------------------------
 # Public Entrypoints: run_hybrid_fit & fit_structure
 # ---------------------------------------------------------------------------
+
 
 def _run_boss_stage(
     tracker: _FitObjectiveTracker,
@@ -1940,7 +1960,9 @@ def _parse_param_specs(
                         step_scale=step_scale,
                         is_spatial=True,
                         fixed=fixed,
-                        description=str(spec.get("description", f"Spatial {axis_letters[ax]} for atoms {atom_idx}")),
+                        description=str(
+                            spec.get("description", f"Spatial {axis_letters[ax]} for atoms {atom_idx}")
+                        ),
                     )
                 )
                 bound_specs.append(
@@ -1975,7 +1997,9 @@ def _parse_param_specs(
                             step_scale=step_scale,
                             is_spatial=True,
                             fixed=fixed,
-                            description=str(spec.get("description", f"Spatial {axis_letters[ax]} for atoms {atom_idx}")),
+                            description=str(
+                                spec.get("description", f"Spatial {axis_letters[ax]} for atoms {atom_idx}")
+                            ),
                         )
                     )
                     pnames.append(pname)
@@ -1995,7 +2019,11 @@ def _parse_param_specs(
                 for a in atom_idx:
                     pnames_a: List[str] = []
                     for ax in axes:
-                        pname = f"atom_{a}.{axis_letters[ax]}" if not raw_name else f"{raw_name}.atom_{a}.{axis_letters[ax]}"
+                        pname = (
+                            f"atom_{a}.{axis_letters[ax]}"
+                            if not raw_name
+                            else f"{raw_name}.atom_{a}.{axis_letters[ax]}"
+                        )
                         val0 = float(base_pos[a, ax]) if mode == "absolute" else 0.0
                         tree.add(
                             FitParameter(
@@ -2023,8 +2051,10 @@ def _parse_param_specs(
             pname = raw_name or elec_kind
             def_bounds, def_desc = _ELECTRONIC_DEFAULTS[elec_kind]
             bounds = tuple(spec.get("bounds", def_bounds))
-            val0 = float(spec["value"]) if spec.get("value") is not None else _initial_electronic_value(
-                elec_kind, cluster, pot_cfg
+            val0 = (
+                float(spec["value"])
+                if spec.get("value") is not None
+                else _initial_electronic_value(elec_kind, cluster, pot_cfg)
             )
             val0 = min(max(val0, float(bounds[0])), float(bounds[1]))
             tree.add(
@@ -2064,9 +2094,7 @@ def _compute_curve_loss_and_dL_dI(
 ) -> Tuple[float, np.ndarray]:
     if loss_mode == "pendry_rp":
         ax = "energy" if axis == "energy" else "angle"
-        val, grad = metrics_mod.pendry_rp_with_grad(
-            x_exp, intensity_calc, intensity_exp, vi=vi, axis=ax
-        )
+        val, grad = metrics_mod.pendry_rp_with_grad(x_exp, intensity_calc, intensity_exp, vi=vi, axis=ax)
         return float(val), np.asarray(grad, dtype=np.float64).ravel()
 
     if loss_mode == "poisson_nll":
@@ -2139,12 +2167,16 @@ def fit_structure(
     if is_stereo:
         y_2d = np.asarray(intensity_exp, dtype=np.float64)
         if y_2d.ndim != 2:
-            raise ValueError(f"stereographic fit_structure expects 2D intensity_exp (n_theta, n_phi), got shape {y_2d.shape}")
+            raise ValueError(
+                f"stereographic fit_structure expects 2D intensity_exp (n_theta, n_phi), got shape {y_2d.shape}"
+            )
         n_th, n_ph = y_2d.shape
         if n_th < 2 or n_ph < 2:
             raise ValueError(f"stereographic intensity_exp must be at least (2, 2), got {y_2d.shape}")
         grid_shape = (n_th, n_ph)
-        e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
+        e_arr = np.atleast_1d(
+            np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)
+        ).ravel()
         th_in = x_exp if theta_deg is None else theta_deg
         th_tmp = np.asarray(th_in, dtype=np.float64)
         if th_tmp.ndim == 2:
@@ -2174,13 +2206,19 @@ def fit_structure(
             raise ValueError("x_exp and intensity_exp must be 1D sequences of equal length >= 3")
 
         if scan_tok == "energy":
-            e_arr = x_arr if energies_eV is None else np.atleast_1d(np.ascontiguousarray(energies_eV, dtype=np.float64)).ravel()
+            e_arr = (
+                x_arr
+                if energies_eV is None
+                else np.atleast_1d(np.ascontiguousarray(energies_eV, dtype=np.float64)).ravel()
+            )
             th_val = 0.0 if theta_deg is None else theta_deg
             ph_val = 0.0 if phi_deg is None else phi_deg
             th_arr = np.atleast_1d(np.ascontiguousarray(th_val, dtype=np.float64)).ravel()
             ph_arr = np.atleast_1d(np.ascontiguousarray(ph_val, dtype=np.float64)).ravel()
         elif scan_tok in ("azimuthal", "phi"):
-            e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
+            e_arr = np.atleast_1d(
+                np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)
+            ).ravel()
             ph_arr = x_arr if phi_deg is None else np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
             th_in = 45.0 if theta_deg is None else theta_deg
             th_arr = (
@@ -2190,7 +2228,9 @@ def fit_structure(
             )
         else:
             # "polar" or "custom"
-            e_arr = np.atleast_1d(np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)).ravel()
+            e_arr = np.atleast_1d(
+                np.ascontiguousarray(150.0 if energies_eV is None else energies_eV, dtype=np.float64)
+            ).ravel()
             th_arr = x_arr if theta_deg is None else np.ascontiguousarray(theta_deg, dtype=np.float64).ravel()
             ph_in = 0.0 if phi_deg is None else phi_deg
             ph_arr = (
@@ -2202,7 +2242,11 @@ def fit_structure(
     if th_arr.shape != ph_arr.shape:
         raise ValueError(f"theta_deg and phi_deg shapes must match, got {th_arr.shape} vs {ph_arr.shape}")
 
-    pot_base = kp.PotentialConfig(l_max=cluster.l_max) if potential_config is None else copy.deepcopy(potential_config)
+    pot_base = (
+        kp.PotentialConfig(l_max=cluster.l_max)
+        if potential_config is None
+        else copy.deepcopy(potential_config)
+    )
     prop_base = kp.PropagatorConfig() if propagator_config is None else copy.deepcopy(propagator_config)
     solv_base = kp.SolverConfig(tol=1e-9) if solver_config is None else copy.deepcopy(solver_config)
     post_base = kp.PostConfig() if post_config is None else copy.deepcopy(post_config)
@@ -2241,7 +2285,11 @@ def fit_structure(
             pot_d0 = c_mod.compute_potential(cl_d0, init_d0, pot_base.to_c_dict(), dft_d0)
             phases0 = c_mod.compute_phase_shifts(cl_d0, pot_d0, init_d0, e_arr, pot_base.to_c_dict())
         cached_tmat = c_mod.compute_tmatrix(
-            phases0, cl_d0, pot_base.to_c_dict(), float(cluster.temperature_K), bool(solv_base.thermal_tmatrix)
+            phases0,
+            cl_d0,
+            pot_base.to_c_dict(),
+            float(cluster.temperature_K),
+            bool(solv_base.thermal_tmatrix),
         )
 
     def _materialize_state(params_dict: Dict[str, float]) -> Tuple[Any, Any, float]:
@@ -2324,12 +2372,16 @@ def fit_structure(
             elif cfg.loss_mode == "r_chi":
                 # Ring-normalized 2D chi R-factor on finite pixels
                 mean_r = np.nanmean(sim_2d, axis=1, keepdims=True)
-                chi_s = np.where(np.isfinite(mean_r) & (mean_r > 1e-30), (sim_2d - mean_r) / np.maximum(mean_r, 1e-30), np.nan)
+                chi_s = np.where(
+                    np.isfinite(mean_r) & (mean_r > 1e-30),
+                    (sim_2d - mean_r) / np.maximum(mean_r, 1e-30),
+                    np.nan,
+                )
                 vm = np.isfinite(chi_s) & np.isfinite(exp_2d)
                 cs, es = chi_s[vm], exp_2d[vm]
                 den = float(np.dot(cs, cs))
                 scale = max(float(np.dot(cs, es) / den) if den > 1e-30 else 1.0, 0.0)
-                ref = max(float(np.sum(es ** 2)), 1e-30)
+                ref = max(float(np.sum(es**2)), 1e-30)
                 loss_val = float(np.sum((scale * cs - es) ** 2) / ref)
                 dL_dI_eff = np.zeros_like(i_eff)
             elif cfg.loss_mode == "pendry_rp" and th_1d_stereo is not None and ph_1d_stereo is not None:

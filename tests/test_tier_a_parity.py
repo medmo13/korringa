@@ -116,9 +116,7 @@ def _find_edac_bin() -> Optional[Path]:
             p = Path(val)
             if p.is_file() and os.access(p, os.X_OK):
                 return p
-    default_p = Path(
-        os.environ.get("KORRINGA_EDAC_BIN", "")
-    )
+    default_p = Path(os.environ.get("KORRINGA_EDAC_BIN", ""))
     if default_p.is_file() and os.access(default_p, os.X_OK):
         return default_p
     found = shutil.which("edac")
@@ -134,9 +132,7 @@ def _find_msspec_src() -> Optional[Path]:
             p = Path(val)
             if (p / "msspec").is_dir():
                 return p
-    default_p = Path(
-        os.environ.get("KORRINGA_MSSPEC_SRC", "")
-    )
+    default_p = Path(os.environ.get("KORRINGA_MSSPEC_SRC", ""))
     if (default_p / "msspec").is_dir():
         return default_p
     if importlib.util.find_spec("msspec") is not None:
@@ -215,7 +211,9 @@ def _extract_edac_mt_phases(
         + "\n",
         encoding="utf-8",
     )
-    proc_p = subprocess.run([str(edac_bin), probe_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False)
+    proc_p = subprocess.run(
+        [str(edac_bin), probe_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False
+    )
     if proc_p.returncode != 0 or not probe_out.exists():
         raise RuntimeError(f"EDAC probe failed: {proc_p.stderr}")
 
@@ -244,7 +242,9 @@ def _extract_edac_mt_phases(
         + "\n",
         encoding="utf-8",
     )
-    proc_em = subprocess.run([str(edac_bin), em_pot_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False)
+    proc_em = subprocess.run(
+        [str(edac_bin), em_pot_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False
+    )
     if proc_em.returncode != 0 or not em_pot_raw.exists():
         raise RuntimeError(f"EDAC emitter potential dump failed: {proc_em.stderr}")
     pot_lines = [ln.strip() for ln in em_pot_raw.read_text(encoding="utf-8").splitlines() if ln.strip()]
@@ -268,11 +268,7 @@ def _extract_edac_mt_phases(
             g_ang = metrics.gaunt_coeff(lf, 0, l_c, 0, 1, 0)
             y_l0 = y_all[lf * (lf + 1)]
             design[it, ic] = (
-                math.sqrt(8.0 * math.pi)
-                * ((-1.0j) ** lf)
-                * math.sqrt(4.0 * math.pi / 3.0)
-                * g_ang
-                * y_l0
+                math.sqrt(8.0 * math.pi) * ((-1.0j) ** lf) * math.sqrt(4.0 * math.pi / 3.0) * g_ang * y_l0
             )
 
     amp_out = work_dir / "edac_amp.out"
@@ -313,7 +309,9 @@ def _extract_edac_mt_phases(
     )
     ex_ms = work_dir / "extract_phases.ms"
     ex_ms.write_text("\n".join(ex_lines) + "\n", encoding="utf-8")
-    proc_ex = subprocess.run([str(edac_bin), ex_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False)
+    proc_ex = subprocess.run(
+        [str(edac_bin), ex_ms.name], cwd=str(work_dir), capture_output=True, text=True, check=False
+    )
     if proc_ex.returncode != 0 or not amp_out.exists():
         raise RuntimeError(f"EDAC phase extraction failed: {proc_ex.stderr}")
 
@@ -420,7 +418,9 @@ def _run_edac_scan(
     )
     in_file = work_dir / f"edac_{mode}.ms"
     in_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    proc = subprocess.run([str(edac_bin), in_file.name], cwd=str(work_dir), capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        [str(edac_bin), in_file.name], cwd=str(work_dir), capture_output=True, text=True, check=False
+    )
     if proc.returncode != 0 or not out_file.exists():
         raise RuntimeError(f"EDAC run failed: {proc.stderr}")
     vals: List[float] = []
@@ -529,10 +529,18 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
             )
             prop_cfg = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
             solv_fwd = kp.SolverConfig(
-                formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"
+                formulation="forward",
+                method="dense_lu",
+                precision="fp64",
+                thermal_tmatrix=False,
+                device="cpu",
             )
             solv_rec = kp.SolverConfig(
-                formulation="reciprocity", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"
+                formulation="reciprocity",
+                method="dense_lu",
+                precision="fp64",
+                thermal_tmatrix=False,
+                device="cpu",
             )
             post_raw = kp.PostConfig(barrier_model="sharp_snell", apply_snell_jacobian=False, device="cpu")
             post_jac = kp.PostConfig(barrier_model="sharp_snell", apply_snell_jacobian=True, device="cpu")
@@ -546,16 +554,32 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
             ):
                 with self.subTest(system=sys_spec["id"], scan=scan_name):
                     r_fwd = kp.Simulation(
-                        cl, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_fwd, post_config=post_raw
+                        cl,
+                        potential_config=pot_cfg,
+                        propagator_config=prop_cfg,
+                        solver_config=solv_fwd,
+                        post_config=post_raw,
                     ).run([_KE_EV], th, ph)
                     r_fwd_2 = kp.Simulation(
-                        cl, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_fwd, post_config=post_raw
+                        cl,
+                        potential_config=pot_cfg,
+                        propagator_config=prop_cfg,
+                        solver_config=solv_fwd,
+                        post_config=post_raw,
                     ).run([_KE_EV], th, ph)
                     r_rec = kp.Simulation(
-                        cl, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_rec, post_config=post_raw
+                        cl,
+                        potential_config=pot_cfg,
+                        propagator_config=prop_cfg,
+                        solver_config=solv_rec,
+                        post_config=post_raw,
                     ).run([_KE_EV], th, ph)
                     r_jac = kp.Simulation(
-                        cl, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_fwd, post_config=post_jac
+                        cl,
+                        potential_config=pot_cfg,
+                        propagator_config=prop_cfg,
+                        solver_config=solv_fwd,
+                        post_config=post_jac,
                     ).run([_KE_EV], th, ph)
 
                     self.assertTrue(np.all(np.isfinite(r_fwd.intensity)))
@@ -576,7 +600,9 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
                     ratio = _KE_EV / (_KE_EV + v_snell)
                     j_exp = (np.cos(th_rad) / np.sqrt(1.0 - ratio * (np.sin(th_rad) ** 2))) * ratio
                     self.assertTrue(np.all(j_exp > 0.0))
-                    np.testing.assert_allclose(r_jac.intensity / r_fwd.intensity, j_exp, rtol=1e-12, atol=1e-13)
+                    np.testing.assert_allclose(
+                        r_jac.intensity / r_fwd.intensity, j_exp, rtol=1e-12, atol=1e-13
+                    )
                     np.testing.assert_allclose(r_jac.chi, r_fwd.chi, rtol=1e-12, atol=1e-13)
 
     @unittest.skipUnless(kp.is_compiled(), "Requires compiled _korringa C++/CUDA extension")
@@ -599,7 +625,9 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
                     if sys_spec["id"] not in ("cu_111_3p", "ag_111_3d", "mgo_001_o1s"):
                         continue
                     cl = sys_spec["builder"]()
-                    t_res = calc.calculate(cl.to_taris(), kinetic_energy=[_KE_EV], level=sys_spec["core_level"])
+                    t_res = calc.calculate(
+                        cl.to_taris(), kinetic_energy=[_KE_EV], level=sys_spec["core_level"]
+                    )
                     cl_mem, pt_mem = kp.from_taris((cl, t_res))
                     bp = Path(tmpd) / f"{sys_spec['id']}.npz"
                     t_res.export_korringa(bp, t_convention="edac")
@@ -607,18 +635,34 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
 
                     self.assertEqual(pt_mem["v_mt0_eV"], 0.0)
                     np.testing.assert_allclose(pt_mem["k_tilde"], t_res.tmatrix.k_tilde_angstrom, rtol=1e-14)
-                    np.testing.assert_allclose(pt_mem["v0_per_energy_eV"], t_res.tmatrix.v0_snell_ev, rtol=1e-14)
+                    np.testing.assert_allclose(
+                        pt_mem["v0_per_energy_eV"], t_res.tmatrix.v0_snell_ev, rtol=1e-14
+                    )
 
-                    pot_cfg = kp.PotentialConfig(l_max=6, thermal_model="static", include_zpm=False, device="cpu")
+                    pot_cfg = kp.PotentialConfig(
+                        l_max=6, thermal_model="static", include_zpm=False, device="cpu"
+                    )
                     prop_cfg = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
                     solv_lu = kp.SolverConfig(
-                        formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"
+                        formulation="forward",
+                        method="dense_lu",
+                        precision="fp64",
+                        thermal_tmatrix=False,
+                        device="cpu",
                     )
                     solv_rec = kp.SolverConfig(
-                        formulation="reciprocity", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"
+                        formulation="reciprocity",
+                        method="dense_lu",
+                        precision="fp64",
+                        thermal_tmatrix=False,
+                        device="cpu",
                     )
                     solv_fg = kp.SolverConfig(
-                        formulation="forward", method="fgmres_p3_ord2", tol=1e-10, thermal_tmatrix=False, device="cpu"
+                        formulation="forward",
+                        method="fgmres_p3_ord2",
+                        tol=1e-10,
+                        thermal_tmatrix=False,
+                        device="cpu",
                     )
 
                     for scan_name, th, ph, x_ax in (
@@ -627,21 +671,47 @@ class TestTierAArchiveAndSelfConsistency(unittest.TestCase):
                     ):
                         with self.subTest(system=sys_spec["id"], scan=scan_name):
                             r_lu = kp.Simulation(
-                                cl_mem, external_phases=pt_mem, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_lu, post_config=kp.PostConfig(device="cpu")
+                                cl_mem,
+                                external_phases=pt_mem,
+                                potential_config=pot_cfg,
+                                propagator_config=prop_cfg,
+                                solver_config=solv_lu,
+                                post_config=kp.PostConfig(device="cpu"),
                             ).run([_KE_EV], th, ph)
                             r_rec = kp.Simulation(
-                                cl_mem, external_phases=pt_mem, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_rec, post_config=kp.PostConfig(device="cpu")
+                                cl_mem,
+                                external_phases=pt_mem,
+                                potential_config=pot_cfg,
+                                propagator_config=prop_cfg,
+                                solver_config=solv_rec,
+                                post_config=kp.PostConfig(device="cpu"),
                             ).run([_KE_EV], th, ph)
                             r_fg = kp.Simulation(
-                                cl_mem, external_phases=pt_mem, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_fg, post_config=kp.PostConfig(device="cpu")
+                                cl_mem,
+                                external_phases=pt_mem,
+                                potential_config=pot_cfg,
+                                propagator_config=prop_cfg,
+                                solver_config=solv_fg,
+                                post_config=kp.PostConfig(device="cpu"),
                             ).run([_KE_EV], th, ph)
                             r_bp = kp.Simulation(
-                                cl_bp, external_phases=pt_bp, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_lu, post_config=kp.PostConfig(device="cpu")
+                                cl_bp,
+                                external_phases=pt_bp,
+                                potential_config=pot_cfg,
+                                propagator_config=prop_cfg,
+                                solver_config=solv_lu,
+                                post_config=kp.PostConfig(device="cpu"),
                             ).run([_KE_EV], th, ph)
 
-                            self.assertLess(metrics.pendry_rp(x_ax, r_lu.intensity, r_rec.intensity, vi=10.0), 1e-10)
-                            self.assertLess(metrics.pendry_rp(x_ax, r_lu.intensity, r_fg.intensity, vi=10.0), 1e-6)
-                            self.assertLess(metrics.pendry_rp(x_ax, r_lu.intensity, r_bp.intensity, vi=10.0), 1e-12)
+                            self.assertLess(
+                                metrics.pendry_rp(x_ax, r_lu.intensity, r_rec.intensity, vi=10.0), 1e-10
+                            )
+                            self.assertLess(
+                                metrics.pendry_rp(x_ax, r_lu.intensity, r_fg.intensity, vi=10.0), 1e-6
+                            )
+                            self.assertLess(
+                                metrics.pendry_rp(x_ax, r_lu.intensity, r_bp.intensity, vi=10.0), 1e-12
+                            )
         finally:
             if added and str(taris_py) in sys.path:
                 sys.path.remove(str(taris_py))
@@ -654,7 +724,9 @@ _MSCD_PATHS = _find_mscd_paths()
 
 @unittest.skipUnless(kp.is_compiled(), "Requires compiled _korringa C++/CUDA extension")
 class TestLiveExternalTierAParity(unittest.TestCase):
-    @unittest.skipUnless(_EDAC_BIN is not None, "EDAC binary not found (set KORRINGA_EDAC_BIN or PED_BENCH_EDAC_BIN)")
+    @unittest.skipUnless(
+        _EDAC_BIN is not None, "EDAC binary not found (set KORRINGA_EDAC_BIN or PED_BENCH_EDAC_BIN)"
+    )
     def test_live_edac_tier_a_parity(self) -> None:
         assert _EDAC_BIN is not None
         with tempfile.TemporaryDirectory() as tmpd:
@@ -666,9 +738,17 @@ class TestLiveExternalTierAParity(unittest.TestCase):
                 imfp = sys_spec["imfp_A"]
                 edac_pt = _extract_edac_mt_phases(_EDAC_BIN, cl, _KE_EV, imfp, tmp / f"{sys_spec['id']}_pt")
 
-                pot_cfg = kp.PotentialConfig(l_max=6, imfp_override_A=imfp, thermal_model="static", include_zpm=False, device="cpu")
+                pot_cfg = kp.PotentialConfig(
+                    l_max=6, imfp_override_A=imfp, thermal_model="static", include_zpm=False, device="cpu"
+                )
                 prop_cfg = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
-                solv_cfg = kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu")
+                solv_cfg = kp.SolverConfig(
+                    formulation="forward",
+                    method="dense_lu",
+                    precision="fp64",
+                    thermal_tmatrix=False,
+                    device="cpu",
+                )
 
                 for scan_name, th, ph, x_ax in (
                     ("polar", _TH_POLAR, _PH_POLAR, _TH_POLAR),
@@ -676,17 +756,30 @@ class TestLiveExternalTierAParity(unittest.TestCase):
                 ):
                     with self.subTest(system=sys_spec["id"], scan=scan_name):
                         ed_ex = _run_edac_scan(
-                            _EDAC_BIN, cl, scan_name, _KE_EV,
+                            _EDAC_BIN,
+                            cl,
+                            scan_name,
+                            _KE_EV,
                             _TH_POLAR if scan_name == "polar" else 45.0,
                             0.0 if scan_name == "polar" else _PH_AZIM,
-                            imfp, "exact", tmp / f"{sys_spec['id']}_{scan_name}_ex",
+                            imfp,
+                            "exact",
+                            tmp / f"{sys_spec['id']}_{scan_name}_ex",
                         )
                         k_raw = kp.Simulation(
-                            cl, external_phases=edac_pt, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_cfg,
+                            cl,
+                            external_phases=edac_pt,
+                            potential_config=pot_cfg,
+                            propagator_config=prop_cfg,
+                            solver_config=solv_cfg,
                             post_config=kp.PostConfig(apply_snell_jacobian=False, device="cpu"),
                         ).run([_KE_EV], th, ph)
                         k_jac = kp.Simulation(
-                            cl, external_phases=edac_pt, potential_config=pot_cfg, propagator_config=prop_cfg, solver_config=solv_cfg,
+                            cl,
+                            external_phases=edac_pt,
+                            potential_config=pot_cfg,
+                            propagator_config=prop_cfg,
+                            solver_config=solv_cfg,
                             post_config=kp.PostConfig(apply_snell_jacobian=True, device="cpu"),
                         ).run([_KE_EV], th, ph)
 
@@ -697,7 +790,9 @@ class TestLiveExternalTierAParity(unittest.TestCase):
                         self.assertLess(m_jac["r_pendry"], 1e-6)
                         self.assertGreater(m_jac["pearson_r"], 0.999999)
 
-    @unittest.skipUnless(_MSSPEC_SRC is not None, "MsSpec/ASE not found (set KORRINGA_MSSPEC_SRC or PED_BENCH_MSSPEC_SRC)")
+    @unittest.skipUnless(
+        _MSSPEC_SRC is not None, "MsSpec/ASE not found (set KORRINGA_MSSPEC_SRC or PED_BENCH_MSSPEC_SRC)"
+    )
     def test_live_msspec_tier_a_parity(self) -> None:
         assert _MSSPEC_SRC is not None
         worker_code = """
@@ -788,9 +883,21 @@ np.savez(cfg["out_npz"], intensity=np.asarray(dset.cross_section, dtype=float))
                     k_res = kp.Simulation(
                         cl,
                         external_phases=ph_pt,
-                        potential_config=kp.PotentialConfig(l_max=6, imfp_override_A=imfp, thermal_model="static", include_zpm=False, device="cpu"),
+                        potential_config=kp.PotentialConfig(
+                            l_max=6,
+                            imfp_override_A=imfp,
+                            thermal_model="static",
+                            include_zpm=False,
+                            device="cpu",
+                        ),
                         propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cpu"),
-                        solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
+                        solver_config=kp.SolverConfig(
+                            formulation="forward",
+                            method="dense_lu",
+                            precision="fp64",
+                            thermal_tmatrix=False,
+                            device="cpu",
+                        ),
                         post_config=kp.PostConfig(device="cpu"),
                     ).run([_KE_EV], _TH_POLAR, _PH_POLAR)
 
@@ -803,7 +910,9 @@ np.savez(cfg["out_npz"], intensity=np.asarray(dset.cross_section, dtype=float))
                             self.assertLess(cmp_m["r_pendry"], 0.025)
                             self.assertGreater(cmp_m["pearson_r"], 0.97)
 
-    @unittest.skipUnless(_MSCD_PATHS is not None, "MSCD binary not found (set KORRINGA_MSCD_BIN or put mscd on PATH)")
+    @unittest.skipUnless(
+        _MSCD_PATHS is not None, "MSCD binary not found (set KORRINGA_MSCD_BIN or put mscd on PATH)"
+    )
     def test_live_mscd_tier_a_parity(self) -> None:
         assert _MSCD_PATHS is not None
         mscd_bin, mscd_dir = _MSCD_PATHS
@@ -817,8 +926,12 @@ np.savez(cfg["out_npz"], intensity=np.asarray(dset.cross_section, dtype=float))
 
         with tempfile.TemporaryDirectory() as tmpd:
             rdir = Path(tmpd)
-            (rdir / "pscu.txt").write_text(ps_cu.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8")
-            (rdir / "rmcu3p.txt").write_text(rm_cu3p.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8")
+            (rdir / "pscu.txt").write_text(
+                ps_cu.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8"
+            )
+            (rdir / "rmcu3p.txt").write_text(
+                rm_cu3p.read_text(encoding="utf-8").replace("\r\n", "\n"), encoding="utf-8"
+            )
             deck = io_legacy.generate_mscd_deck(
                 cl,
                 scan="polar",
@@ -836,7 +949,9 @@ np.savez(cfg["out_npz"], intensity=np.asarray(dset.cross_section, dtype=float))
                 temperature_K=0.0,
             )
             (rdir / "mscd_in.txt").write_text(deck, encoding="utf-8")
-            proc = subprocess.run([str(mscd_bin), "mscd_in.txt"], cwd=str(rdir), capture_output=True, text=True, check=False)
+            proc = subprocess.run(
+                [str(mscd_bin), "mscd_in.txt"], cwd=str(rdir), capture_output=True, text=True, check=False
+            )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
             parsed_out = io_legacy.parse_mscd_output(rdir / "mscd_out.txt")
 
@@ -852,9 +967,17 @@ np.savez(cfg["out_npz"], intensity=np.asarray(dset.cross_section, dtype=float))
             k_res = kp.Simulation(
                 cl,
                 external_phases=mscd_pt,
-                potential_config=kp.PotentialConfig(l_max=6, imfp_override_A=imfp, thermal_model="static", include_zpm=False, device="cpu"),
+                potential_config=kp.PotentialConfig(
+                    l_max=6, imfp_override_A=imfp, thermal_model="static", include_zpm=False, device="cpu"
+                ),
                 propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cpu"),
-                solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
+                solver_config=kp.SolverConfig(
+                    formulation="forward",
+                    method="dense_lu",
+                    precision="fp64",
+                    thermal_tmatrix=False,
+                    device="cpu",
+                ),
                 post_config=kp.PostConfig(device="cpu"),
             ).run([_KE_EV], _TH_POLAR, _PH_POLAR)
 

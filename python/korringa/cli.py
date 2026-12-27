@@ -85,8 +85,14 @@ def build_cluster_from_config(cfg: Dict[str, Any]) -> Cluster:
         fn = _BUILDERS[key]
         kwargs: Dict[str, Any] = {}
         for k in (
-            "radius", "depth", "shape", "paraboloid_curvature",
-            "emitter_depth_layers", "emitter_symbol", "a", *common_keys,
+            "radius",
+            "depth",
+            "shape",
+            "paraboloid_curvature",
+            "emitter_depth_layers",
+            "emitter_symbol",
+            "a",
+            *common_keys,
         ):
             if k in cl_cfg and cl_cfg[k] is not None:
                 kwargs[k] = cl_cfg[k]
@@ -110,7 +116,11 @@ def build_cluster_from_config(cfg: Dict[str, Any]) -> Cluster:
             temperature_K=float(cl_cfg.get("temperature_K", 300.0)),
         )
 
-    for key, reader in (("xyz", Structure.from_xyz), ("poscar", Structure.from_poscar), ("cif", Structure.from_cif)):
+    for key, reader in (
+        ("xyz", Structure.from_xyz),
+        ("poscar", Structure.from_poscar),
+        ("cif", Structure.from_cif),
+    ):
         if key in cl_cfg:
             st = reader(cl_cfg[key])
             if cl_cfg.get("carve", False):
@@ -162,7 +172,9 @@ def build_cluster_from_config(cfg: Dict[str, Any]) -> Cluster:
             core_level=cl_cfg.get("core_level", "3p"),
         )
 
-    raise ValueError("Config 'cluster' must specify builder, slab, structure, xyz, poscar, cif, or positions+symbols")
+    raise ValueError(
+        "Config 'cluster' must specify builder, slab, structure, xyz, poscar, cif, or positions+symbols"
+    )
 
 
 def _build_initial_state(cfg: Dict[str, Any]) -> Optional[MolecularOrbital]:
@@ -237,11 +249,15 @@ def _load_external_phases(cfg: Dict[str, Any], cluster: Cluster) -> Optional[Dic
             return parse_edac(ep_cfg["edac_phase"], int(ep_cfg.get("l_max", -1)))
         parsed = io_legacy.parse_edac_phase_file(ep_cfg["edac_phase"])
         rmat = io_legacy.parse_edac_rmat_file(ep_cfg["edac_rmat"]) if "edac_rmat" in ep_cfg else None
-        return io_legacy.to_korringa_phase_table(parsed, cluster=cluster, rmat=rmat, v0_eV=ep_cfg.get("v0_eV"))
+        return io_legacy.to_korringa_phase_table(
+            parsed, cluster=cluster, rmat=rmat, v0_eV=ep_cfg.get("v0_eV")
+        )
     if "mscd_phase" in ep_cfg:
         parsed = io_legacy.parse_mscd_phase_file(ep_cfg["mscd_phase"])
         rmat = io_legacy.parse_mscd_rmat_file(ep_cfg["mscd_rmat"]) if "mscd_rmat" in ep_cfg else None
-        return io_legacy.to_korringa_phase_table(parsed, cluster=cluster, rmat=rmat, v0_eV=ep_cfg.get("v0_eV"))
+        return io_legacy.to_korringa_phase_table(
+            parsed, cluster=cluster, rmat=rmat, v0_eV=ep_cfg.get("v0_eV")
+        )
     if "taris_dir" in ep_cfg:
         return io_legacy.load_taris_scattering_inputs(
             ep_cfg["taris_dir"], cluster=cluster, v0_eV=ep_cfg.get("v0_eV")
@@ -415,26 +431,41 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("config", help="Path to JSON configuration file")
     p_run.add_argument("--device", choices=("auto", "cpu", "gpu"), default=None)
     p_run.add_argument("--formulation", choices=("auto", "forward", "reciprocity"), default=None)
-    p_run.add_argument("--propagator", choices=("auto", "pair_rtr", "shell_gemm", "fmm", "edgedp"), default=None)
-    p_run.add_argument("--method", default=None, help="Override solver method (e.g. auto, dense_lu, fgmres_p3, cbs)")
+    p_run.add_argument(
+        "--propagator", choices=("auto", "pair_rtr", "shell_gemm", "fmm", "edgedp"), default=None
+    )
+    p_run.add_argument(
+        "--method", default=None, help="Override solver method (e.g. auto, dense_lu, fgmres_p3, cbs)"
+    )
     p_run.add_argument("-o", "--output", default=None, help="Override output file (.json, .csv, or .npz)")
     p_run.add_argument("-q", "--quiet", action="store_true", help="Suppress summary printout")
 
     p_ver = sub.add_parser("version", help="Print korringa version")
     p_ver.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
 
-    p_info = sub.add_parser("info", help="Display compiled extension, SIMD ISA, CPU threads, and CUDA VRAM status")
+    p_info = sub.add_parser(
+        "info", help="Display compiled extension, SIMD ISA, CPU threads, and CUDA VRAM status"
+    )
     p_info.add_argument("--json", action="store_true", help="Emit machine-readable JSON (default)")
     p_info.add_argument("--text", action="store_true", help="Emit human-readable summary instead of JSON")
 
     sub.add_parser("selftest", help="Run built-in C++/CUDA special-functions self-test")
 
-    p_doc = sub.add_parser("doctor", help="Run full health check (C++/CUDA, Taris, optical theorem, reciprocity, BOSS, smoke test)")
+    p_doc = sub.add_parser(
+        "doctor",
+        help="Run full health check (C++/CUDA, Taris, optical theorem, reciprocity, BOSS, smoke test)",
+    )
     p_doc.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
 
     p_tpl = sub.add_parser("template", help="Print or write an example config.json or Job YAML")
     p_tpl.add_argument("-o", "--output", default=None)
-    p_tpl.add_argument("--yaml", "--job", action="store_true", dest="yaml_job", help="Emit a unified korringa.job/v1 YAML template")
+    p_tpl.add_argument(
+        "--yaml",
+        "--job",
+        action="store_true",
+        dest="yaml_job",
+        help="Emit a unified korringa.job/v1 YAML template",
+    )
 
     # nomad subcommand group
     p_nomad = sub.add_parser("nomad", help="NOMAD Metainfo schema, archive parsing, bundling, and upload")
@@ -443,56 +474,98 @@ def _build_parser() -> argparse.ArgumentParser:
     p_nomad_schema = nomad_sub.add_parser("schema", help="Emit korringa.schema.archive.yaml")
     p_nomad_schema.add_argument("--out", default=None, help="Output YAML path (prints to stdout if omitted)")
 
-    p_nomad_parse = nomad_sub.add_parser("parse", help="Parse a .h5, .npz, or .json korringa output into NOMAD archive JSON")
+    p_nomad_parse = nomad_sub.add_parser(
+        "parse", help="Parse a .h5, .npz, or .json korringa output into NOMAD archive JSON"
+    )
     p_nomad_parse.add_argument("input", help="Path to korringa .h5, .hdf5, .npz, or .json output")
-    p_nomad_parse.add_argument("--out", default=None, help="Output archive JSON path (prints to stdout if omitted)")
+    p_nomad_parse.add_argument(
+        "--out", default=None, help="Output archive JSON path (prints to stdout if omitted)"
+    )
 
-    p_nomad_bundle = nomad_sub.add_parser("bundle", help="Package one or more runs into a reproducible NOMAD .zip bundle")
+    p_nomad_bundle = nomad_sub.add_parser(
+        "bundle", help="Package one or more runs into a reproducible NOMAD .zip bundle"
+    )
     p_nomad_bundle.add_argument("inputs", nargs="+", help="Input result files (.h5, .npz, .json)")
     p_nomad_bundle.add_argument("--out", required=True, help="Output .zip bundle path")
-    p_nomad_bundle.add_argument("--no-schema", action="store_true", help="Omit korringa.schema.archive.yaml from bundle")
+    p_nomad_bundle.add_argument(
+        "--no-schema", action="store_true", help="Omit korringa.schema.archive.yaml from bundle"
+    )
 
     p_nomad_upload = nomad_sub.add_parser("upload", help="Upload a NOMAD .zip bundle via REST API v1")
     p_nomad_upload.add_argument("zip", help="Path to NOMAD .zip bundle")
     p_nomad_upload.add_argument("--api-url", default=None, help="Override NOMAD REST API base URL")
-    p_nomad_upload.add_argument("--publish", action="store_true", help="Publish upload immediately after processing")
-    p_nomad_upload.add_argument("--dry-run", action="store_true", help="Validate and preview upload without network I/O")
+    p_nomad_upload.add_argument(
+        "--publish", action="store_true", help="Publish upload immediately after processing"
+    )
+    p_nomad_upload.add_argument(
+        "--dry-run", action="store_true", help="Validate and preview upload without network I/O"
+    )
 
     # batch subcommand
     p_batch = sub.add_parser("batch", help="Run a VRAM-admitted, resume-capable batch sweep from a JSON spec")
     p_batch.add_argument("spec", help="Path to batch JSON spec (jobs list, run list, or single run config)")
-    p_batch.add_argument("--out-dir", default=None, help="Output directory for atomic .npz artifacts, manifest, and progress")
+    p_batch.add_argument(
+        "--out-dir", default=None, help="Output directory for atomic .npz artifacts, manifest, and progress"
+    )
     p_batch.add_argument("--workers", type=int, default=None, help="Maximum parallel worker processes")
-    p_batch.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto", help="Execution device preference")
+    p_batch.add_argument(
+        "--device", choices=("auto", "cpu", "gpu"), default="auto", help="Execution device preference"
+    )
     p_batch.add_argument("--no-resume", action="store_true", help="Disable resume-from-disk cache lookup")
 
     # descriptors subcommand
-    p_desc = sub.add_parser("descriptors", help="Compute SO(3)-invariant local (and optional diffraction) ML descriptors")
-    p_desc.add_argument("input", help="Path to structure/config/result file (.json, .xyz, .poscar, .cif, .npz, .h5)")
-    p_desc.add_argument("--out", default=None, help="Output path (.npz or .json; prints JSON to stdout if omitted)")
-    p_desc.add_argument("--r-cut", type=float, default=8.0, help="Cutoff radius in Angstrom for local descriptors (default: 8.0)")
+    p_desc = sub.add_parser(
+        "descriptors", help="Compute SO(3)-invariant local (and optional diffraction) ML descriptors"
+    )
+    p_desc.add_argument(
+        "input", help="Path to structure/config/result file (.json, .xyz, .poscar, .cif, .npz, .h5)"
+    )
+    p_desc.add_argument(
+        "--out", default=None, help="Output path (.npz or .json; prints JSON to stdout if omitted)"
+    )
+    p_desc.add_argument(
+        "--r-cut",
+        type=float,
+        default=8.0,
+        help="Cutoff radius in Angstrom for local descriptors (default: 8.0)",
+    )
 
     # tui subcommand
     p_tui = sub.add_parser("tui", help="Launch the optional interactive Textual TUI workbench")
-    p_tui.add_argument("--preset", default=None, help="Initial cluster preset (e.g. 'Cu(111)', 'Ag(111)', 'MgO(001)')")
+    p_tui.add_argument(
+        "--preset", default=None, help="Initial cluster preset (e.g. 'Cu(111)', 'Ag(111)', 'MgO(001)')"
+    )
     p_tui.add_argument("--cluster", default=None, help="Path to custom cluster/structure file")
-    p_tui.add_argument("--result", default=None, help="Optional saved result file (.json, .npz, .csv) to preload")
+    p_tui.add_argument(
+        "--result", default=None, help="Optional saved result file (.json, .npz, .csv) to preload"
+    )
 
     # workflow subcommand (5-card KorringaReport ledger)
-    p_wf = sub.add_parser("workflow", help="Run Sample/Probe/Engine/Capture workflow and emit 5-card KorringaReport")
+    p_wf = sub.add_parser(
+        "workflow", help="Run Sample/Probe/Engine/Capture workflow and emit 5-card KorringaReport"
+    )
     p_wf.add_argument("config", help="Path to JSON configuration file")
     p_wf.add_argument("--report-json", default=None, help="Write 5-card KorringaReport JSON to path")
     p_wf.add_argument("--out-dir", default=None, help="Directory for captured arrays (.npz)")
     p_wf.add_argument("--method", default="Auto", help="Solver method (default: Auto)")
     p_wf.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
-    p_wf.add_argument("--capture-all", action="store_true", help="Capture amplitudes, descriptors, and available scattering metadata")
+    p_wf.add_argument(
+        "--capture-all",
+        action="store_true",
+        help="Capture amplitudes, descriptors, and available scattering metadata",
+    )
     return parser
 
 
 def _expand_batch_scan(scan_cfg: Mapping[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     scan_type = str(scan_cfg.get("type", "polar")).lower().strip()
     if scan_type == "polar":
-        e = np.atleast_1d(np.asarray(scan_cfg.get("energies_eV", scan_cfg.get("energy_eV", scan_cfg.get("ke_eV", 150.0))), dtype=np.float64))
+        e = np.atleast_1d(
+            np.asarray(
+                scan_cfg.get("energies_eV", scan_cfg.get("energy_eV", scan_cfg.get("ke_eV", 150.0))),
+                dtype=np.float64,
+            )
+        )
         if scan_cfg.get("theta_deg") is not None:
             th = np.asarray(scan_cfg["theta_deg"], dtype=np.float64).ravel()
         else:
@@ -514,7 +587,12 @@ def _expand_batch_scan(scan_cfg: Mapping[str, Any]) -> tuple[np.ndarray, np.ndar
         ph = np.array([float(scan_cfg.get("phi_deg", 0.0))], dtype=np.float64)
         return e, th, ph
     if scan_type in ("stereographic", "stereo"):
-        e = np.atleast_1d(np.asarray(scan_cfg.get("energies_eV", scan_cfg.get("energy_eV", scan_cfg.get("ke_eV", 500.0))), dtype=np.float64))
+        e = np.atleast_1d(
+            np.asarray(
+                scan_cfg.get("energies_eV", scan_cfg.get("energy_eV", scan_cfg.get("ke_eV", 500.0))),
+                dtype=np.float64,
+            )
+        )
         if scan_cfg.get("theta_1d_deg") is not None and scan_cfg.get("phi_1d_deg") is not None:
             th = np.asarray(scan_cfg["theta_1d_deg"], dtype=np.float64).ravel()
             ph = np.asarray(scan_cfg["phi_1d_deg"], dtype=np.float64).ravel()
@@ -577,7 +655,12 @@ def _cmd_nomad(args: argparse.Namespace) -> int:
             args.out,
             include_schema=not args.no_schema,
         )
-        print(json.dumps({"bundle": str(out_zip), "inputs": list(args.inputs), "include_schema": not args.no_schema}, indent=2))
+        print(
+            json.dumps(
+                {"bundle": str(out_zip), "inputs": list(args.inputs), "include_schema": not args.no_schema},
+                indent=2,
+            )
+        )
         return 0
 
     if args.nomad_command == "upload":
@@ -606,7 +689,9 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     elif isinstance(raw, Mapping):
         job_specs = [dict(raw)]
     else:
-        raise ValueError("Batch spec JSON must be an object, a {'jobs': [...]} mapping, or a list of job objects")
+        raise ValueError(
+            "Batch spec JSON must be an object, a {'jobs': [...]} mapping, or a list of job objects"
+        )
 
     jobs = []
     for idx, spec in enumerate(job_specs):
@@ -689,7 +774,9 @@ def _load_descriptors_payload(path: Path, r_cut: float) -> Dict[str, Any]:
                 np.asarray(obj["theta_deg"], dtype=np.float64),
                 np.asarray(obj["phi_deg"], dtype=np.float64) if obj.get("phi_deg") is not None else None,
                 chi=np.asarray(obj["chi"], dtype=np.float64) if obj.get("chi") is not None else None,
-                energies_eV=np.asarray(obj["energies_eV"], dtype=np.float64) if obj.get("energies_eV") is not None else None,
+                energies_eV=np.asarray(obj["energies_eV"], dtype=np.float64)
+                if obj.get("energies_eV") is not None
+                else None,
             )
         if "local" not in out and "diffraction" not in out:
             raise ValueError(f"JSON input {path} has neither cluster geometry nor diffraction arrays")
@@ -704,14 +791,18 @@ def _load_descriptors_payload(path: Path, r_cut: float) -> Dict[str, Any]:
                     np.asarray(data["theta_deg"], dtype=np.float64),
                     np.asarray(data["phi_deg"], dtype=np.float64) if "phi_deg" in keys else None,
                     chi=np.asarray(data["chi"], dtype=np.float64) if "chi" in keys else None,
-                    energies_eV=np.asarray(data["energies_eV"], dtype=np.float64) if "energies_eV" in keys else None,
+                    energies_eV=np.asarray(data["energies_eV"], dtype=np.float64)
+                    if "energies_eV" in keys
+                    else None,
                 )
             if "positions" in keys and ("z_atomic" in keys or "atomic_numbers" in keys):
                 z_key = "z_atomic" if "z_atomic" in keys else "atomic_numbers"
+
                 class _ArrCluster:
                     positions = np.asarray(data["positions"], dtype=np.float64)
                     z_atomic = np.asarray(data[z_key], dtype=np.float64)
                     emitter_index = int(data["emitter_index"]) if "emitter_index" in keys else 0
+
                 out["local"] = compute_local_descriptors(_ArrCluster(), r_cut_A=float(r_cut))
         if "local" not in out and "diffraction" not in out:
             raise ValueError(f"NPZ input {path} has neither cluster geometry nor diffraction arrays")
@@ -731,13 +822,17 @@ def _load_descriptors_payload(path: Path, r_cut: float) -> Dict[str, Any]:
                 np.asarray(res["theta_deg"], dtype=np.float64),
                 np.asarray(res["phi_deg"], dtype=np.float64) if res.get("phi_deg") is not None else None,
                 chi=np.asarray(res["chi"], dtype=np.float64) if res.get("chi") is not None else None,
-                energies_eV=np.asarray(res["energies_eV"], dtype=np.float64) if res.get("energies_eV") is not None else None,
+                energies_eV=np.asarray(res["energies_eV"], dtype=np.float64)
+                if res.get("energies_eV") is not None
+                else None,
             )
         if "local" not in out and "diffraction" not in out:
             raise ValueError(f"HDF5 input {path} has neither cluster geometry nor diffraction arrays")
         return out
 
-    raise ValueError(f"Unsupported input extension {suf!r}; expected .json, .xyz, .poscar, .cif, .npz, .h5, or .hdf5")
+    raise ValueError(
+        f"Unsupported input extension {suf!r}; expected .json, .xyz, .poscar, .cif, .npz, .h5, or .hdf5"
+    )
 
 
 def _cmd_descriptors(args: argparse.Namespace) -> int:
@@ -753,11 +848,18 @@ def _cmd_descriptors(args: argparse.Namespace) -> int:
                     for k, v in sec_val.items():
                         if isinstance(v, (np.ndarray, list, tuple, int, float)):
                             arrays[f"{section}_{k}"] = np.asarray(v)
-            arrays["metadata_json"] = np.array(json.dumps({"source": payload["source"], "r_cut_A": payload["r_cut_A"]}))
+            arrays["metadata_json"] = np.array(
+                json.dumps({"source": payload["source"], "r_cut_A": payload["r_cut_A"]})
+            )
             np.savez_compressed(out_p, **arrays)  # type: ignore[arg-type]
         else:
             out_p.write_text(_json_dumps_safe(payload), encoding="utf-8")
-        print(json.dumps({"output": str(out_p), "sections": [k for k in ("local", "diffraction") if k in payload]}, indent=2))
+        print(
+            json.dumps(
+                {"output": str(out_p), "sections": [k for k in ("local", "diffraction") if k in payload]},
+                indent=2,
+            )
+        )
     else:
         sys.stdout.write(_json_dumps_safe(payload))
     return 0
@@ -841,7 +943,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "theta_step_deg": 2.0,
                     "phi_deg": 0.0,
                 },
-                "potential": {"xc_model": "hedin_lundqvist_complex", "imfp_model": "tpp2m", "adaptive_lmax": False},
+                "potential": {
+                    "xc_model": "hedin_lundqvist_complex",
+                    "imfp_model": "tpp2m",
+                    "adaptive_lmax": False,
+                },
                 "propagator": {"mode": "auto", "enable_k3_dedup": True},
                 "fmm": {"leaf_max_atoms": 16, "multipole_order": 12, "imfp_prune_tau": 1e-5},
                 "solver": {"formulation": "auto", "method": "auto", "device": "auto", "tol": 1e-4},
@@ -871,8 +977,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cfg = json.loads(raw_text)
 
         is_job = isinstance(cfg, dict) and (
-            cfg.get("schema") == JOB_SCHEMA_VERSION
-            or ("sample" in cfg and "probe" in cfg)
+            cfg.get("schema") == JOB_SCHEMA_VERSION or ("sample" in cfg and "probe" in cfg)
         )
         if is_job:
             from .workflow import ALL_SOLVERS
@@ -888,9 +993,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 canon_map = {s.lower(): s for s in ALL_SOLVERS}
                 norm_m = args.method.strip().lower().replace("-", "_")
                 canon_map_flat = {s.lower().replace("_", ""): s for s in ALL_SOLVERS}
-                job.engine.method = canon_map.get(norm_m, canon_map_flat.get(norm_m.replace("_", ""), str(args.method)))
+                job.engine.method = canon_map.get(
+                    norm_m, canon_map_flat.get(norm_m.replace("_", ""), str(args.method))
+                )
             if args.propagator:
-                p_map = {"auto": "Auto", "pair_rtr": "PairRTR", "shell_gemm": "ShellGEMM", "fmm": "FmmOctree", "edgedp": "EdgeDP"}
+                p_map = {
+                    "auto": "Auto",
+                    "pair_rtr": "PairRTR",
+                    "shell_gemm": "ShellGEMM",
+                    "fmm": "FmmOctree",
+                    "edgedp": "EdgeDP",
+                }
                 job.engine.propagator = p_map.get(args.propagator.lower(), str(args.propagator))
             res, report = job.run()
             if args.output and hasattr(res, "save"):
@@ -943,7 +1056,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cfg = yaml.safe_load(raw_wf)
         else:
             cfg = json.loads(raw_wf)
-        if isinstance(cfg, dict) and (cfg.get("schema") == JOB_SCHEMA_VERSION or ("sample" in cfg and "probe" in cfg)):
+        if isinstance(cfg, dict) and (
+            cfg.get("schema") == JOB_SCHEMA_VERSION or ("sample" in cfg and "probe" in cfg)
+        ):
             job = Job.from_dict(cfg)
             if args.out_dir:
                 job.capture.output_dir = args.out_dir
@@ -961,7 +1076,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cluster = build_cluster_from_config(cfg)
         scan_cfg = dict(cfg.get("scan", {}))
         energies, th, ph = _expand_batch_scan(scan_cfg)
-        sample = Sample(structure=cluster, emitter_indices=[int(cluster.emitter_index)], temperature_k=float(cluster.temperature_K))
+        sample = Sample(
+            structure=cluster,
+            emitter_indices=[int(cluster.emitter_index)],
+            temperature_k=float(cluster.temperature_K),
+        )
         probe = Probe(
             spectroscopy="PED",
             energies_ev=energies.tolist(),
@@ -970,7 +1089,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             phi_deg=ph,
             scan_type=str(scan_cfg.get("type", "polar")).lower(),
         )
-        engine = Engine(method=args.method, device=args.device, potential_backend=str(cfg.get("potential_backend", "builtin")))
+        engine = Engine(
+            method=args.method,
+            device=args.device,
+            potential_backend=str(cfg.get("potential_backend", "builtin")),
+        )
         capture = Capture(
             amplitudes=bool(args.capture_all),
             descriptors=bool(args.capture_all),
@@ -1027,15 +1150,25 @@ def _cmd_doctor(*, as_json: bool = False) -> int:
                 sys.path.insert(0, str(_tp))
             import taris
         cl_t = kg.cu_111(radius=4.0, depth=3.0, l_max=4)
-        tc = taris.Cluster([str(s) for s in cl_t.symbols], np.asarray(cl_t.positions, dtype=np.float64), absorber_index=int(cl_t.emitter_index))
+        tc = taris.Cluster(
+            [str(s) for s in cl_t.symbols],
+            np.asarray(cl_t.positions, dtype=np.float64),
+            absorber_index=int(cl_t.emitter_index),
+        )
         mt = taris.build_muffintin(tc, xc="hl", mt_mode="norman")
-        tm = taris.compute_tmatrix(mt, np.array([100.0, 150.0]), relativity="sr", lmax_mode="imposed", imposed_lmax=4)
+        tm = taris.compute_tmatrix(
+            mt, np.array([100.0, 150.0]), relativity="sr", lmax_mode="imposed", imposed_lmax=4
+        )
         dl = np.asarray(tm.delta_all, dtype=np.complex128)
         t_vals = np.exp(1j * dl) * np.sin(dl)
         k_eff = getattr(tm, "k_eff", None)
         k_ang = (np.asarray(k_eff, dtype=np.complex128) / 0.529177210903) if k_eff is not None else None
         viol = float(workflow.audit_optical_theorem(t_vals, k_tilde=k_ang))
-        _rec("taris_bridge", viol < 0.1, f"taris={taris.version()} n_proto={len(mt.prototypes)} opt_thm_viol={viol:.2e}")
+        _rec(
+            "taris_bridge",
+            viol < 0.1,
+            f"taris={taris.version()} n_proto={len(mt.prototypes)} opt_thm_viol={viol:.2e}",
+        )
     except Exception as exc:
         _rec("taris_bridge", False, str(exc), required=False)
 
@@ -1044,8 +1177,18 @@ def _cmd_doctor(*, as_json: bool = False) -> int:
         cl_r = kg.cu_111(radius=4.0, depth=3.0, l_max=4)
         th = np.array([0.0, 20.0, 40.0])
         ph = np.array([0.0, 0.0, 0.0])
-        r_fwd = kg.Simulation(cl_r, solver_config=kg.SolverConfig(method="dense_lu", formulation="forward", device="cpu", precision="fp64")).run([150.0], th, ph)
-        r_rec = kg.Simulation(cl_r, solver_config=kg.SolverConfig(method="dense_lu", formulation="reciprocity", device="cpu", precision="fp64")).run([150.0], th, ph)
+        r_fwd = kg.Simulation(
+            cl_r,
+            solver_config=kg.SolverConfig(
+                method="dense_lu", formulation="forward", device="cpu", precision="fp64"
+            ),
+        ).run([150.0], th, ph)
+        r_rec = kg.Simulation(
+            cl_r,
+            solver_config=kg.SolverConfig(
+                method="dense_lu", formulation="reciprocity", device="cpu", precision="fp64"
+            ),
+        ).run([150.0], th, ph)
         a_f = np.asarray(r_fwd.intensity, dtype=np.float64).ravel()
         a_r = np.asarray(r_rec.intensity, dtype=np.float64).ravel()
         rel = float(np.max(np.abs(a_f - a_r)) / max(float(np.max(np.abs(a_f))), 1e-30))

@@ -123,6 +123,7 @@ except ImportError as exc:
     _C = None  # Pure-Python utilities remain importable before building _korringa.so
     _C_IMPORT_ERROR = exc
 
+
 def _resolve_version() -> str:
     if _C is not None and hasattr(_C, "version"):
         return str(_C.version())
@@ -218,6 +219,7 @@ def _json_safe(obj: Any) -> Any:
 # SimulationResult
 # ---------------------------------------------------------------------------
 
+
 class SimulationResult:
     """Container for PED scan observables, error certificates, hardware telemetry, and exporters."""
 
@@ -246,7 +248,9 @@ class SimulationResult:
         if chi is None:
             valid = np.isfinite(self.intensity_direct) & (np.abs(self.intensity_direct) > 1e-30)
             self.chi = np.zeros_like(self.intensity, dtype=np.float64)
-            np.divide(self.intensity - self.intensity_direct, self.intensity_direct, out=self.chi, where=valid)
+            np.divide(
+                self.intensity - self.intensity_direct, self.intensity_direct, out=self.chi, where=valid
+            )
         else:
             self.chi = np.asarray(chi, dtype=np.float64)
         self.per_emitter_intensity = (
@@ -425,7 +429,16 @@ class SimulationResult:
                 e_val = e0 if e0 is not None else float(self.energies_eV[idx])
                 t_val = float(th[idx] if th.size > 1 else th[0])
                 p_val = float(ph[idx] if ph.size > 1 else ph[0])
-                writer.writerow([f"{e_val:.6f}", f"{t_val:.6f}", f"{p_val:.6f}", f"{in_f[idx]:.10e}", f"{i0_f[idx]:.10e}", f"{ch_f[idx]:.10e}"])
+                writer.writerow(
+                    [
+                        f"{e_val:.6f}",
+                        f"{t_val:.6f}",
+                        f"{p_val:.6f}",
+                        f"{in_f[idx]:.10e}",
+                        f"{i0_f[idx]:.10e}",
+                        f"{ch_f[idx]:.10e}",
+                    ]
+                )
         else:
             in_2 = inten.reshape(self.energies_eV.size, -1)
             i0_2 = i0.reshape(self.energies_eV.size, -1)
@@ -434,7 +447,16 @@ class SimulationResult:
                 for ia in range(in_2.shape[1]):
                     t_val = float(th[ia] if th.size > 1 else th[0])
                     p_val = float(ph[ia] if ph.size > 1 else ph[0])
-                    writer.writerow([f"{float(ev):.6f}", f"{t_val:.6f}", f"{p_val:.6f}", f"{in_2[ie, ia]:.10e}", f"{i0_2[ie, ia]:.10e}", f"{ch_2[ie, ia]:.10e}"])
+                    writer.writerow(
+                        [
+                            f"{float(ev):.6f}",
+                            f"{t_val:.6f}",
+                            f"{p_val:.6f}",
+                            f"{in_2[ie, ia]:.10e}",
+                            f"{i0_2[ie, ia]:.10e}",
+                            f"{ch_2[ie, ia]:.10e}",
+                        ]
+                    )
 
         text = buf.getvalue()
         if path is not None:
@@ -455,17 +477,21 @@ class SimulationResult:
             "intensity_direct": self.intensity_direct,
             "chi": self.chi,
             "metadata_json": np.array(
-                json.dumps(_json_safe({
-                    "schema_version": "korringa.result/v1",
-                    "scan_type": self.scan_type,
-                    "certificates": [asdict(c) for c in self.certificates],
-                    "timings": self.timings,
-                    "method_used": self.method_used,
-                    "formulation_used": self.formulation_used,
-                    "propagator_used": self.propagator_used,
-                    "simd_isa_used": self.simd_isa_used,
-                    "metadata": self.metadata,
-                }))
+                json.dumps(
+                    _json_safe(
+                        {
+                            "schema_version": "korringa.result/v1",
+                            "scan_type": self.scan_type,
+                            "certificates": [asdict(c) for c in self.certificates],
+                            "timings": self.timings,
+                            "method_used": self.method_used,
+                            "formulation_used": self.formulation_used,
+                            "propagator_used": self.propagator_used,
+                            "simd_isa_used": self.simd_isa_used,
+                            "metadata": self.metadata,
+                        }
+                    )
+                )
             ),
         }
         if self.per_emitter_intensity is not None:
@@ -531,6 +557,7 @@ class SimulationResult:
 # Internal Domain-Rotation Helpers
 # ---------------------------------------------------------------------------
 
+
 def _resolve_domain_matrices(
     domain_rotations: Optional[Union[str, Sequence[Sequence[Sequence[float]]], np.ndarray]],
     rotations_deg: Union[Sequence[float], np.ndarray],
@@ -544,7 +571,11 @@ def _resolve_domain_matrices(
             if np.max(np.abs(mats[d].T @ mats[d] - np.eye(3))) > 1e-6:
                 raise ValueError(f"domain_rotations[{d}] is not an orthogonal 3x3 matrix")
         return mats
-    if len(rotations_deg) > 1 or len(mirrors_deg) > 0 or (len(rotations_deg) == 1 and abs(rotations_deg[0]) > 1e-9):
+    if (
+        len(rotations_deg) > 1
+        or len(mirrors_deg) > 0
+        or (len(rotations_deg) == 1 and abs(rotations_deg[0]) > 1e-9)
+    ):
         return symmetry_rotations_from_rotations_mirrors(rotations_deg, mirrors_deg)
     return None
 
@@ -797,31 +828,63 @@ def _try_run_taris_device_scan(
     method_tok = str(solv.method).strip().lower().replace("-", "_")
     method_map = {
         "auto": 0,
-        "single_scattering": 1, "ss": 1,
-        "dense_lu": 2, "lu": 2,
-        "dense_lu_fp16": 3, "lu_fp16": 3, "fp16": 3,
-        "fgmres_p3_ord2": 4, "p3_ord2": 4, "fgmres_p3": 4, "p3": 4, "fgmres": 4, "gmres": 4,
-        "fgmres_p2_core": 5, "p2_core": 5, "fgmres_p2": 5, "p2": 5,
-        "cbs": 6, "born": 6,
+        "single_scattering": 1,
+        "ss": 1,
+        "dense_lu": 2,
+        "lu": 2,
+        "dense_lu_fp16": 3,
+        "lu_fp16": 3,
+        "fp16": 3,
+        "fgmres_p3_ord2": 4,
+        "p3_ord2": 4,
+        "fgmres_p3": 4,
+        "p3": 4,
+        "fgmres": 4,
+        "gmres": 4,
+        "fgmres_p2_core": 5,
+        "p2_core": 5,
+        "fgmres_p2": 5,
+        "p2": 5,
+        "cbs": 6,
+        "born": 6,
         "edgedp": 7,
-        "sym_ldl": 8, "ldl": 8,
+        "sym_ldl": 8,
+        "ldl": 8,
         "cocg": 9,
-        "bicgstab_tree": 10, "bicgstab": 10,
-        "fgmres_tree": 11, "gmres_tree": 11,
-        "fgmres_pmultigrid": 12, "pmultigrid": 12, "pmg": 12,
-        "outward_sweep": 13, "sweep": 13,
-        "fgmres_sweep": 14, "gmres_sweep": 14,
-        "renorm_series_omega": 15, "omega_series": 15, "renorm_omega": 15,
-        "edgedp_dag": 16, "dag": 16,
+        "bicgstab_tree": 10,
+        "bicgstab": 10,
+        "fgmres_tree": 11,
+        "gmres_tree": 11,
+        "fgmres_pmultigrid": 12,
+        "pmultigrid": 12,
+        "pmg": 12,
+        "outward_sweep": 13,
+        "sweep": 13,
+        "fgmres_sweep": 14,
+        "gmres_sweep": 14,
+        "renorm_series_omega": 15,
+        "omega_series": 15,
+        "renorm_omega": 15,
+        "edgedp_dag": 16,
+        "dag": 16,
     }
     if method_tok not in method_map:
         return None
     prec_tok = str(solv.precision).strip().lower().replace("_", "").replace("-", "")
     prec_map = {
-        "fp64": 0, "f64": 0, "double": 0, "64": 0,
-        "fp32": 1, "f32": 1, "float": 1, "32": 1,
-        "mixedfp32fp64": 2, "mixed": 2, "fp32fp64": 2,
-        "fp16fp64": 3, "fp16": 3,
+        "fp64": 0,
+        "f64": 0,
+        "double": 0,
+        "64": 0,
+        "fp32": 1,
+        "f32": 1,
+        "float": 1,
+        "32": 1,
+        "mixedfp32fp64": 2,
+        "mixed": 2,
+        "fp32fp64": 2,
+        "fp16fp64": 3,
+        "fp16": 3,
     }
     if prec_tok not in prec_map:
         return None
@@ -864,7 +927,9 @@ def _try_run_taris_device_scan(
     desc.n_atoms = pos.shape[0]
     desc.positions_angstrom = pos.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
     desc.atomic_numbers = z_nums.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))
-    desc.emitter_index = int(em_obj.atom_index if isinstance(initial_state, Emitter) else cluster.emitter_index)
+    desc.emitter_index = int(
+        em_obj.atom_index if isinstance(initial_state, Emitter) else cluster.emitter_index
+    )
     desc.l_max = int(cluster.l_max)
     desc.v0_eV = v0_0
     desc.temperature_K = float(cluster.temperature_K)
@@ -875,7 +940,9 @@ def _try_run_taris_device_scan(
     st_create = int(c_abi.korringa_context_create(ctypes.byref(desc), ctypes.byref(ctx)))
     if st_create != 0 or not ctx.value:
         err_raw = c_abi.korringa_last_error()
-        raise RuntimeError(f"korringa_context_create failed ({st_create}): {err_raw.decode('utf-8', 'replace') if err_raw else ''}")
+        raise RuntimeError(
+            f"korringa_context_create failed ({st_create}): {err_raw.decode('utf-8', 'replace') if err_raw else ''}"
+        )
 
     opts = SolverOptions()
     opts.struct_size = ctypes.sizeof(SolverOptions)
@@ -1020,7 +1087,9 @@ class Simulation:
     ) -> None:
         self.cluster = cluster
         self.initial_state = initial_state
-        self.potential_config = PotentialConfig(l_max=cluster.l_max) if potential_config is None else potential_config
+        self.potential_config = (
+            PotentialConfig(l_max=cluster.l_max) if potential_config is None else potential_config
+        )
         self.propagator_config = PropagatorConfig() if propagator_config is None else propagator_config
         self.fmm_config = FmmConfig() if fmm_config is None else fmm_config
         self.solver_config = SolverConfig() if solver_config is None else solver_config
@@ -1103,7 +1172,9 @@ class Simulation:
             d.setdefault("screening", pot_screening)
             return d
         d = self.cluster.emitter.to_c_dict()
-        d["screening"] = pot_screening if self.cluster.emitter.screening == "neutral" else self.cluster.emitter.screening
+        d["screening"] = (
+            pot_screening if self.cluster.emitter.screening == "neutral" else self.cluster.emitter.screening
+        )
         return d
 
     def run(
@@ -1142,16 +1213,29 @@ class Simulation:
         th_flat = th_arr.ravel()
         ph_flat = ph_arr.ravel()
         if th_flat.shape != ph_flat.shape:
-            raise ValueError(f"theta_deg and phi_deg must have equal size, got {th_flat.size} vs {ph_flat.size}")
+            raise ValueError(
+                f"theta_deg and phi_deg must have equal size, got {th_flat.size} vs {ph_flat.size}"
+            )
         m_det = int(th_flat.size)
         n_e = int(e_arr.size)
 
         pot, prop, fmm, solv, post = self._effective_configs(
-            device=device, formulation=formulation, method=method, propagator=propagator,
-            precision=precision, screening=screening, v0_model=v0_model, barrier_model=barrier_model,
-            adaptive_lmax=adaptive_lmax, pol_mode=pol_mode, pol_theta_deg=pol_theta_deg,
-            pol_phi_deg=pol_phi_deg, pol_vec=pol_vec, fixed_crystal=fixed_crystal,
-            apply_snell_jacobian=apply_snell_jacobian, store_per_emitter=store_per_emitter,
+            device=device,
+            formulation=formulation,
+            method=method,
+            propagator=propagator,
+            precision=precision,
+            screening=screening,
+            v0_model=v0_model,
+            barrier_model=barrier_model,
+            adaptive_lmax=adaptive_lmax,
+            pol_mode=pol_mode,
+            pol_theta_deg=pol_theta_deg,
+            pol_phi_deg=pol_phi_deg,
+            pol_vec=pol_vec,
+            fixed_crystal=fixed_crystal,
+            apply_snell_jacobian=apply_snell_jacobian,
+            store_per_emitter=store_per_emitter,
         )
         _th_tok = str(pot.thermal_model).strip().lower().replace("_", "").replace("-", "")
         if (
@@ -1221,15 +1305,18 @@ class Simulation:
         if isinstance(ext_phases_run, dict) and isinstance(ext_phases_run.get("taris_device_ptrs"), dict):
             raw_ptrs = ext_phases_run["taris_device_ptrs"]
             has_nonnull_ptrs = (
-                int(raw_ptrs.get("d_k_eff") or 0) != 0
-                and int(raw_ptrs.get("d_t_plus") or 0) != 0
+                int(raw_ptrs.get("d_k_eff") or 0) != 0 and int(raw_ptrs.get("d_t_plus") or 0) != 0
             )
             req_dev_tok = str(solv.device).strip().lower()
             gpu_status = dict(c_mod.gpu_info()) if hasattr(c_mod, "gpu_info") else {}
             cuda_avail = bool(gpu_status.get("cuda_available", False))
-            if has_nonnull_ptrs and (req_dev_tok in ("gpu", "cuda") or (req_dev_tok == "auto" and cuda_avail)):
+            if has_nonnull_ptrs and (
+                req_dev_tok in ("gpu", "cuda") or (req_dev_tok == "auto" and cuda_avail)
+            ):
                 c_abi = _load_korringa_c_abi()
-                active_dev = int(c_abi.korringa_active_device_id()) if c_abi is not None else (0 if cuda_avail else -1)
+                active_dev = (
+                    int(c_abi.korringa_active_device_id()) if c_abi is not None else (0 if cuda_avail else -1)
+                )
                 expected_dev = active_dev if active_dev >= 0 else 0
                 dev_view = io_legacy.extract_taris_device_view(
                     ext_phases_run,
@@ -1322,7 +1409,9 @@ class Simulation:
             inten_e, i0_e = inten_raw, i0_raw
             per_em_out = None if per_em_raw is None else np.asarray(per_em_raw, dtype=np.float64)
 
-        chi_e = np.where(np.abs(i0_e) > 1e-30, (inten_e - i0_e) / np.where(np.abs(i0_e) > 1e-30, i0_e, 1.0), 0.0)
+        chi_e = np.where(
+            np.abs(i0_e) > 1e-30, (inten_e - i0_e) / np.where(np.abs(i0_e) > 1e-30, i0_e, 1.0), 0.0
+        )
 
         out_shape: Tuple[int, ...]
         if grid_shape is not None:
@@ -1348,7 +1437,10 @@ class Simulation:
             certificates=raw.get("certificates", []),
             timings=raw.get("timings", []),
             grid_shape=out_shape,
-            metadata={"cluster_n_atoms": self.cluster.n_atoms, "domain_count": int(dom_mats.shape[0]) if dom_mats is not None else 1},
+            metadata={
+                "cluster_n_atoms": self.cluster.n_atoms,
+                "domain_count": int(dom_mats.shape[0]) if dom_mats is not None else 1,
+            },
         )
 
     def polar_scan(
@@ -1365,7 +1457,12 @@ class Simulation:
         """1D polar scan I(theta) at fixed kinetic energy E_k and azimuth phi_deg."""
         e_use = float(ke_eV if energy_eV is None else energy_eV)
         if theta_deg is None:
-            th = np.arange(float(theta_min_deg), float(theta_max_deg) + 0.5 * float(step_deg), float(step_deg), dtype=np.float64)
+            th = np.arange(
+                float(theta_min_deg),
+                float(theta_max_deg) + 0.5 * float(step_deg),
+                float(step_deg),
+                dtype=np.float64,
+            )
         else:
             th = np.asarray(theta_deg, dtype=np.float64).ravel()
         ph = np.full_like(th, float(phi_deg))
@@ -1402,17 +1499,28 @@ class Simulation:
                         ph_pts.append(360.0 * ip / n_ring)
             th_arr = np.asarray(th_pts, dtype=np.float64)
             ph_arr = np.asarray(ph_pts, dtype=np.float64)
-            return self.run([e_use], th_arr, ph_arr, scan_type="stereographic", grid_shape=(th_arr.size,), **kwargs)
+            return self.run(
+                [e_use], th_arr, ph_arr, scan_type="stereographic", grid_shape=(th_arr.size,), **kwargs
+            )
 
         if theta_deg is not None and phi_deg is not None:
             th_raw = np.asarray(theta_deg, dtype=np.float64)
             ph_raw = np.asarray(phi_deg, dtype=np.float64)
             if th_raw.ndim == 2 and ph_raw.shape == th_raw.shape:
-                return self.run([e_use], th_raw, ph_raw, scan_type="stereographic", grid_shape=th_raw.shape, **kwargs)
-            if th_raw.ndim == 1 and ph_raw.ndim == 1 and th_raw.size == ph_raw.size and not (theta_1d_deg is not None):
+                return self.run(
+                    [e_use], th_raw, ph_raw, scan_type="stereographic", grid_shape=th_raw.shape, **kwargs
+                )
+            if (
+                th_raw.ndim == 1
+                and ph_raw.ndim == 1
+                and th_raw.size == ph_raw.size
+                and not (theta_1d_deg is not None)
+            ):
                 # Disambiguate matched 1D coordinate list vs orthogonal axes via kwargs or grid shape
                 th_g, ph_g = np.meshgrid(th_raw, ph_raw, indexing="ij")
-                return self.run([e_use], th_g, ph_g, scan_type="stereographic", grid_shape=th_g.shape, **kwargs)
+                return self.run(
+                    [e_use], th_g, ph_g, scan_type="stereographic", grid_shape=th_g.shape, **kwargs
+                )
             th_g, ph_g = np.meshgrid(th_raw.ravel(), ph_raw.ravel(), indexing="ij")
             return self.run([e_use], th_g, ph_g, scan_type="stereographic", grid_shape=th_g.shape, **kwargs)
 
@@ -1427,9 +1535,7 @@ class Simulation:
             else np.asarray(phi_1d_deg, dtype=np.float64).ravel()
         )
         th_g, ph_g = np.meshgrid(th_1d, ph_1d, indexing="ij")
-        return self.run(
-            [e_use], th_g, ph_g, scan_type="stereographic", grid_shape=th_g.shape, **kwargs
-        )
+        return self.run([e_use], th_g, ph_g, scan_type="stereographic", grid_shape=th_g.shape, **kwargs)
 
     def energy_scan(
         self,
@@ -1443,10 +1549,19 @@ class Simulation:
     ) -> SimulationResult:
         """Scanned-energy PED curve I(E_k) at fixed emission angle (theta_deg, phi_deg)."""
         if energies_eV is None:
-            e_arr = np.arange(float(e_min_eV), float(e_max_eV) + 0.5 * float(step_eV), float(step_eV), dtype=np.float64)
+            e_arr = np.arange(
+                float(e_min_eV), float(e_max_eV) + 0.5 * float(step_eV), float(step_eV), dtype=np.float64
+            )
         else:
             e_arr = np.asarray(energies_eV, dtype=np.float64).ravel()
-        return self.run(e_arr, [float(theta_deg)], [float(phi_deg)], scan_type="energy", grid_shape=(e_arr.size,), **kwargs)
+        return self.run(
+            e_arr,
+            [float(theta_deg)],
+            [float(phi_deg)],
+            scan_type="energy",
+            grid_shape=(e_arr.size,),
+            **kwargs,
+        )
 
     def build_propagator(
         self,
@@ -1541,9 +1656,7 @@ def _attr_or_key(obj: Any, key: str, default: Any = None) -> Any:
 
 
 def _is_fmm_mode(prop_cfg: PropagatorConfig) -> bool:
-    tok = "".join(
-        ch.lower() for ch in str(prop_cfg.mode) if ch not in ("_", "-") and not ch.isspace()
-    )
+    tok = "".join(ch.lower() for ch in str(prop_cfg.mode) if ch not in ("_", "-") and not ch.isspace())
     return tok in ("fmm", "fmmoctree")
 
 
@@ -1579,9 +1692,7 @@ class Propagator:
         self.potential_config = (
             PotentialConfig(l_max=cluster.l_max) if potential_config is None else potential_config
         )
-        self.propagator_config = (
-            PropagatorConfig() if propagator_config is None else propagator_config
-        )
+        self.propagator_config = PropagatorConfig() if propagator_config is None else propagator_config
         self.fmm_config = FmmConfig() if fmm_config is None else fmm_config
         self._is_fmm: bool = _is_fmm_plan(plan)
         self.thermal_tmatrix = bool(thermal_tmatrix)
@@ -1802,9 +1913,7 @@ class Propagator:
         elif form_tok in ("reciprocity", "recip", "adjoint"):
             is_recip = True
         else:
-            raise ValueError(
-                f"Unknown formulation={formulation!r}; expected 'forward' or 'reciprocity'"
-            )
+            raise ValueError(f"Unknown formulation={formulation!r}; expected 'forward' or 'reciprocity'")
 
         t_vec = self.t_diag(e_idx) if include_t else None
         t_conj = np.conj(t_vec) if t_vec is not None else None
@@ -1828,21 +1937,15 @@ class Propagator:
             plan = self._plan
             x_c, was_1d = _normalize_input(arr)
             if not include_t:
-                return np.asarray(
-                    c_mod.apply_g0(plan, x_c, is_recip, False, dev), dtype=np.complex128
-                )
+                return np.asarray(c_mod.apply_g0(plan, x_c, is_recip, False, dev), dtype=np.complex128)
             assert t_vec is not None
             if not is_recip:
-                g0_x = np.asarray(
-                    c_mod.apply_g0(plan, x_c, False, False, dev), dtype=np.complex128
-                )
+                g0_x = np.asarray(c_mod.apply_g0(plan, x_c, False, False, dev), dtype=np.complex128)
                 t_scale = t_vec if was_1d else t_vec[:, None]
                 return x_c - t_scale * g0_x
             t_scale = t_vec if was_1d else t_vec[:, None]
             tx = t_scale * x_c
-            g0t_tx = np.asarray(
-                c_mod.apply_g0(plan, tx, True, False, dev), dtype=np.complex128
-            )
+            g0t_tx = np.asarray(c_mod.apply_g0(plan, tx, True, False, dev), dtype=np.complex128)
             return x_c - g0t_tx
 
         def _apply_adjoint(arr: Any) -> np.ndarray:
@@ -1850,20 +1953,14 @@ class Propagator:
             plan = self._plan
             y_c, was_1d = _normalize_input(arr)
             if not include_t:
-                return np.asarray(
-                    c_mod.apply_g0(plan, y_c, not is_recip, True, dev), dtype=np.complex128
-                )
+                return np.asarray(c_mod.apply_g0(plan, y_c, not is_recip, True, dev), dtype=np.complex128)
             assert t_conj is not None
             t_scale = t_conj if was_1d else t_conj[:, None]
             if not is_recip:
                 th_y = t_scale * y_c
-                g0h_thy = np.asarray(
-                    c_mod.apply_g0(plan, th_y, True, True, dev), dtype=np.complex128
-                )
+                g0h_thy = np.asarray(c_mod.apply_g0(plan, th_y, True, True, dev), dtype=np.complex128)
                 return y_c - g0h_thy
-            g0c_y = np.asarray(
-                c_mod.apply_g0(plan, y_c, False, True, dev), dtype=np.complex128
-            )
+            g0c_y = np.asarray(c_mod.apply_g0(plan, y_c, False, True, dev), dtype=np.complex128)
             return y_c - t_scale * g0c_y
 
         return LinearOperator(  # type: ignore[call-arg]
@@ -1910,7 +2007,10 @@ def build_propagator(
     dft_dict = None if dft_grid is None else dft_grid.to_c_dict()
 
     if external_phases is not None and (
-        (isinstance(external_phases, dict) and ("t_bare" in external_phases or "t_thermal" in external_phases))
+        (
+            isinstance(external_phases, dict)
+            and ("t_bare" in external_phases or "t_thermal" in external_phases)
+        )
         or hasattr(external_phases, "t_bare")
         or hasattr(external_phases, "t_thermal")
     ):
@@ -1972,9 +2072,18 @@ def simulate(
 ) -> SimulationResult:
     """Functional one-shot PED execution wrapper."""
     sim_keys = {
-        "initial_state", "potential_config", "propagator_config", "fmm_config",
-        "solver_config", "post_config", "dft_grid", "external_phases",
-        "domain_rotations", "domain_weights", "rotations_deg", "mirrors_deg",
+        "initial_state",
+        "potential_config",
+        "propagator_config",
+        "fmm_config",
+        "solver_config",
+        "post_config",
+        "dft_grid",
+        "external_phases",
+        "domain_rotations",
+        "domain_weights",
+        "rotations_deg",
+        "mirrors_deg",
     }
     sim_kw = {k: kwargs.pop(k) for k in list(kwargs) if k in sim_keys}
     return Simulation(cluster, **sim_kw).run(energies_eV, theta_deg, phi_deg, **kwargs)
@@ -1983,9 +2092,18 @@ def simulate(
 def polar_scan(cluster: Cluster, **kwargs: Any) -> SimulationResult:
     """Functional wrapper around Simulation(cluster).polar_scan(...)."""
     sim_keys = {
-        "initial_state", "potential_config", "propagator_config", "fmm_config",
-        "solver_config", "post_config", "dft_grid", "external_phases",
-        "domain_rotations", "domain_weights", "rotations_deg", "mirrors_deg",
+        "initial_state",
+        "potential_config",
+        "propagator_config",
+        "fmm_config",
+        "solver_config",
+        "post_config",
+        "dft_grid",
+        "external_phases",
+        "domain_rotations",
+        "domain_weights",
+        "rotations_deg",
+        "mirrors_deg",
     }
     sim_kw = {k: kwargs.pop(k) for k in list(kwargs) if k in sim_keys}
     return Simulation(cluster, **sim_kw).polar_scan(**kwargs)
@@ -1994,20 +2112,40 @@ def polar_scan(cluster: Cluster, **kwargs: Any) -> SimulationResult:
 def stereographic_scan(cluster: Cluster, **kwargs: Any) -> SimulationResult:
     """Functional wrapper around Simulation(cluster).stereographic_scan(...)."""
     sim_keys = {
-        "initial_state", "potential_config", "propagator_config", "fmm_config",
-        "solver_config", "post_config", "dft_grid", "external_phases",
-        "domain_rotations", "domain_weights", "rotations_deg", "mirrors_deg",
+        "initial_state",
+        "potential_config",
+        "propagator_config",
+        "fmm_config",
+        "solver_config",
+        "post_config",
+        "dft_grid",
+        "external_phases",
+        "domain_rotations",
+        "domain_weights",
+        "rotations_deg",
+        "mirrors_deg",
     }
     sim_kw = {k: kwargs.pop(k) for k in list(kwargs) if k in sim_keys}
     return Simulation(cluster, **sim_kw).stereographic_scan(**kwargs)
 
 
-def energy_scan(cluster: Cluster, energies_eV: Optional[Sequence[float]] = None, **kwargs: Any) -> SimulationResult:
+def energy_scan(
+    cluster: Cluster, energies_eV: Optional[Sequence[float]] = None, **kwargs: Any
+) -> SimulationResult:
     """Functional wrapper around Simulation(cluster).energy_scan(...)."""
     sim_keys = {
-        "initial_state", "potential_config", "propagator_config", "fmm_config",
-        "solver_config", "post_config", "dft_grid", "external_phases",
-        "domain_rotations", "domain_weights", "rotations_deg", "mirrors_deg",
+        "initial_state",
+        "potential_config",
+        "propagator_config",
+        "fmm_config",
+        "solver_config",
+        "post_config",
+        "dft_grid",
+        "external_phases",
+        "domain_rotations",
+        "domain_weights",
+        "rotations_deg",
+        "mirrors_deg",
     }
     sim_kw = {k: kwargs.pop(k) for k in list(kwargs) if k in sim_keys}
     return Simulation(cluster, **sim_kw).energy_scan(energies_eV, **kwargs)
@@ -2016,6 +2154,7 @@ def energy_scan(cluster: Cluster, energies_eV: Optional[Sequence[float]] = None,
 # ---------------------------------------------------------------------------
 # Low-Level Extension & Hardware Telemetry Wrappers
 # ---------------------------------------------------------------------------
+
 
 def cpu_info() -> Dict[str, Any]:
     """Return host OpenMP / SIMD ISA capability dictionary."""
@@ -2081,7 +2220,11 @@ def compute_potential(
         if isinstance(initial_state, MolecularOrbital)
         else (initial_state.to_c_dict() if initial_state is not None else cluster.emitter.to_c_dict())
     )
-    return dict(c_mod.compute_potential(cluster.to_c_dict(), init_d, pot.to_c_dict(), None if dft_grid is None else dft_grid.to_c_dict()))
+    return dict(
+        c_mod.compute_potential(
+            cluster.to_c_dict(), init_d, pot.to_c_dict(), None if dft_grid is None else dft_grid.to_c_dict()
+        )
+    )
 
 
 def compute_phase_shifts(
@@ -2112,7 +2255,11 @@ def compute_tmatrix(
     c_mod = _require_extension()
     pot = PotentialConfig(l_max=cluster.l_max) if potential_config is None else potential_config
     temp = cluster.temperature_K if temperature_K is None else float(temperature_K)
-    return dict(c_mod.compute_tmatrix(phases, cluster.to_c_dict(), pot.to_c_dict(), float(temp), bool(thermal_enabled)))
+    return dict(
+        c_mod.compute_tmatrix(
+            phases, cluster.to_c_dict(), pot.to_c_dict(), float(temp), bool(thermal_enabled)
+        )
+    )
 
 
 SOLVER_CATALOG: Dict[int, Dict[str, Any]] = {
@@ -2341,9 +2488,7 @@ def _prepare_adjoint_inputs(
     th_arr = np.ascontiguousarray(theta_deg, dtype=np.float64).ravel()
     ph_arr = np.ascontiguousarray(phi_deg, dtype=np.float64).ravel()
     if th_arr.shape != ph_arr.shape:
-        raise ValueError(
-            f"theta_deg and phi_deg must have equal size, got {th_arr.size} vs {ph_arr.size}"
-        )
+        raise ValueError(f"theta_deg and phi_deg must have equal size, got {th_arr.size} vs {ph_arr.size}")
 
     pot = PotentialConfig(l_max=cluster.l_max) if potential_config is None else potential_config
     prop = PropagatorConfig() if propagator_config is None else propagator_config
@@ -2384,7 +2529,9 @@ def _prepare_adjoint_inputs(
         tmat_use = tmat
 
     grid_dict = {"theta_ext_deg": th_arr, "phi_ext_deg": ph_arr}
-    tgt_arr = None if target_intensity is None else np.ascontiguousarray(target_intensity, dtype=np.float64).ravel()
+    tgt_arr = (
+        None if target_intensity is None else np.ascontiguousarray(target_intensity, dtype=np.float64).ravel()
+    )
     w_arr = None if weights is None else np.ascontiguousarray(weights, dtype=np.float64).ravel()
     return (
         c_mod,
@@ -2518,7 +2665,11 @@ def _compute_adjoint_loss_and_dL_dI(
         else:
             x_vals = th_arr
         loss_val, d_loss_dI = metrics.pendry_rp_with_grad(
-            x_vals, I_fwd, tgt_arr, vi=vi, axis=axis  # type: ignore[arg-type]
+            x_vals,
+            I_fwd,
+            tgt_arr,
+            vi=vi,
+            axis=axis,  # type: ignore[arg-type]
         )
     else:
         loss_val, d_loss_dI = metrics.poisson_nll_with_grad(I_fwd, tgt_arr)
@@ -2802,7 +2953,9 @@ def eval_smooth_barrier_1d(
     c_mod = _require_extension()
     pc = None if post_config is None else post_config.to_c_dict()
     dg = None if dft_grid is None else dft_grid.to_c_dict()
-    t_bar, r_bar = c_mod.eval_smooth_barrier_1d(float(e_ext_eV), float(theta_ext_rad), float(v0_eV), float(v_mt0_eV), pc, dg)
+    t_bar, r_bar = c_mod.eval_smooth_barrier_1d(
+        float(e_ext_eV), float(theta_ext_rad), float(v0_eV), float(v_mt0_eV), pc, dg
+    )
     return complex(t_bar), complex(r_bar)
 
 
@@ -2827,6 +2980,7 @@ def from_taris(
       - ``.npz`` bundle path (``taris.korringa_bundle/v1``) with embedded geometry.
       - Exported Taris directory (requires explicit ``cluster=...`` if geometry is absent).
     """
+
     def _resolve_core_for_taris(taris_cl: Any, taris_res: Any) -> Optional[str]:
         if core_level is not None:
             return str(core_level)

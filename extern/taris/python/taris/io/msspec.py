@@ -80,7 +80,9 @@ def write_tmatrix_tl(
     k_arr = np.asarray(k_angs, dtype=np.complex128)
     kre_list = k_arr.real.tolist()
     kim_list = k_arr.imag.tolist()
-    atom_headers = [f"--------------------------  ATOM {ia + 1:3d}  -----------------------" for ia in range(nat)]
+    atom_headers = [
+        f"--------------------------  ATOM {ia + 1:3d}  -----------------------" for ia in range(nat)
+    ]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(f"{nat:9d}{ne:9d}{itl:9d}{ipot:9d}{lmax_mode:9d}\n")
         for ie in range(ne):
@@ -98,7 +100,11 @@ def write_tmatrix_tl(
                 for ia in range(nat):
                     out_lines.append(atom_headers[ia])
                     raw = tl[ia][ie]
-                    arr = raw if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128) else np.asarray(raw, dtype=np.complex128)
+                    arr = (
+                        raw
+                        if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128)
+                        else np.asarray(raw, dtype=np.complex128)
+                    )
                     out_lines.extend(map(row_mod, zip(arr.real.tolist(), arr.imag.tolist())))
             else:
                 row_mod = (k_prefix + "%13.6E     %13.6E     %13.6E     %13.6E").__mod__
@@ -106,8 +112,16 @@ def write_tmatrix_tl(
                     out_lines.append(atom_headers[ia])
                     raw = tl[ia][ie]
                     raw2 = tl_spin[ia][ie]
-                    arr = raw if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128) else np.asarray(raw, dtype=np.complex128)
-                    arr2 = raw2 if (isinstance(raw2, np.ndarray) and raw2.dtype == np.complex128) else np.asarray(raw2, dtype=np.complex128)
+                    arr = (
+                        raw
+                        if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128)
+                        else np.asarray(raw, dtype=np.complex128)
+                    )
+                    arr2 = (
+                        raw2
+                        if (isinstance(raw2, np.ndarray) and raw2.dtype == np.complex128)
+                        else np.asarray(raw2, dtype=np.complex128)
+                    )
                     out_lines.extend(
                         map(
                             row_mod,
@@ -125,7 +139,9 @@ def write_tmatrix_tl(
 
 def read_cluster_clu(path: str | pathlib.Path) -> tuple[np.ndarray, np.ndarray, int]:
     """Read MsSpec cluster.clu -> (positions, proto_indices_1based, ipha)."""
-    lines = [ln.rstrip("\r\n") for ln in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines = [
+        ln.rstrip("\r\n") for ln in pathlib.Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
     ipha = int(lines[0].split()[0])
     atom_lines = lines[1:]
     nat = len(atom_lines)
@@ -216,12 +232,14 @@ def write_tmatrix_rad(
         "-" * 138,
     ]
     if spectroscopy.upper() != "LEED":
-        lines.extend([
-            "                electric dipole radial integrals       +                      electric quadrupole radial integrals",
-            "-" * 55 + "+" + "-" * 82,
-            "      R(li --> li - 1)           R(li --> li + 1)      +      R(li --> li - 2)           R(li --> li)               R(li --> li + 2)",
-            "-" * 55 + "+" + "-" * 82,
-        ])
+        lines.extend(
+            [
+                "                electric dipole radial integrals       +                      electric quadrupole radial integrals",
+                "-" * 55 + "+" + "-" * 82,
+                "      R(li --> li - 1)           R(li --> li + 1)      +      R(li --> li - 2)           R(li --> li)               R(li --> li + 2)",
+                "-" * 55 + "+" + "-" * 82,
+            ]
+        )
 
     def _conv_vec(raw_arr: np.ndarray, t_arr: np.ndarray, sqrt_k_pi: np.ndarray) -> np.ndarray:
         raw = np.asarray(raw_arr, dtype=np.complex128)
@@ -246,11 +264,7 @@ def write_tmatrix_rad(
         reg_packed[:, 4:10:2] = reg_q.real
         reg_packed[:, 5:10:2] = reg_q.imag
         reg_rows = reg_packed.tolist()
-        base_fmt = (
-            " %12.5E %12.5E  %12.5E %12.5E"
-            "    %12.5E %12.5E  %12.5E %12.5E"
-            "  %12.5E %12.5E    "
-        )
+        base_fmt = " %12.5E %12.5E  %12.5E %12.5E    %12.5E %12.5E  %12.5E %12.5E  %12.5E %12.5E    "
         reg_fmt = base_fmt + "regular  "
         has_so = (
             rel_l == "so"

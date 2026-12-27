@@ -14,11 +14,10 @@ def _require_ase():
     try:
         import ase
         import ase.build
+
         return ase, ase.build
     except ImportError as exc:
-        raise ImportError(
-            "taris.surface requires ASE (`pip install ase`)."
-        ) from exc
+        raise ImportError("taris.surface requires ASE (`pip install ase`).") from exc
 
 
 def cluster_to_ase(cluster: Cluster):
@@ -138,7 +137,9 @@ def make_surface_slab(
     else:
         raise TypeError("element_or_bulk must be a chemical symbol string or an ASE Atoms bulk cell.")
 
-    slab = ase_build.surface(bulk, indices=tuple(int(x) for x in facet), layers=int(layers), vacuum=float(vacuum), periodic=True)
+    slab = ase_build.surface(
+        bulk, indices=tuple(int(x) for x in facet), layers=int(layers), vacuum=float(vacuum), periodic=True
+    )
     if tuple(repeat) != (1, 1, 1):
         slab = slab.repeat(tuple(int(x) for x in repeat))
     slab.arrays["taris_is_adsorbate"] = np.zeros(len(slab), dtype=np.int32)
@@ -182,7 +183,9 @@ def _resolve_absorber_index(
 
     def _pick_closest_xy(cand_indices: np.ndarray) -> int:
         if cand_indices.size == 0:
-            raise ValueError(f"No candidate atoms found for absorber={absorber!r}, symbol={absorber_symbol!r}.")
+            raise ValueError(
+                f"No candidate atoms found for absorber={absorber!r}, symbol={absorber_symbol!r}."
+            )
         d2_xy = np.sum((pos[cand_indices, :2] - center_xy[None, :]) ** 2, axis=1)
         # Prefer highest z among equal lateral radius
         order = np.lexsort((-pos[cand_indices, 2], np.round(d2_xy, 5)))
@@ -292,7 +295,9 @@ def carve_surface_cluster(
 
     pts: list[np.ndarray] = []
     out_syms: list[str] = []
-    out_meta: list[tuple[float, int, float | None, float | None, float | None, int | None, int, int, float | None]] = []
+    out_meta: list[
+        tuple[float, int, float | None, float | None, float | None, int | None, int, int, float | None]
+    ] = []
     seen: set[tuple[int, int, int]] = set()
 
     sh = shape.strip().lower()
@@ -337,17 +342,19 @@ def carve_surface_cluster(
             is_self = 1 if (n1 == 0 and n2 == 0 and n3 == 0 and i == abs_idx_slab) else 0
             pts.append(rel)
             out_syms.append(syms0[i])
-            out_meta.append((
-                dist,
-                is_self,
-                None if ion0 is None else float(ion0[i]),
-                None if rmt0 is None else float(rmt0[i]),
-                None if ov0 is None else float(ov0[i]),
-                None if crelax0 is None else int(crelax0[i]),
-                0 if ads0 is None else int(ads0[i]),
-                0 if lay0 is None else int(lay0[i]),
-                None if chf0 is None else float(chf0[i]),
-            ))
+            out_meta.append(
+                (
+                    dist,
+                    is_self,
+                    None if ion0 is None else float(ion0[i]),
+                    None if rmt0 is None else float(rmt0[i]),
+                    None if ov0 is None else float(ov0[i]),
+                    None if crelax0 is None else int(crelax0[i]),
+                    0 if ads0 is None else int(ads0[i]),
+                    0 if lay0 is None else int(lay0[i]),
+                    None if chf0 is None else float(chf0[i]),
+                )
+            )
 
     if not pts:
         raise RuntimeError("No atoms matched the carving specification.")
@@ -412,7 +419,9 @@ def carve_surface_cluster(
     return atoms
 
 
-def _pick_target_site(atoms, target: str | int | Sequence[float], *, shell: int = 1, symbol: str | None = None) -> int:
+def _pick_target_site(
+    atoms, target: str | int | Sequence[float], *, shell: int = 1, symbol: str | None = None
+) -> int:
     pos = np.asarray(atoms.get_positions(), dtype=np.float64)
     syms = np.array(atoms.get_chemical_symbols())
     n = len(syms)
@@ -435,7 +444,7 @@ def _pick_target_site(atoms, target: str | int | Sequence[float], *, shell: int 
         d = np.linalg.norm(pos - pos[abs_idx], axis=1)
         mask = np.arange(n) != abs_idx
         if symbol is not None:
-            mask &= (syms == symbol)
+            mask &= syms == symbol
         cand = np.where(mask)[0]
         if cand.size == 0:
             raise ValueError(f"No neighbor site matches symbol={symbol!r}.")
@@ -454,7 +463,13 @@ def _pick_target_site(atoms, target: str | int | Sequence[float], *, shell: int 
     raise ValueError(f"Unsupported target specification: {target!r}")
 
 
-def add_vacancy(atoms_or_cluster, target: str | int | Sequence[float] = "nearest_neighbor", *, shell: int = 1, symbol: str | None = None):
+def add_vacancy(
+    atoms_or_cluster,
+    target: str | int | Sequence[float] = "nearest_neighbor",
+    *,
+    shell: int = 1,
+    symbol: str | None = None,
+):
     """Remove the target site (default: 1st nearest neighbor of absorber) and preserve metadata."""
     is_cl = isinstance(atoms_or_cluster, Cluster)
     atoms = cluster_to_ase(atoms_or_cluster) if is_cl else atoms_or_cluster.copy()
@@ -504,7 +519,7 @@ def add_interstitial(
         else:
             d = np.linalg.norm(pos - pos[abs_idx], axis=1)
             order = np.argsort(d)
-            nbrs = pos[order[1:min(4, len(order))]]
+            nbrs = pos[order[1 : min(4, len(order))]]
             coord = np.mean(np.vstack([pos[abs_idx], nbrs]), axis=0)
     else:
         coord = np.asarray(position, dtype=np.float64)
@@ -560,7 +575,12 @@ def _build_adsorbate_atoms(adsorbate: Any):
     if hasattr(adsorbate, "get_positions"):
         return adsorbate.copy()
     if isinstance(adsorbate, str):
-        if len(adsorbate) <= 2 and adsorbate.isalpha() and adsorbate[0].isupper() and (len(adsorbate) == 1 or adsorbate[1].islower()):
+        if (
+            len(adsorbate) <= 2
+            and adsorbate.isalpha()
+            and adsorbate[0].isupper()
+            and (len(adsorbate) == 1 or adsorbate[1].islower())
+        ):
             return ase.Atoms(adsorbate, positions=[(0.0, 0.0, 0.0)])
         try:
             mol = ase_build.molecule(adsorbate)
@@ -602,7 +622,9 @@ def place_adsorbate(
 
     if anchor_index is None:
         center_xy = np.mean(pos[top_idx, :2], axis=0)
-        anchor_idx = int(top_idx[int(np.argmin(np.sum((pos[top_idx, :2] - center_xy[None, :]) ** 2, axis=1)))])
+        anchor_idx = int(
+            top_idx[int(np.argmin(np.sum((pos[top_idx, :2] - center_xy[None, :]) ** 2, axis=1)))]
+        )
     else:
         anchor_idx = int(anchor_index)
 
@@ -623,16 +645,22 @@ def place_adsorbate(
         best_perim = np.inf
         sub_idx = np.where(layers == 2)[0]
         candidates: list[tuple[np.ndarray, float]] = []
-        pool = others[:min(6, len(others))]
+        pool = others[: min(6, len(others))]
         for a_i, b_i in itertools.combinations(pool, 2):
             p1, p2 = pos[a_i], pos[b_i]
-            perim = float(np.linalg.norm(r_anchor - p1) + np.linalg.norm(p1 - p2) + np.linalg.norm(p2 - r_anchor))
+            perim = float(
+                np.linalg.norm(r_anchor - p1) + np.linalg.norm(p1 - p2) + np.linalg.norm(p2 - r_anchor)
+            )
             if perim < best_perim + 0.35:
                 if perim < best_perim:
                     best_perim = perim
                 cxy = (r_anchor[:2] + p1[:2] + p2[:2]) / 3.0
                 cz = float(r_anchor[2] + p1[2] + p2[2]) / 3.0
-                min_sub_d = float(np.min(np.linalg.norm(pos[sub_idx, :2] - cxy[None, :], axis=1))) if sub_idx.size else 1.0
+                min_sub_d = (
+                    float(np.min(np.linalg.norm(pos[sub_idx, :2] - cxy[None, :], axis=1)))
+                    if sub_idx.size
+                    else 1.0
+                )
                 candidates.append((np.array([cxy[0], cxy[1], cz]), min_sub_d))
         if s_key == "hcp":
             chosen = min(candidates, key=lambda item: item[1])[0]
@@ -643,7 +671,9 @@ def place_adsorbate(
         site_xy = chosen[:2]
         z_ref = float(chosen[2])
     else:
-        raise ValueError(f"Unknown adsorption site {site!r}. Use 'ontop', 'bridge', 'hollow', 'fcc', or 'hcp'.")
+        raise ValueError(
+            f"Unknown adsorption site {site!r}. Use 'ontop', 'bridge', 'hollow', 'fcc', or 'hcp'."
+        )
 
     ads = _build_adsorbate_atoms(adsorbate)
     ads_pos = np.asarray(ads.get_positions(), dtype=np.float64)
@@ -797,7 +827,7 @@ def find_void_candidates(
     M = np.stack([a, b, c], axis=1)  # (M, 3, 3)
     dets = np.linalg.det(M)
     edge_max = np.max(np.linalg.norm(M, axis=2), axis=1)
-    good = (np.abs(dets) > 1e-3 * (nn_scale ** 3)) & (edge_max < 3.2 * max(1.0, nn_scale))
+    good = (np.abs(dets) > 1e-3 * (nn_scale**3)) & (edge_max < 3.2 * max(1.0, nn_scale))
 
     cand_pts: list[np.ndarray] = []
     if np.any(good):
@@ -832,7 +862,7 @@ def find_void_candidates(
             M2 = np.stack([ea, eb], axis=1)
             det2 = M2[:, 0, 0] * M2[:, 1, 1] - M2[:, 0, 1] * M2[:, 1, 0]
             e2max = np.max(np.linalg.norm(M2, axis=2), axis=1)
-            g2 = (np.abs(det2) > 1e-3 * (nn_scale ** 2)) & (e2max < 2.8 * max(1.0, nn_scale))
+            g2 = (np.abs(det2) > 1e-3 * (nn_scale**2)) & (e2max < 2.8 * max(1.0, nn_scale))
             if np.any(g2):
                 M2g = M2[g2]
                 rhs2 = 0.5 * np.sum(M2g * M2g, axis=2)
@@ -920,8 +950,12 @@ def add_empty_spheres(
         base_syms = [cl_in.symbols[i] for i in real_indices]
         base_pos = cl_in.positions_angstrom[real_indices].copy()
         base_ion = None if cl_in.ionicity is None else cl_in.ionicity[real_indices].copy()
-        base_crelax = None if cl_in.charge_relaxation is None else cl_in.charge_relaxation[real_indices].copy()
-        base_holes = None if cl_in.core_hole_labels is None else [cl_in.core_hole_labels[i] for i in real_indices]
+        base_crelax = (
+            None if cl_in.charge_relaxation is None else cl_in.charge_relaxation[real_indices].copy()
+        )
+        base_holes = (
+            None if cl_in.core_hole_labels is None else [cl_in.core_hole_labels[i] for i in real_indices]
+        )
         base_rmt = None if cl_in.r_mt_angstrom is None else cl_in.r_mt_angstrom[real_indices].copy()
         base_chf = None if cl_in.core_hole_fraction is None else cl_in.core_hole_fraction[real_indices].copy()
     else:
@@ -999,11 +1033,21 @@ def add_empty_spheres(
         symbols=all_syms,
         positions_angstrom=all_pos,
         absorber_index=abs_new,
-        ionicity=np.concatenate([base_ion, np.zeros(m_es)]) if (base_ion is not None and m_es > 0) else base_ion,
-        charge_relaxation=np.concatenate([base_crelax, np.ones(m_es, dtype=np.int32)]) if (base_crelax is not None and m_es > 0) else base_crelax,
-        core_hole_labels=(list(base_holes) + [None] * m_es) if (base_holes is not None and m_es > 0) else base_holes,
-        r_mt_angstrom=np.concatenate([base_rmt, np.zeros(m_es)]) if (base_rmt is not None and m_es > 0) else base_rmt,
-        core_hole_fraction=np.concatenate([base_chf, np.ones(m_es)]) if (base_chf is not None and m_es > 0) else base_chf,
+        ionicity=np.concatenate([base_ion, np.zeros(m_es)])
+        if (base_ion is not None and m_es > 0)
+        else base_ion,
+        charge_relaxation=np.concatenate([base_crelax, np.ones(m_es, dtype=np.int32)])
+        if (base_crelax is not None and m_es > 0)
+        else base_crelax,
+        core_hole_labels=(list(base_holes) + [None] * m_es)
+        if (base_holes is not None and m_es > 0)
+        else base_holes,
+        r_mt_angstrom=np.concatenate([base_rmt, np.zeros(m_es)])
+        if (base_rmt is not None and m_es > 0)
+        else base_rmt,
+        core_hole_fraction=np.concatenate([base_chf, np.ones(m_es)])
+        if (base_chf is not None and m_es > 0)
+        else base_chf,
         overlap_override=ov_arr,
         z_surf_angstrom=cl_in.z_surf_angstrom,
         temperature_K=cl_in.temperature_K,

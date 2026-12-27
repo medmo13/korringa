@@ -77,7 +77,10 @@ class TestDocsAndCommunityInfraV017(unittest.TestCase):
             "api.md",
             "verification.md",
         }
-        self.assertTrue(expected_pages.issubset(set(nav_targets)), msg=f"Missing nav pages: {expected_pages - set(nav_targets)}")
+        self.assertTrue(
+            expected_pages.issubset(set(nav_targets)),
+            msg=f"Missing nav pages: {expected_pages - set(nav_targets)}",
+        )
         for rel_md in nav_targets:
             p = _REPO_ROOT / "docs" / rel_md
             self.assertTrue(p.is_file(), f"Missing docs page: {p}")
@@ -240,7 +243,9 @@ class TestTarisParityPolishAndHygieneV017(unittest.TestCase):
         mock_rad = SimpleNamespace(
             n0=3,
             l0=1,
-            e1=np.array([[0.035 + 0.01j, -0.085 + 0.02j], [0.045 + 0.01j, -0.075 + 0.02j]], dtype=np.complex128),
+            e1=np.array(
+                [[0.035 + 0.01j, -0.085 + 0.02j], [0.045 + 0.01j, -0.075 + 0.02j]], dtype=np.complex128
+            ),
             e1_so=e1_so,
         )
         mock_tm = SimpleNamespace(
@@ -341,7 +346,9 @@ class TestTarisParityPolishAndHygieneV017(unittest.TestCase):
             import taris  # type: ignore[import-not-found]
 
             cl = kp.cu_111(radius=3.0, core_level="3p", emitter_depth_layers=1, l_max=5)
-            calc = taris.Calculator(spectroscopy="PED", xc="hl", relativity="so", lmax_mode="imposed", imposed_lmax=5)
+            calc = taris.Calculator(
+                spectroscopy="PED", xc="hl", relativity="so", lmax_mode="imposed", imposed_lmax=5
+            )
             t_res = calc.calculate(cl.to_taris(), kinetic_energy=[150.0], level="3p")
             with tempfile.TemporaryDirectory() as tmpd:
                 bp = Path(tmpd) / "cu_so.npz"

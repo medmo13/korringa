@@ -226,9 +226,7 @@ class Species:
     l_max: int = -1
 
     def __post_init__(self) -> None:
-        z, sym, mass, debye, dens, val = element_info(
-            self.z_atomic if self.z_atomic > 0 else self.symbol
-        )
+        z, sym, mass, debye, dens, val = element_info(self.z_atomic if self.z_atomic > 0 else self.symbol)
         self.z_atomic = z
         self.symbol = sym
         if self.mass_amu <= 0.0:
@@ -425,11 +423,7 @@ def _carve_mask(
         allowed_rho2 = (float(radius) ** 2) * (
             1.0 - float(paraboloid_curvature) * dz_surf / max(depth_eff, 1e-9)
         )
-        return (
-            (z_rel <= z_surf + z_tol)
-            & (dz_surf <= depth_eff + z_tol)
-            & (rho2 <= allowed_rho2 + 1e-6)
-        )
+        return (z_rel <= z_surf + z_tol) & (dz_surf <= depth_eff + z_tol) & (rho2 <= allowed_rho2 + 1e-6)
     raise ValueError(f"Unknown carving shape {shape!r}; expected 'hemisphere' or 'paraboloid'")
 
 
@@ -498,9 +492,7 @@ class Cluster:
         self.V0_eV = float(V0_eV)
         self.temperature_K = float(temperature_K)
         # Optional cluster-level Debye temperature (e.g. from Taris v0.1.7 metadata).
-        self.debye_temp_K: Optional[float] = (
-            None if debye_temp_K is None else float(debye_temp_K)
-        )
+        self.debye_temp_K: Optional[float] = None if debye_temp_K is None else float(debye_temp_K)
         self.metadata = dict(metadata or {})
 
         if species is not None and species_ids is not None:
@@ -564,9 +556,7 @@ class Cluster:
         """
         new_pos = np.asarray(positions, dtype=np.float64)
         if new_pos.shape != (self.n_atoms, 3):
-            raise ValueError(
-                f"positions must have shape ({self.n_atoms}, 3), got {new_pos.shape}"
-            )
+            raise ValueError(f"positions must have shape ({self.n_atoms}, 3), got {new_pos.shape}")
         if not np.all(np.isfinite(new_pos)):
             raise ValueError("positions must contain only finite coordinates (no NaN or Inf)")
 
@@ -630,8 +620,12 @@ class Cluster:
                 l_core=self.emitter.l_core,
                 j_core=self.emitter.j_core,
                 screening=self.emitter.screening,
-                emitter_indices=None if self.emitter.emitter_indices is None else list(self.emitter.emitter_indices),
-                emitter_weights=None if self.emitter.emitter_weights is None else list(self.emitter.emitter_weights),
+                emitter_indices=None
+                if self.emitter.emitter_indices is None
+                else list(self.emitter.emitter_indices),
+                emitter_weights=None
+                if self.emitter.emitter_weights is None
+                else list(self.emitter.emitter_weights),
             ),
             atom_l_max=None if self.atom_l_max is None else self.atom_l_max.copy(),
             atom_u2_3d_A2=None if self.atom_u2_3d_A2 is None else self.atom_u2_3d_A2.copy(),
@@ -682,9 +676,7 @@ class Cluster:
         if z_atomic is not None:
             mask &= self.z_atomic == int(z_atomic)
         if z_range is not None:
-            mask &= (self.positions[:, 2] >= float(z_range[0])) & (
-                self.positions[:, 2] <= float(z_range[1])
-            )
+            mask &= (self.positions[:, 2] >= float(z_range[0])) & (self.positions[:, 2] <= float(z_range[1]))
         cand = np.where(mask)[0].astype(np.int32)
         if depth_layers is not None and cand.size > 0:
             groups = _group_indices_by_z(self.positions, cand, self.symbols, z_tol=z_tol)
@@ -796,7 +788,9 @@ class Cluster:
             "atom_u2_3d_A2": (
                 None if self.atom_u2_3d_A2 is None else [float(x) for x in self.atom_u2_3d_A2.tolist()]
             ),
-            "atom_r_mt_A": None if self.atom_r_mt_A is None else [float(x) for x in self.atom_r_mt_A.tolist()],
+            "atom_r_mt_A": None
+            if self.atom_r_mt_A is None
+            else [float(x) for x in self.atom_r_mt_A.tolist()],
             "metadata": _json_safe_crystal(self.metadata),
         }
 
@@ -1007,11 +1001,7 @@ class Cluster:
             holes = hole_list
         crelax = np.ones(n, dtype=np.int32) if charge_relaxation else np.zeros(n, dtype=np.int32)
         debye_out: Optional[float] = None
-        if (
-            self.debye_temp_K is not None
-            and math.isfinite(self.debye_temp_K)
-            and self.debye_temp_K > 0.0
-        ):
+        if self.debye_temp_K is not None and math.isfinite(self.debye_temp_K) and self.debye_temp_K > 0.0:
             debye_out = float(self.debye_temp_K)
         payload: Dict[str, Any] = {
             "symbols": list(self.symbols),
@@ -1217,7 +1207,9 @@ class Structure:
             [[float(x) for x in raw_lines[2 + i].split()[:3]] for i in range(3)],
             dtype=np.float64,
         )
-        scale = ((-scale_raw / abs(float(np.linalg.det(cell)))) ** (1.0 / 3.0)) if scale_raw < 0.0 else scale_raw
+        scale = (
+            ((-scale_raw / abs(float(np.linalg.det(cell)))) ** (1.0 / 3.0)) if scale_raw < 0.0 else scale_raw
+        )
         cell = cell * scale
 
         line5_toks = raw_lines[5].split()
@@ -1272,7 +1264,11 @@ class Structure:
         coords = pos_perm @ np.linalg.inv(cell) if direct else pos_perm
 
         lines = [comment, "1.0"] + [f"  {r[0]:16.10f}  {r[1]:16.10f}  {r[2]:16.10f}" for r in cell]
-        lines += [" ".join(ordered_syms), " ".join(str(c) for c in counts), "Direct" if direct else "Cartesian"]
+        lines += [
+            " ".join(ordered_syms),
+            " ".join(str(c) for c in counts),
+            "Direct" if direct else "Cartesian",
+        ]
         lines += [f"  {r[0]:16.10f}  {r[1]:16.10f}  {r[2]:16.10f}" for r in coords]
         text = "\n".join(lines) + "\n"
         if path is not None:
@@ -1310,7 +1306,11 @@ class Structure:
                     if not row or row.startswith("#"):
                         i += 1
                         continue
-                    if row.lower().startswith("loop_") or row.startswith("_") or row.lower().startswith("data_"):
+                    if (
+                        row.lower().startswith("loop_")
+                        or row.startswith("_")
+                        or row.lower().startswith("data_")
+                    ):
                         break
                     if is_sym:
                         cleaned = row.strip("'\" ")
@@ -1321,7 +1321,11 @@ class Structure:
                         toks = re.findall(r"'[^']*'|\"[^\"]*\"|\S+", row)
                         toks = [t.strip("'\"") for t in toks]
                         if len(toks) >= len(tags):
-                            sym_col = tags.index("_atom_site_type_symbol") if "_atom_site_type_symbol" in tags else tags.index("_atom_site_label")
+                            sym_col = (
+                                tags.index("_atom_site_type_symbol")
+                                if "_atom_site_type_symbol" in tags
+                                else tags.index("_atom_site_label")
+                            )
                             fx = _strip_uncert(toks[tags.index("_atom_site_fract_x")])
                             fy = _strip_uncert(toks[tags.index("_atom_site_fract_y")])
                             fz = _strip_uncert(toks[tags.index("_atom_site_fract_z")])
@@ -1410,9 +1414,7 @@ class Structure:
             "symbols": list(self.symbols),
             "cell": None if self.cell is None else self.cell.tolist(),
             "pbc": [bool(x) for x in self.pbc],
-            "species_overrides": {
-                str(k): sp.to_c_dict() for k, sp in self.species_overrides.items()
-            },
+            "species_overrides": {str(k): sp.to_c_dict() for k, sp in self.species_overrides.items()},
             "metadata": _json_safe_crystal(self.metadata),
         }
 
@@ -1506,7 +1508,14 @@ class Structure:
         shifts = ijk @ self.cell
         pos = (shifts[:, None, :] + self.positions[None, :, :]).reshape(-1, 3)
         syms = self.symbols * len(shifts)
-        return Structure(pos, syms, cell=None, pbc=(False, False, False), species_overrides=self.species_overrides, metadata=self.metadata)
+        return Structure(
+            pos,
+            syms,
+            cell=None,
+            pbc=(False, False, False),
+            species_overrides=self.species_overrides,
+            metadata=self.metadata,
+        )
 
     def select_emitters(
         self,
@@ -1523,9 +1532,7 @@ class Structure:
         if z_atomic is not None:
             mask &= self.z_atomic == int(z_atomic)
         if z_range is not None:
-            mask &= (self.positions[:, 2] >= float(z_range[0])) & (
-                self.positions[:, 2] <= float(z_range[1])
-            )
+            mask &= (self.positions[:, 2] >= float(z_range[0])) & (self.positions[:, 2] <= float(z_range[1]))
         cand = np.where(mask)[0].astype(np.int32)
         if depth_layers is not None and cand.size > 0:
             groups = _group_indices_by_z(self.positions, cand, self.symbols, z_tol=z_tol)
@@ -1638,8 +1645,14 @@ class Structure:
         z_top = float(np.max(st.positions[:, 2]) if z_surf is None else z_surf)
         em_pos = st.positions[em_idx].copy()
         keep = _carve_mask(
-            st.positions, em_pos, z_top, shape=shape, radius=float(radius),
-            depth=depth, paraboloid_curvature=float(paraboloid_curvature), z_tol=float(z_tol),
+            st.positions,
+            em_pos,
+            z_top,
+            shape=shape,
+            radius=float(radius),
+            depth=depth,
+            paraboloid_curvature=float(paraboloid_curvature),
+            z_tol=float(z_tol),
         )
         keep[em_idx] = True
         kept_indices = np.where(keep)[0]
@@ -1716,7 +1729,9 @@ def build_surface_cluster(
     z_tol: float = 0.02,
 ) -> Cluster:
     """Parametric crystal surface generator + hemisphere/paraboloid escape-cone carving."""
-    sp_syms = [element_info(species)[1]] if isinstance(species, str) else [element_info(s)[1] for s in species]
+    sp_syms = (
+        [element_info(species)[1]] if isinstance(species, str) else [element_info(s)[1] for s in species]
+    )
     key_name = "".join(sp_syms)
     if a is None:
         key = (structure_type.lower().strip(), key_name)
@@ -1748,9 +1763,7 @@ def build_surface_cluster(
     sym_arr = np.asarray(all_sym)
     below_levels = [float(lv) for lv in levels if lv <= surface_z + 1e-4]
     emit_levels = [
-        lv
-        for lv in below_levels
-        if np.any((np.abs(all_pos[:, 2] - lv) < 0.02) & (sym_arr == em_sym) & win)
+        lv for lv in below_levels if np.any((np.abs(all_pos[:, 2] - lv) < 0.02) & (sym_arr == em_sym) & win)
     ]
     if not emit_levels:
         raise ValueError(f"Could not find emitter plane for {em_sym} near surface")
@@ -1763,8 +1776,14 @@ def build_surface_cluster(
     z_surf = surface_z - emit_z
 
     keep = _carve_mask(
-        all_pos, np.zeros(3, dtype=np.float64), z_surf, shape=shape,
-        radius=float(radius), depth=depth, paraboloid_curvature=float(paraboloid_curvature), z_tol=float(z_tol),
+        all_pos,
+        np.zeros(3, dtype=np.float64),
+        z_surf,
+        shape=shape,
+        radius=float(radius),
+        depth=depth,
+        paraboloid_curvature=float(paraboloid_curvature),
+        z_tol=float(z_tol),
     )
     keep[em_global] = True
 
@@ -1812,71 +1831,163 @@ def build_surface_cluster(
 
 
 def cu_111(
-    radius: float = 6.2, core_level: str = "3p", emitter_depth_layers: int = 1,
-    shape: str = "hemisphere", depth: Optional[float] = None, paraboloid_curvature: float = 1.0,
-    l_max: int = 10, V0_eV: float = 10.5, temperature_K: float = 300.0, a: float = 3.615,
+    radius: float = 6.2,
+    core_level: str = "3p",
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 10.5,
+    temperature_K: float = 300.0,
+    a: float = 3.615,
 ) -> Cluster:
     return build_surface_cluster(
-        "fcc", "Cu", (1, 1, 1), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_depth_layers=emitter_depth_layers,
-        core_level=core_level, l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K,
+        "fcc",
+        "Cu",
+        (1, 1, 1),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
     )
 
 
 def cu_001(
-    radius: float = 6.2, core_level: str = "3p", emitter_depth_layers: int = 1,
-    shape: str = "hemisphere", depth: Optional[float] = None, paraboloid_curvature: float = 1.0,
-    l_max: int = 10, V0_eV: float = 10.5, temperature_K: float = 300.0, a: float = 3.615,
+    radius: float = 6.2,
+    core_level: str = "3p",
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 10.5,
+    temperature_K: float = 300.0,
+    a: float = 3.615,
 ) -> Cluster:
     return build_surface_cluster(
-        "fcc", "Cu", (0, 0, 1), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_depth_layers=emitter_depth_layers,
-        core_level=core_level, l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K,
+        "fcc",
+        "Cu",
+        (0, 0, 1),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
     )
 
 
 def ag_111(
-    radius: float = 6.8, core_level: str = "3d", emitter_depth_layers: int = 1,
-    shape: str = "hemisphere", depth: Optional[float] = None, paraboloid_curvature: float = 1.0,
-    l_max: int = 10, V0_eV: float = 10.5, temperature_K: float = 300.0, a: float = 4.085,
+    radius: float = 6.8,
+    core_level: str = "3d",
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 10.5,
+    temperature_K: float = 300.0,
+    a: float = 4.085,
 ) -> Cluster:
     return build_surface_cluster(
-        "fcc", "Ag", (1, 1, 1), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_depth_layers=emitter_depth_layers,
-        core_level=core_level, l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K,
+        "fcc",
+        "Ag",
+        (1, 1, 1),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
     )
 
 
 def w_110(
-    radius: float = 6.2, core_level: str = "4f", emitter_depth_layers: int = 1,
-    shape: str = "hemisphere", depth: Optional[float] = None, paraboloid_curvature: float = 1.0,
-    l_max: int = 10, V0_eV: float = 12.0, temperature_K: float = 300.0, a: float = 3.165,
+    radius: float = 6.2,
+    core_level: str = "4f",
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 12.0,
+    temperature_K: float = 300.0,
+    a: float = 3.165,
 ) -> Cluster:
     return build_surface_cluster(
-        "bcc", "W", (1, 1, 0), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_depth_layers=emitter_depth_layers,
-        core_level=core_level, l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K,
+        "bcc",
+        "W",
+        (1, 1, 0),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
     )
 
 
 def si_001(
-    radius: float = 8.2, core_level: str = "2p", emitter_depth_layers: int = 1,
-    shape: str = "hemisphere", depth: Optional[float] = None, paraboloid_curvature: float = 1.0,
-    l_max: int = 10, V0_eV: float = 10.0, temperature_K: float = 300.0, a: float = 5.431,
+    radius: float = 8.2,
+    core_level: str = "2p",
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 10.0,
+    temperature_K: float = 300.0,
+    a: float = 5.431,
 ) -> Cluster:
     return build_surface_cluster(
-        "diamond", "Si", (0, 0, 1), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_depth_layers=emitter_depth_layers,
-        core_level=core_level, l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K,
+        "diamond",
+        "Si",
+        (0, 0, 1),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
         species_overrides={"Si": Species("Si", bandgap_eV=1.12)},
     )
 
 
 def mgo_001(
-    radius: float = 6.0, emitter_symbol: str = "O", core_level: Optional[str] = None,
-    emitter_depth_layers: int = 1, shape: str = "hemisphere", depth: Optional[float] = None,
-    paraboloid_curvature: float = 1.0, l_max: int = 10, V0_eV: float = 11.0,
-    temperature_K: float = 300.0, a: float = 4.212,
+    radius: float = 6.0,
+    emitter_symbol: str = "O",
+    core_level: Optional[str] = None,
+    emitter_depth_layers: int = 1,
+    shape: str = "hemisphere",
+    depth: Optional[float] = None,
+    paraboloid_curvature: float = 1.0,
+    l_max: int = 10,
+    V0_eV: float = 11.0,
+    temperature_K: float = 300.0,
+    a: float = 4.212,
 ) -> Cluster:
     em_sym = element_info(emitter_symbol)[1]
     if core_level is None:
@@ -1886,10 +1997,21 @@ def mgo_001(
         "O": Species("O", debye_temp_K=750.0, density_g_cm3=3.58, n_valence=8.0, bandgap_eV=7.8),
     }
     return build_surface_cluster(
-        "rocksalt", ["Mg", "O"], (0, 0, 1), a=a, radius=radius, depth=depth, shape=shape,
-        paraboloid_curvature=paraboloid_curvature, emitter_symbol=em_sym,
-        emitter_depth_layers=emitter_depth_layers, core_level=core_level,
-        l_max=l_max, V0_eV=V0_eV, temperature_K=temperature_K, species_overrides=overrides,
+        "rocksalt",
+        ["Mg", "O"],
+        (0, 0, 1),
+        a=a,
+        radius=radius,
+        depth=depth,
+        shape=shape,
+        paraboloid_curvature=paraboloid_curvature,
+        emitter_symbol=em_sym,
+        emitter_depth_layers=emitter_depth_layers,
+        core_level=core_level,
+        l_max=l_max,
+        V0_eV=V0_eV,
+        temperature_K=temperature_K,
+        species_overrides=overrides,
     )
 
 

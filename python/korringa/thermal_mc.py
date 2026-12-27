@@ -59,6 +59,7 @@ def _require_c_ext() -> Any:
             "Run `make` inside korringa/ to compile it."
         ) from exc
 
+
 # Physical constants consistent with include/korringa/types.hpp and potential.cpp
 _KPREF_3D = 436.5758405
 _KPREF_1D = _KPREF_3D / 3.0  # 145.525280167 A^2 * K * amu
@@ -66,27 +67,43 @@ _K_QD_CONST = 35.661689056  # 6 * pi^2 * N_A * 1e-24
 
 _GL16_NODES = np.array(
     [
-        -0.989400934991649932596, -0.944575023073232576078,
-        -0.865631202387831743880, -0.755404408355003033895,
-        -0.617876244402643748447, -0.458016777657227386342,
-        -0.281603550779258913230, -0.095012509837637440185,
-         0.095012509837637440185,  0.281603550779258913230,
-         0.458016777657227386342,  0.617876244402643748447,
-         0.755404408355003033895,  0.865631202387831743880,
-         0.944575023073232576078,  0.989400934991649932596,
+        -0.989400934991649932596,
+        -0.944575023073232576078,
+        -0.865631202387831743880,
+        -0.755404408355003033895,
+        -0.617876244402643748447,
+        -0.458016777657227386342,
+        -0.281603550779258913230,
+        -0.095012509837637440185,
+        0.095012509837637440185,
+        0.281603550779258913230,
+        0.458016777657227386342,
+        0.617876244402643748447,
+        0.755404408355003033895,
+        0.865631202387831743880,
+        0.944575023073232576078,
+        0.989400934991649932596,
     ],
     dtype=np.float64,
 )
 _GL16_WEIGHTS = np.array(
     [
-        0.027152459411754094852, 0.062253523938647892863,
-        0.095158511682492784810, 0.124628971255533872052,
-        0.149595988816576732081, 0.169156519395002538189,
-        0.182603415044923588867, 0.189450610455068496285,
-        0.189450610455068496285, 0.182603415044923588867,
-        0.169156519395002538189, 0.149595988816576732081,
-        0.124628971255533872052, 0.095158511682492784810,
-        0.062253523938647892863, 0.027152459411754094852,
+        0.027152459411754094852,
+        0.062253523938647892863,
+        0.095158511682492784810,
+        0.124628971255533872052,
+        0.149595988816576732081,
+        0.169156519395002538189,
+        0.182603415044923588867,
+        0.189450610455068496285,
+        0.189450610455068496285,
+        0.182603415044923588867,
+        0.169156519395002538189,
+        0.149595988816576732081,
+        0.124628971255533872052,
+        0.095158511682492784810,
+        0.062253523938647892863,
+        0.027152459411754094852,
     ],
     dtype=np.float64,
 )
@@ -104,7 +121,7 @@ class MonteCarloThermalConfig:
     surface_debye_ratio: float = 0.7071067811865475
     surface_decay_length_A: float = 2.5
     surface_normal_ratio: float = 1.4  # Out-of-plane / in-plane variance ratio at z = z_surf
-    antithetic: bool = True            # Pair +du and -du to halve variance of symmetric observables
+    antithetic: bool = True  # Pair +du and -du to halve variance of symmetric observables
 
 
 @dataclass
@@ -202,7 +219,7 @@ def _debye_pair_correlation_matrix(
 
     # Evaluate Bochner pair-correlation integral int_0^1 x * [0.5*zpm + n(x)] * j0(qD*R*x) dx
     u = qD_R[..., None] * x_q[None, None, :]
-    sinc_u = np.where(u < 1e-4, 1.0 - (u * u) / 6.0 + (u ** 4) / 120.0, np.sin(u) / np.where(u >= 1e-4, u, 1.0))
+    sinc_u = np.where(u < 1e-4, 1.0 - (u * u) / 6.0 + (u**4) / 120.0, np.sin(u) / np.where(u >= 1e-4, u, 1.0))
 
     if T > 1e-8:
         arg = x_q[None, None, :] * t_eff[..., None] / T
@@ -327,7 +344,11 @@ def _resolve_domain_matrices(
             if np.max(np.abs(mats[d].T @ mats[d] - np.eye(3))) > 1e-6:
                 raise ValueError(f"domain_rotations[{d}] is not an orthogonal 3x3 matrix")
         return mats
-    if len(rotations_deg) > 1 or len(mirrors_deg) > 0 or (len(rotations_deg) == 1 and abs(rotations_deg[0]) > 1e-9):
+    if (
+        len(rotations_deg) > 1
+        or len(mirrors_deg) > 0
+        or (len(rotations_deg) == 1 and abs(rotations_deg[0]) > 1e-9)
+    ):
         return symmetry_rotations_from_rotations_mirrors(rotations_deg, mirrors_deg)
     return None
 
@@ -465,7 +486,9 @@ def run_mc_frozen_phonon(
     dom_w = None if domain_weights is None else list(domain_weights)
     dom_mats = _resolve_domain_matrices(domain_rotations, rots, mirs)
 
-    can_post_interp = dom_mats is not None and dom_w is None and _can_post_interpolate_domains(th_flat, ph_flat)
+    can_post_interp = (
+        dom_mats is not None and dom_w is None and _can_post_interpolate_domains(th_flat, ph_flat)
+    )
     use_post_interp_cpp = can_post_interp and hasattr(_c, "apply_domain_average")
     use_post_interp_py = can_post_interp and not use_post_interp_cpp
 

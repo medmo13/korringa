@@ -137,30 +137,34 @@ def extract_descriptors(
         mean_imfp = float(np.mean(finite_imfp)) if finite_imfp.size else 100.0
         mean_lmax = float(np.mean([tm.table[ie][abs_p].lmax_used for ie in range(tm.n_energies)]))
 
-        feats.extend([
-            r_mt_angs,
-            r_ws_angs,
-            float(mt.v_cons_ry),
-            float(mt.rho_int),
-            float(mt.rs_int),
-            float(mt.ef_tr_ry),
-            float(mt.n_prototypes),
-            mean_imfp,
-            mean_lmax,
-            r_mt_angs / max(0.5, mean_imfp),
-        ])
-        names.extend([
-            "abs_r_mt_angs",
-            "abs_r_ws_angs",
-            "v_cons_ry",
-            "rho_int",
-            "rs_int",
-            "ef_tr_ry",
-            "n_prototypes",
-            "imfp_mean_angs",
-            "lmax_mean",
-            "optical_depth_rmt_over_imfp",
-        ])
+        feats.extend(
+            [
+                r_mt_angs,
+                r_ws_angs,
+                float(mt.v_cons_ry),
+                float(mt.rho_int),
+                float(mt.rs_int),
+                float(mt.ef_tr_ry),
+                float(mt.n_prototypes),
+                mean_imfp,
+                mean_lmax,
+                r_mt_angs / max(0.5, mean_imfp),
+            ]
+        )
+        names.extend(
+            [
+                "abs_r_mt_angs",
+                "abs_r_ws_angs",
+                "v_cons_ry",
+                "rho_int",
+                "rs_int",
+                "ef_tr_ry",
+                "n_prototypes",
+                "imfp_mean_angs",
+                "lmax_mean",
+                "optical_depth_rmt_over_imfp",
+            ]
+        )
 
         for l in range(int(max_l_moments) + 1):
             mags = [
@@ -177,14 +181,24 @@ def extract_descriptors(
                 else 0.0
                 for ie in range(tm.n_energies)
             ]
-            feats.extend([float(np.mean(mags)), float(np.max(mags)), float(np.mean(dres)), float(np.mean(so_diffs))])
+            feats.extend(
+                [float(np.mean(mags)), float(np.max(mags)), float(np.mean(dres)), float(np.mean(so_diffs))]
+            )
             names.extend([f"t_mag_mean_l{l}", f"t_mag_max_l{l}", f"delta_re_mean_l{l}", f"so_diff_mean_l{l}"])
 
         rad = getattr(result, "radial", None)
         if rad is not None:
             e1_mags = np.mean(np.abs(rad.e1), axis=0)
             e2_mags = np.mean(np.abs(rad.e2), axis=0)
-            feats.extend([float(e1_mags[0]), float(e1_mags[1]), float(e2_mags[0]), float(e2_mags[2]), float(getattr(rad, "s02", 1.0))])
+            feats.extend(
+                [
+                    float(e1_mags[0]),
+                    float(e1_mags[1]),
+                    float(e2_mags[0]),
+                    float(e2_mags[2]),
+                    float(getattr(rad, "s02", 1.0)),
+                ]
+            )
             names.extend(["e1_minus_mean", "e1_plus_mean", "e2_minus_mean", "e2_plus_mean", "s02"])
 
     vec = np.array(feats, dtype=np.float64)

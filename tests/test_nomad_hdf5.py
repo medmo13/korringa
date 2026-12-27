@@ -220,7 +220,9 @@ def test_hdf5_round_trip_and_nexus_layout(tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded["ml_descriptors"]["feature_vector"], [12.0, 2.556])
 
 
-def test_hdf5_atomic_write_leaves_no_temp_and_preserves_old(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hdf5_atomic_write_leaves_no_temp_and_preserves_old(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("h5py")
     h5_path = tmp_path / "atomic.h5"
     res = _sample_result()
@@ -445,13 +447,15 @@ def test_upload_nomad_bundle_dry_run_and_mocked_http(
             return False
 
     def _fake_urlopen(req, timeout=60.0):
-        calls.append({
-            "url": req.full_url,
-            "method": req.get_method(),
-            "auth": req.get_header("Authorization"),
-            "data_len": len(req.data or b""),
-            "timeout": timeout,
-        })
+        calls.append(
+            {
+                "url": req.full_url,
+                "method": req.get_method(),
+                "auth": req.get_header("Authorization"),
+                "data_len": len(req.data or b""),
+                "timeout": timeout,
+            }
+        )
         if req.full_url.endswith("/action/publish"):
             return _FakeResp(json.dumps({"data": {"published": True}}).encode("utf-8"))
         return _FakeResp(

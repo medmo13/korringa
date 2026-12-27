@@ -33,11 +33,28 @@ PRESET_NAMES: tuple[str, ...] = (
     "Custom JSON/Cluster",
 )
 
-TARIS_CRYSTALS: tuple[str, ...] = ("auto", "fcc", "bcc", "hcp", "diamond", "zincblende", "rocksalt", "sc", "wurtzite")
+TARIS_CRYSTALS: tuple[str, ...] = (
+    "auto",
+    "fcc",
+    "bcc",
+    "hcp",
+    "diamond",
+    "zincblende",
+    "rocksalt",
+    "sc",
+    "wurtzite",
+)
 POTENTIAL_BACKENDS: tuple[str, ...] = ("taris", "builtin")
 RELATIVITY_MODES: tuple[str, ...] = ("scalar", "nonrel")
 MT_RULES: tuple[str, ...] = ("norman", "touching", "afolp", "norman_charge")
-MOD_OP_KINDS: tuple[str, ...] = ("adsorbate", "vacancy", "substitutional", "relax_layer", "interstitial", "voronoi_es")
+MOD_OP_KINDS: tuple[str, ...] = (
+    "adsorbate",
+    "vacancy",
+    "substitutional",
+    "relax_layer",
+    "interstitial",
+    "voronoi_es",
+)
 ADSORBATE_SITES: tuple[str, ...] = ("ontop", "bridge", "hollow", "fcc", "hcp")
 BEAMLINE_KINDS: tuple[str, ...] = ("fixed_linear", "goniometer_linear", "unpolarized", "circular")
 
@@ -196,7 +213,11 @@ def build_cluster(state: TUIState) -> Cluster:
 
 
 def _parse_facet_tuple(raw: str) -> tuple[int, int, int]:
-    parts = [p.strip() for p in str(raw).replace("(", "").replace(")", "").replace(" ", ",").split(",") if p.strip()]
+    parts = [
+        p.strip()
+        for p in str(raw).replace("(", "").replace(")", "").replace(" ", ",").split(",")
+        if p.strip()
+    ]
     if len(parts) == 1 and len(parts[0]) == 3 and parts[0].lstrip("-").isdigit():
         return (int(parts[0][0]), int(parts[0][1]), int(parts[0][2]))
     if len(parts) != 3:
@@ -221,13 +242,23 @@ def _build_beamline(state: TUIState) -> Any:
 
     kind = str(state.beamline_kind).strip().lower()
     if kind == "unpolarized":
-        return UnpolarizedBeam(light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg), fixed_crystal=False)
+        return UnpolarizedBeam(
+            light_theta_deg=float(state.pol_theta_deg),
+            light_phi_deg=float(state.pol_phi_deg),
+            fixed_crystal=False,
+        )
     if kind == "goniometer_linear":
-        return GoniometerLinearPol(light_theta_deg=-float(state.beta_deg), light_phi_deg=float(state.pol_phi_deg))
+        return GoniometerLinearPol(
+            light_theta_deg=-float(state.beta_deg), light_phi_deg=float(state.pol_phi_deg)
+        )
     if kind == "circular":
         hel = -1 if int(state.helicity) < 0 else 1
-        return CircularBeam(helicity=hel, light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg))
-    return FixedLinearPol(pol_theta_deg=float(state.pol_theta_deg), pol_phi_deg=float(state.pol_phi_deg), fixed_crystal=True)
+        return CircularBeam(
+            helicity=hel, light_theta_deg=float(state.pol_theta_deg), light_phi_deg=float(state.pol_phi_deg)
+        )
+    return FixedLinearPol(
+        pol_theta_deg=float(state.pol_theta_deg), pol_phi_deg=float(state.pol_phi_deg), fixed_crystal=True
+    )
 
 
 def state_to_job(state: TUIState) -> Any:
@@ -339,7 +370,11 @@ def state_to_job(state: TUIState) -> Any:
     elif sc == "energy":
         probe = ProbeSpec.energy(
             core_level=state.core_level.strip() or "3p",
-            energies=(max(5.0, float(state.e_min_eV)), max(float(state.e_min_eV) + 5.0, float(state.e_max_eV)), max(1.0, float(state.e_step_eV))),
+            energies=(
+                max(5.0, float(state.e_min_eV)),
+                max(float(state.e_min_eV) + 5.0, float(state.e_max_eV)),
+                max(1.0, float(state.e_step_eV)),
+            ),
             theta_deg=float(state.theta_min_deg),
             phi_deg=float(state.phi_deg),
             beamline=bl,
@@ -348,7 +383,11 @@ def state_to_job(state: TUIState) -> Any:
         probe = ProbeSpec.polar(
             core_level=state.core_level.strip() or "3p",
             energy_eV=float(state.energy_eV),
-            theta=(float(state.theta_min_deg), float(state.theta_max_deg), max(0.5, float(state.theta_step_deg))),
+            theta=(
+                float(state.theta_min_deg),
+                float(state.theta_max_deg),
+                max(0.5, float(state.theta_step_deg)),
+            ),
             phi_deg=float(state.phi_deg),
             beamline=bl,
         )
@@ -374,7 +413,13 @@ def state_to_job(state: TUIState) -> Any:
         "block_pcocr": "Block_PCOCR",
         "block_pcocr_startree": "Block_PCOCR_StarTree",
     }
-    prop_map = {"auto": "Auto", "pair_rtr": "PairRTR", "shell_gemm": "ShellGEMM", "fmm": "FmmOctree", "edgedp": "EdgeDP"}
+    prop_map = {
+        "auto": "Auto",
+        "pair_rtr": "PairRTR",
+        "shell_gemm": "ShellGEMM",
+        "fmm": "FmmOctree",
+        "edgedp": "EdgeDP",
+    }
     form_map = {"auto": "Auto", "forward": "Forward", "reciprocity": "Reciprocity"}
     dev_map = {"auto": "Auto", "cpu": "CPU", "cuda": "GPU"}
     prec_map = {"mixed": "MixedFP32_FP64", "fp64": "FP64", "fp32": "FP32"}
@@ -511,10 +556,9 @@ def compute_taris_phase_preview(
         # Lightweight analytic Born-screened preview fallback so TUI stays responsive
         k = np.sqrt(np.maximum(energies, 1.0) / RY_TO_EV)
         z_eff = max(1.0, float(em_z)) ** 0.45
-        deltas = np.column_stack([
-            np.arctan2(z_eff / (1.0 + 0.35 * (l + 1) * k), 1.0 + 0.15 * l * k)
-            for l in range(4)
-        ])
+        deltas = np.column_stack(
+            [np.arctan2(z_eff / (1.0 + 0.35 * (l + 1) * k), 1.0 + 0.15 * l * k) for l in range(4)]
+        )
         mt_summary = f"analytic fallback ({type(exc).__name__})"
         source = f"analytic preview (Z={em_z})"
     return {
@@ -563,16 +607,15 @@ def run_bo_empty_spheres(
         n_iter=use_iter,
     )
     best_t = bo.best_cluster
-    best_syms = [
-        "X" if int(z) == 0 else str(sym)
-        for sym, z in zip(best_t.symbols, best_t.atomic_numbers)
-    ]
+    best_syms = ["X" if int(z) == 0 else str(sym) for sym, z in zip(best_t.symbols, best_t.atomic_numbers)]
     n_es = sum(1 for z in best_t.atomic_numbers if int(z) == 0)
     prev_meta = dict(getattr(cl, "metadata", None) or {})
     base_name = str(prev_meta.get("name") or state.preset).split("+BO(")[0]
     prev_meta["name"] = f"{base_name}+BO({n_es}ES)"
     prev_meta["bo_n_es"] = int(n_es)
-    core_lvl = str(getattr(getattr(cl, "emitter", None), "core_level", None) or state.core_level.strip() or "3p")
+    core_lvl = str(
+        getattr(getattr(cl, "emitter", None), "core_level", None) or state.core_level.strip() or "3p"
+    )
     new_cl = Cluster(
         positions=np.asarray(best_t.positions_angstrom, dtype=np.float64),
         symbols=best_syms,
@@ -591,10 +634,7 @@ def run_bo_empty_spheres(
     emt_b = bm.get("interstitial_std_ev")
     emt_o = om.get("interstitial_std_ev")
     has_emt = (
-        emt_b is not None
-        and emt_o is not None
-        and np.isfinite(float(emt_b))
-        and np.isfinite(float(emt_o))
+        emt_b is not None and emt_o is not None and np.isfinite(float(emt_b)) and np.isfinite(float(emt_o))
     )
     emt_b_f = float(emt_b) if (has_emt and emt_b is not None) else float("nan")
     emt_o_f = float(emt_o) if (has_emt and emt_o is not None) else float("nan")
@@ -737,7 +777,9 @@ def estimate_vram_and_memory(
     elif method in ("cbs", "edgedp", "outward_sweep"):
         est_mib = max(8.0, (6.0 * n_unknowns * bytes_per_c) / mib + tmat_mib)
     else:
-        est_mib = max(8.0, iterative_mib if n_unknowns > 2500 else min(dense_mib * 1.15 + tmat_mib, iterative_mib * 1.6))
+        est_mib = max(
+            8.0, iterative_mib if n_unknowns > 2500 else min(dense_mib * 1.15 + tmat_mib, iterative_mib * 1.6)
+        )
 
     vram_total = gpu["vram_total_mib"]
     vram_free = gpu["vram_free_mib"]
@@ -753,7 +795,9 @@ def estimate_vram_and_memory(
         recommendation = "Fits comfortably in memory."
     elif ratio <= 0.95:
         status = "warning"
-        warning = f"Near memory limit ({est_mib:.1f} MiB vs {budget_mib:.1f} MiB usable of {vram_total:.2f} MiB)."
+        warning = (
+            f"Near memory limit ({est_mib:.1f} MiB vs {budget_mib:.1f} MiB usable of {vram_total:.2f} MiB)."
+        )
         recommendation = "Consider precision='mixed', method='fgmres_p3_ord2', or lower l_max."
     else:
         status = "exceeds"
@@ -787,11 +831,17 @@ def run_simulation(
     """Execute the configured scan once via the single unified ``kg.Job`` execution path."""
     job = state_to_job(state)
     t0 = time.perf_counter()
-    if cluster is not None and not state.mod_ops and state.preset not in ("Taris Slab (hkl)", "File → Cleave (hkl)"):
+    if (
+        cluster is not None
+        and not state.mod_ops
+        and state.preset not in ("Taris Slab (hkl)", "File → Cleave (hkl)")
+    ):
         from korringa.verify import verify_cluster, AttenuationOwner
         from korringa.workflow import Sample, Engine, run_workflow
 
-        vc = verify_cluster(cluster, allow_above_surface=True, attenuation_owner=AttenuationOwner.ENGINE_INTERNAL)
+        vc = verify_cluster(
+            cluster, allow_above_surface=True, attenuation_owner=AttenuationOwner.ENGINE_INTERNAL
+        )
         sample_wf = Sample(
             structure=vc.cluster,
             emitter_indices=[int(vc.cluster.emitter_index)],
@@ -892,11 +942,19 @@ def load_result_file(path: Union[str, Path]) -> dict[str, Any]:
         with np.load(p, allow_pickle=False) as z:
             return {
                 "scan_type": str(z["scan_type"].item()) if "scan_type" in z else "custom",
-                "energies_eV": np.asarray(z["energies_eV"], dtype=np.float64) if "energies_eV" in z else np.array([]),
-                "theta_deg": np.asarray(z["theta_deg"], dtype=np.float64) if "theta_deg" in z else np.array([]),
+                "energies_eV": np.asarray(z["energies_eV"], dtype=np.float64)
+                if "energies_eV" in z
+                else np.array([]),
+                "theta_deg": np.asarray(z["theta_deg"], dtype=np.float64)
+                if "theta_deg" in z
+                else np.array([]),
                 "phi_deg": np.asarray(z["phi_deg"], dtype=np.float64) if "phi_deg" in z else np.array([]),
-                "intensity": np.asarray(z["intensity"], dtype=np.float64) if "intensity" in z else np.array([]),
-                "intensity_direct": np.asarray(z["intensity_direct"], dtype=np.float64) if "intensity_direct" in z else np.array([]),
+                "intensity": np.asarray(z["intensity"], dtype=np.float64)
+                if "intensity" in z
+                else np.array([]),
+                "intensity_direct": np.asarray(z["intensity_direct"], dtype=np.float64)
+                if "intensity_direct" in z
+                else np.array([]),
                 "chi": np.asarray(z["chi"], dtype=np.float64) if "chi" in z else np.array([]),
                 "timings": [],
                 "method_used": "loaded_npz",

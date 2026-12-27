@@ -13,24 +13,27 @@ from typing import Any, Dict, Mapping, Optional, Tuple, Union
 import numpy as np
 
 KORRINGA_CONFIG_SCHEMA = "korringa.config/v0.5.0"
-_SUPPORTED_CONFIG_SCHEMAS = frozenset({
-    "korringa.config/v0.1.4",
-    "korringa.config/v0.1.5",
-    "korringa.config/v0.1.6",
-    "korringa.config/v0.1.7",
-    "korringa.config/v0.2.0",
-    "korringa.config/v0.2.1",
-    "korringa.config/v0.2.2",
-    "korringa.config/v0.3.0",
-    "korringa.config/v0.3.1",
-    "korringa.config/v0.3.2",
-    KORRINGA_CONFIG_SCHEMA,
-})
+_SUPPORTED_CONFIG_SCHEMAS = frozenset(
+    {
+        "korringa.config/v0.1.4",
+        "korringa.config/v0.1.5",
+        "korringa.config/v0.1.6",
+        "korringa.config/v0.1.7",
+        "korringa.config/v0.2.0",
+        "korringa.config/v0.2.1",
+        "korringa.config/v0.2.2",
+        "korringa.config/v0.3.0",
+        "korringa.config/v0.3.1",
+        "korringa.config/v0.3.2",
+        KORRINGA_CONFIG_SCHEMA,
+    }
+)
 
 
 # ---------------------------------------------------------------------------
 # Configuration Dataclasses (1:1 mapping to C++ include/korringa/*.hpp)
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class PotentialConfig:
@@ -226,68 +229,181 @@ class PostConfig:
 # JSON-Schema Validation Tables (matching pybind_capi.cpp norm_enum_token)
 # ---------------------------------------------------------------------------
 
+
 def _norm_token(value: str) -> str:
     return "".join(ch.lower() for ch in value if ch not in ("_", "-") and not ch.isspace())
 
 
 _ENUM_VALUES: Dict[str, frozenset[str]] = {
-    "xc_model": frozenset({
-        "hedinlundqvistreal", "hlreal", "hedinlundqvistcomplex", "hlcomplex", "hl",
-        "xalpha", "slaterlda", "slater", "lda",
-    }),
+    "xc_model": frozenset(
+        {
+            "hedinlundqvistreal",
+            "hlreal",
+            "hedinlundqvistcomplex",
+            "hlcomplex",
+            "hl",
+            "xalpha",
+            "slaterlda",
+            "slater",
+            "lda",
+        }
+    ),
     "mt_rule": frozenset({"norman", "touching", "fixed"}),
     "imfp_model": frozenset({"fixed", "const", "tpp2m", "tpp", "seahdench", "seah", "hedinlundqvist", "hl"}),
-    "v0_model": frozenset({"constant", "const", "hedinlundqvistdynamic", "hldynamic", "dynamic", "hl", "dftprojected", "dft"}),
-    "emitter_screening": frozenset({"neutral", "none", "gs", "zplusone", "z+1", "zplus1", "slatertransition", "slater", "transition"}),
-    "thermal_model": frozenset({
-        "static", "frozen", "none", "brouderdebye", "debye", "brouder",
-        "broudereinstein", "einstein", "surfacedebyebrouder", "surfacedebye", "surface",
-        "correlateddebyeedge", "correlateddebye", "cdw", "beniplatzman",
-    }),
+    "v0_model": frozenset(
+        {"constant", "const", "hedinlundqvistdynamic", "hldynamic", "dynamic", "hl", "dftprojected", "dft"}
+    ),
+    "emitter_screening": frozenset(
+        {"neutral", "none", "gs", "zplusone", "z+1", "zplus1", "slatertransition", "slater", "transition"}
+    ),
+    "thermal_model": frozenset(
+        {
+            "static",
+            "frozen",
+            "none",
+            "brouderdebye",
+            "debye",
+            "brouder",
+            "broudereinstein",
+            "einstein",
+            "surfacedebyebrouder",
+            "surfacedebye",
+            "surface",
+            "correlateddebyeedge",
+            "correlateddebye",
+            "cdw",
+            "beniplatzman",
+        }
+    ),
     "device": frozenset({"auto", "cpu", "gpu", "cuda"}),
-    "propagator_mode": frozenset({
-        "auto", "pairrtr", "rtr", "shellgemm", "gemm", "shell",
-        "fmmoctree", "fmm", "edgedp", "ra", "rehralbers", "rehraibers",
-    }),
-    "precision": frozenset({
-        "fp64", "f64", "double", "64", "fp32", "f32", "float", "32",
-        "mixedfp32fp64", "mixed", "fp32fp64", "fp16fp64", "fp16",
-    }),
+    "propagator_mode": frozenset(
+        {
+            "auto",
+            "pairrtr",
+            "rtr",
+            "shellgemm",
+            "gemm",
+            "shell",
+            "fmmoctree",
+            "fmm",
+            "edgedp",
+            "ra",
+            "rehralbers",
+            "rehraibers",
+        }
+    ),
+    "precision": frozenset(
+        {
+            "fp64",
+            "f64",
+            "double",
+            "64",
+            "fp32",
+            "f32",
+            "float",
+            "32",
+            "mixedfp32fp64",
+            "mixed",
+            "fp32fp64",
+            "fp16fp64",
+            "fp16",
+        }
+    ),
     "formulation": frozenset({"auto", "forward", "fwd", "reciprocity", "recip", "adjoint"}),
-    "solver_method": frozenset({
-        "auto", "singlescattering", "ss", "denselu", "lu", "denselufp16", "lufp16", "fp16",
-        "fgmresp3ord2", "p3ord2", "fgmresp3", "gmresp3", "p3", "fgmres", "gmres",
-        "fgmresp2core", "p2core", "fgmresp2", "gmresp2", "p2", "cbs", "born", "edgedp",
-        "symldl", "ldl", "cocg", "bicgstabtree", "bicgstab", "fgmrestree", "gmrestree",
-        "fgmrespmultigrid", "pmultigrid", "pmg", "outwardsweep", "sweep",
-        "fgmressweep", "gmressweep", "renormseriesomega", "omegaseries", "renormomega",
-        "edgedpdag", "dag",
-        "blockpcocr", "pcocr", "blockpcocrpair2", "blockpcocrpair4",
-        "blockpcocrstartree", "pcocrstartree", "startree",
-    }),
-    "pol_mode": frozenset({
-        "fixedlinear", "fixed", "linear", "goniometerlinear", "goniometer",
-        "unpolarized", "unpol", "circularplus", "rcp", "plus", "circ+",
-        "circularminus", "lcp", "minus", "circ-",
-    }),
-    "barrier_model": frozenset({"sharpsnell", "sharp", "snell", "smoothdft", "dft", "jenningsimage", "jennings"}),
+    "solver_method": frozenset(
+        {
+            "auto",
+            "singlescattering",
+            "ss",
+            "denselu",
+            "lu",
+            "denselufp16",
+            "lufp16",
+            "fp16",
+            "fgmresp3ord2",
+            "p3ord2",
+            "fgmresp3",
+            "gmresp3",
+            "p3",
+            "fgmres",
+            "gmres",
+            "fgmresp2core",
+            "p2core",
+            "fgmresp2",
+            "gmresp2",
+            "p2",
+            "cbs",
+            "born",
+            "edgedp",
+            "symldl",
+            "ldl",
+            "cocg",
+            "bicgstabtree",
+            "bicgstab",
+            "fgmrestree",
+            "gmrestree",
+            "fgmrespmultigrid",
+            "pmultigrid",
+            "pmg",
+            "outwardsweep",
+            "sweep",
+            "fgmressweep",
+            "gmressweep",
+            "renormseriesomega",
+            "omegaseries",
+            "renormomega",
+            "edgedpdag",
+            "dag",
+            "blockpcocr",
+            "pcocr",
+            "blockpcocrpair2",
+            "blockpcocrpair4",
+            "blockpcocrstartree",
+            "pcocrstartree",
+            "startree",
+        }
+    ),
+    "pol_mode": frozenset(
+        {
+            "fixedlinear",
+            "fixed",
+            "linear",
+            "goniometerlinear",
+            "goniometer",
+            "unpolarized",
+            "unpol",
+            "circularplus",
+            "rcp",
+            "plus",
+            "circ+",
+            "circularminus",
+            "lcp",
+            "minus",
+            "circ-",
+        }
+    ),
+    "barrier_model": frozenset(
+        {"sharpsnell", "sharp", "snell", "smoothdft", "dft", "jenningsimage", "jennings"}
+    ),
     "scan_type": frozenset({"polar", "stereographic", "stereo", "energy"}),
 }
 
-_TOP_LEVEL_KEYS = frozenset({
-    "@module",
-    "@class",
-    "schema_version",
-    "potential",
-    "propagator",
-    "fmm",
-    "solver",
-    "post",
-    "cluster",
-    "scan",
-    "domains",
-    "metadata",
-})
+_TOP_LEVEL_KEYS = frozenset(
+    {
+        "@module",
+        "@class",
+        "schema_version",
+        "potential",
+        "propagator",
+        "fmm",
+        "solver",
+        "post",
+        "cluster",
+        "scan",
+        "domains",
+        "metadata",
+    }
+)
 
 _DEPRECATED_TOP_LEVEL_KEYS: Dict[str, str] = {
     "config_version": "schema_version",
@@ -453,18 +569,15 @@ def _validate_subdict_keys(sub_data: Mapping[str, Any], dc_cls: type, section: s
     deprecated = _DEPRECATED_SUB_KEYS.get(section, {})
     for key in sub_data:
         if key in deprecated:
-            raise ValueError(
-                f"Deprecated key {key!r} in '{section}'; use {deprecated[key]!r} instead."
-            )
+            raise ValueError(f"Deprecated key {key!r} in '{section}'; use {deprecated[key]!r} instead.")
         if key not in allowed:
-            raise ValueError(
-                f"Unknown key {key!r} in '{section}'; valid keys: {sorted(allowed)}"
-            )
+            raise ValueError(f"Unknown key {key!r} in '{section}'; valid keys: {sorted(allowed)}")
 
 
 # ---------------------------------------------------------------------------
 # Unified KorringaConfig Schema & Presets
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class KorringaConfig:
@@ -620,8 +733,12 @@ class KorringaConfig:
         if not isinstance(post.pol_vec, (tuple, list)) or len(post.pol_vec) != 3:
             raise ValueError(f"post.pol_vec must be a length-3 sequence, got {post.pol_vec!r}")
         for idx, elem in enumerate(post.pol_vec):
-            if isinstance(elem, bool) or not isinstance(elem, (int, float, complex, np.integer, np.floating, np.complexfloating)):
-                raise ValueError(f"post.pol_vec[{idx}] must be numeric/complex, got {type(elem).__name__} ({elem!r})")
+            if isinstance(elem, bool) or not isinstance(
+                elem, (int, float, complex, np.integer, np.floating, np.complexfloating)
+            ):
+                raise ValueError(
+                    f"post.pol_vec[{idx}] must be numeric/complex, got {type(elem).__name__} ({elem!r})"
+                )
             c = complex(elem)
             if not (math.isfinite(c.real) and math.isfinite(c.imag)):
                 raise ValueError(f"post.pol_vec[{idx}] must be finite, got {elem!r}")
@@ -819,7 +936,8 @@ class KorringaConfig:
             solver=SolverConfig(formulation=formulation, method=method, tol=float(tol), device=device),
             post=PostConfig(pol_mode="fixed_linear", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "polar",
                 "energy_eV": 150.0,
                 "theta_min_deg": 0.0,
@@ -860,7 +978,8 @@ class KorringaConfig:
             solver=SolverConfig(formulation=formulation, method=method, tol=float(tol), device=device),
             post=PostConfig(pol_mode="fixed_linear", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "stereographic",
                 "energy_eV": float(energy_eV),
                 "n_theta": 41,
@@ -909,7 +1028,8 @@ class KorringaConfig:
             ),
             post=PostConfig(pol_mode="fixed_linear", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "energy",
                 "e_min_eV": float(e_min_eV),
                 "e_max_eV": float(e_max_eV),
@@ -958,7 +1078,8 @@ class KorringaConfig:
             ),
             post=PostConfig(pol_mode="unpolarized", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "energy",
                 "e_min_eV": float(e_min_eV),
                 "e_max_eV": float(e_max_eV),
@@ -996,7 +1117,9 @@ class KorringaConfig:
                 thermal_model="correlated_debye_edge",
                 device=device,
             ),
-            propagator=PropagatorConfig(mode="auto", enable_k3_dedup=True, enable_cdw_edges=True, device=device),
+            propagator=PropagatorConfig(
+                mode="auto", enable_k3_dedup=True, enable_cdw_edges=True, device=device
+            ),
             fmm=FmmConfig(device=device),
             solver=SolverConfig(
                 formulation=formulation,
@@ -1007,7 +1130,8 @@ class KorringaConfig:
             ),
             post=PostConfig(pol_mode="fixed_linear", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "energy",
                 "e_min_eV": float(e_min_eV),
                 "e_max_eV": float(e_max_eV),
@@ -1057,7 +1181,8 @@ class KorringaConfig:
             solver=SolverConfig(formulation=formulation, method=method, tol=float(tol), device=device),
             post=PostConfig(pol_mode="fixed_linear", barrier_model="sharp_snell", device=device),
             cluster=cluster,
-            scan=scan or {
+            scan=scan
+            or {
                 "type": "polar",
                 "energy_eV": float(energy_eV),
                 "theta_min_deg": 0.0,

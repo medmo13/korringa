@@ -183,9 +183,7 @@ def get_array_namespace(*arrays: Any, api_version: Optional[str] = None) -> Any:
     for ns in namespaces[1:]:
         ns_name = getattr(ns, "__name__", repr(ns))
         if ns is not first and ns_name != first_name:
-            raise TypeError(
-                f"Incompatible array namespaces: {first_name!r} and {ns_name!r}"
-            )
+            raise TypeError(f"Incompatible array namespaces: {first_name!r} and {ns_name!r}")
     return first
 
 

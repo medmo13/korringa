@@ -8,8 +8,10 @@ mapfile -d '' STAGED_PY < <(git diff --cached --name-only --diff-filter=ACMR -z 
 if (( ${#STAGED_PY[@]} > 0 )); then
     if command -v ruff >/dev/null 2>&1; then
         ruff check "${STAGED_PY[@]}"
+        ruff format --check "${STAGED_PY[@]}"
     elif command -v uvx >/dev/null 2>&1; then
         uvx ruff check "${STAGED_PY[@]}"
+        uvx ruff format --check "${STAGED_PY[@]}"
     fi
 fi
 

@@ -19,11 +19,10 @@ from ..radial import RadialIntegralsResult, SpectroscopyType
 def _require_h5py():
     try:
         import h5py
+
         return h5py
     except ImportError as exc:
-        raise ImportError(
-            "HDF5 export requires h5py (`pip install h5py`)."
-        ) from exc
+        raise ImportError("HDF5 export requires h5py (`pip install h5py`).") from exc
 
 
 def _write_result_to_group(
@@ -63,8 +62,10 @@ def _write_result_to_group(
     sgrp.attrs["n_atoms"] = int(cl.n_atoms)
     sgrp.create_dataset("symbols", data=np.array(cl.symbols, dtype=object), dtype=str_dtype)
     sgrp.create_dataset(
-        "positions_angstrom", data=np.asarray(cl.positions_angstrom, dtype=np.float64),
-        compression=compression, compression_opts=compression_opts,
+        "positions_angstrom",
+        data=np.asarray(cl.positions_angstrom, dtype=np.float64),
+        compression=compression,
+        compression_opts=compression_opts,
     )
     sgrp.create_dataset("atomic_numbers", data=cl.atomic_numbers, dtype=np.int32)
     if cl.ionicity is not None:
@@ -110,9 +111,15 @@ def _write_result_to_group(
         pg.attrs["r_mt_bohr"] = float(p.r_mt_bohr)
         pg.attrs["r_ws_bohr"] = float(p.r_ws_bohr)
         if include_potentials:
-            pg.create_dataset("r_bohr", data=p.r_bohr, compression=compression, compression_opts=compression_opts)
-            pg.create_dataset("rho_rad", data=p.rho_rad, compression=compression, compression_opts=compression_opts)
-            pg.create_dataset("v_coul_ry", data=p.v_coul_ry, compression=compression, compression_opts=compression_opts)
+            pg.create_dataset(
+                "r_bohr", data=p.r_bohr, compression=compression, compression_opts=compression_opts
+            )
+            pg.create_dataset(
+                "rho_rad", data=p.rho_rad, compression=compression, compression_opts=compression_opts
+            )
+            pg.create_dataset(
+                "v_coul_ry", data=p.v_coul_ry, compression=compression, compression_opts=compression_opts
+            )
 
     # Continuum T-matrix NeXus NXdata group
     tm = result.tmatrix
@@ -176,7 +183,9 @@ def _write_result_to_group(
         desc = extract_descriptors(result)
         mlgrp = grp.create_group("descriptors")
         mlgrp.create_dataset("feature_vector", data=desc["feature_vector"])
-        mlgrp.create_dataset("feature_names", data=np.array(desc["feature_names"], dtype=object), dtype=str_dtype)
+        mlgrp.create_dataset(
+            "feature_names", data=np.array(desc["feature_names"], dtype=object), dtype=str_dtype
+        )
     return desc
 
 
@@ -233,11 +242,19 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
             positions_angstrom=np.asarray(sgrp["positions_angstrom"], dtype=np.float64),
             absorber_index=int(sgrp.attrs["absorber_index"]),
             ionicity=np.asarray(sgrp["ionicity"], dtype=np.float64) if "ionicity" in sgrp else None,
-            charge_relaxation=np.asarray(sgrp["charge_relaxation"], dtype=np.int32) if "charge_relaxation" in sgrp else None,
+            charge_relaxation=np.asarray(sgrp["charge_relaxation"], dtype=np.int32)
+            if "charge_relaxation" in sgrp
+            else None,
             core_hole_labels=holes,
-            r_mt_angstrom=np.asarray(sgrp["r_mt_angstrom"], dtype=np.float64) if "r_mt_angstrom" in sgrp else None,
-            core_hole_fraction=np.asarray(sgrp["core_hole_fraction"], dtype=np.float64) if "core_hole_fraction" in sgrp else None,
-            overlap_override=np.asarray(sgrp["overlap_override"], dtype=np.float64) if "overlap_override" in sgrp else None,
+            r_mt_angstrom=np.asarray(sgrp["r_mt_angstrom"], dtype=np.float64)
+            if "r_mt_angstrom" in sgrp
+            else None,
+            core_hole_fraction=np.asarray(sgrp["core_hole_fraction"], dtype=np.float64)
+            if "core_hole_fraction" in sgrp
+            else None,
+            overlap_override=np.asarray(sgrp["overlap_override"], dtype=np.float64)
+            if "overlap_override" in sgrp
+            else None,
             z_surf_angstrom=float(sgrp.attrs["z_surf_angstrom"]) if "z_surf_angstrom" in sgrp.attrs else None,
             temperature_K=float(sgrp.attrs["temperature_K"]) if "temperature_K" in sgrp.attrs else None,
             debye_temp_K=float(sgrp.attrs["debye_temp_K"]) if "debye_temp_K" in sgrp.attrs else None,
@@ -269,9 +286,15 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
                     symbol=str(pg.attrs["symbol"]),
                     r_mt_bohr=float(pg.attrs["r_mt_bohr"]),
                     r_ws_bohr=float(pg.attrs["r_ws_bohr"]),
-                    r_bohr=np.asarray(pg["r_bohr"], dtype=np.float64) if "r_bohr" in pg else np.empty(0, dtype=np.float64),
-                    rho_rad=np.asarray(pg["rho_rad"], dtype=np.float64) if "rho_rad" in pg else np.empty(0, dtype=np.float64),
-                    v_coul_ry=np.asarray(pg["v_coul_ry"], dtype=np.float64) if "v_coul_ry" in pg else np.empty(0, dtype=np.float64),
+                    r_bohr=np.asarray(pg["r_bohr"], dtype=np.float64)
+                    if "r_bohr" in pg
+                    else np.empty(0, dtype=np.float64),
+                    rho_rad=np.asarray(pg["rho_rad"], dtype=np.float64)
+                    if "rho_rad" in pg
+                    else np.empty(0, dtype=np.float64),
+                    v_coul_ry=np.asarray(pg["v_coul_ry"], dtype=np.float64)
+                    if "v_coul_ry" in pg
+                    else np.empty(0, dtype=np.float64),
                     _parent=mt,
                 )
             )
@@ -279,14 +302,26 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
         dgrp = grp["data"]
         e_ev = np.asarray(dgrp["energies_ev"], dtype=np.float64)
         e_ry = np.asarray(dgrp["energies_ry"], dtype=np.float64)
-        k_eff = np.asarray(dgrp["k_eff_real"], dtype=np.float64) + 1j * np.asarray(dgrp["k_eff_imag"], dtype=np.float64)
-        v0_ry = np.asarray(dgrp["v0_real_ry"], dtype=np.float64) + 1j * np.asarray(dgrp["v0_imag_ry"], dtype=np.float64)
+        k_eff = np.asarray(dgrp["k_eff_real"], dtype=np.float64) + 1j * np.asarray(
+            dgrp["k_eff_imag"], dtype=np.float64
+        )
+        v0_ry = np.asarray(dgrp["v0_real_ry"], dtype=np.float64) + 1j * np.asarray(
+            dgrp["v0_imag_ry"], dtype=np.float64
+        )
         lmax_mat = np.asarray(dgrp["lmax_used"], dtype=np.int32)
-        t_arr = np.asarray(dgrp["t_real"], dtype=np.float64) + 1j * np.asarray(dgrp["t_imag"], dtype=np.float64)
-        tm_arr = np.asarray(dgrp["t_minus_real"], dtype=np.float64) + 1j * np.asarray(dgrp["t_minus_imag"], dtype=np.float64)
-        d_arr = np.asarray(dgrp["delta_real"], dtype=np.float64) + 1j * np.asarray(dgrp["delta_imag"], dtype=np.float64)
+        t_arr = np.asarray(dgrp["t_real"], dtype=np.float64) + 1j * np.asarray(
+            dgrp["t_imag"], dtype=np.float64
+        )
+        tm_arr = np.asarray(dgrp["t_minus_real"], dtype=np.float64) + 1j * np.asarray(
+            dgrp["t_minus_imag"], dtype=np.float64
+        )
+        d_arr = np.asarray(dgrp["delta_real"], dtype=np.float64) + 1j * np.asarray(
+            dgrp["delta_imag"], dtype=np.float64
+        )
         if "delta_minus_real" in dgrp and "delta_minus_imag" in dgrp:
-            dm_arr = np.asarray(dgrp["delta_minus_real"], dtype=np.float64) + 1j * np.asarray(dgrp["delta_minus_imag"], dtype=np.float64)
+            dm_arr = np.asarray(dgrp["delta_minus_real"], dtype=np.float64) + 1j * np.asarray(
+                dgrp["delta_minus_imag"], dtype=np.float64
+            )
         else:
             dm_arr = d_arr
 
@@ -341,24 +376,39 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
                 n0=int(rgrp.attrs["n0"]),
                 l0=int(rgrp.attrs["l0"]),
                 n_energies=n_e,
-                e1=np.asarray(rgrp["e1_real"], dtype=np.float64) + 1j * np.asarray(rgrp["e1_imag"], dtype=np.float64),
-                e2=np.asarray(rgrp["e2_real"], dtype=np.float64) + 1j * np.asarray(rgrp["e2_imag"], dtype=np.float64),
-                e1_so=np.asarray(rgrp["e1_so_real"], dtype=np.float64) + 1j * np.asarray(rgrp["e1_so_imag"], dtype=np.float64),
-                e2_so=np.asarray(rgrp["e2_so_real"], dtype=np.float64) + 1j * np.asarray(rgrp["e2_so_imag"], dtype=np.float64),
+                e1=np.asarray(rgrp["e1_real"], dtype=np.float64)
+                + 1j * np.asarray(rgrp["e1_imag"], dtype=np.float64),
+                e2=np.asarray(rgrp["e2_real"], dtype=np.float64)
+                + 1j * np.asarray(rgrp["e2_imag"], dtype=np.float64),
+                e1_so=np.asarray(rgrp["e1_so_real"], dtype=np.float64)
+                + 1j * np.asarray(rgrp["e1_so_imag"], dtype=np.float64),
+                e2_so=np.asarray(rgrp["e2_so_real"], dtype=np.float64)
+                + 1j * np.asarray(rgrp["e2_so_imag"], dtype=np.float64),
                 s02=float(rgrp.attrs.get("s02", 1.0)),
             )
 
-        tel_raw = grp["telemetry_json"].asstr()[()] if hasattr(grp["telemetry_json"], "asstr") else grp["telemetry_json"][()]
+        tel_raw = (
+            grp["telemetry_json"].asstr()[()]
+            if hasattr(grp["telemetry_json"], "asstr")
+            else grp["telemetry_json"][()]
+        )
         if isinstance(tel_raw, np.ndarray):
             tel_raw = tel_raw.item()
         tel = json.loads(tel_raw.decode("utf-8") if isinstance(tel_raw, (bytes, np.bytes_)) else str(tel_raw))
         cfg = None
         if "config_json" in grp:
             from ..config import TarisConfig
-            cfg_raw = grp["config_json"].asstr()[()] if hasattr(grp["config_json"], "asstr") else grp["config_json"][()]
+
+            cfg_raw = (
+                grp["config_json"].asstr()[()]
+                if hasattr(grp["config_json"], "asstr")
+                else grp["config_json"][()]
+            )
             if isinstance(cfg_raw, np.ndarray):
                 cfg_raw = cfg_raw.item()
-            cfg = TarisConfig.from_json(cfg_raw.decode("utf-8") if isinstance(cfg_raw, (bytes, np.bytes_)) else str(cfg_raw))
+            cfg = TarisConfig.from_json(
+                cfg_raw.decode("utf-8") if isinstance(cfg_raw, (bytes, np.bytes_)) else str(cfg_raw)
+            )
         lvl_str = str(grp.attrs["level"])
         return TarisResult(
             cluster=cl,

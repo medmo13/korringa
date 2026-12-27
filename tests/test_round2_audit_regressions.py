@@ -107,11 +107,15 @@ def test_cuda_low_ek_high_lmax_hankel_and_fp16_fallback() -> None:
             solver_config=kp.SolverConfig(method=meth, device="gpu", precision=prec, tol=1e-7),
         ).run([20.0], th, ph)
         assert np.all(np.isfinite(out.intensity))
-        rel_err = float(np.max(np.abs(out.intensity - ref.intensity)) / max(float(np.max(np.abs(ref.intensity))), 1e-30))
+        rel_err = float(
+            np.max(np.abs(out.intensity - ref.intensity)) / max(float(np.max(np.abs(ref.intensity))), 1e-30)
+        )
         t0 = out.timings[0]
         assert rel_err < 1e-4, f"{meth}/{prec}/l={lmax} rel_err={rel_err}"
         assert float(t0["final_rel_residual"]) < 1e-5
-        assert str(t0.get("fallback_reason", "")) != "", f"Expected fallback_reason for {meth}/{prec}/l={lmax}"
+        assert str(t0.get("fallback_reason", "")) != "", (
+            f"Expected fallback_reason for {meth}/{prec}/l={lmax}"
+        )
 
 
 def test_ramsauer_townsend_division_free_continuity() -> None:
@@ -272,7 +276,9 @@ def test_fmm_active_vlists_and_error_certificate() -> None:
         cl_55,
         solver_config=kp.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="fp64", tol=1e-7),
     ).run([30.0], th, ph)
-    rel_l2 = float(np.linalg.norm(approx.intensity - ref.intensity) / max(float(np.linalg.norm(ref.intensity)), 1e-30))
+    rel_l2 = float(
+        np.linalg.norm(approx.intensity - ref.intensity) / max(float(np.linalg.norm(ref.intensity)), 1e-30)
+    )
     est_bnd = float(approx.certificates[0].total_estimated_bound)
     assert est_bnd >= rel_l2, f"ErrorCertificate underpredicted: est_bnd={est_bnd} < rel_l2={rel_l2}"
 
@@ -286,9 +292,15 @@ def test_taris_v0_override_updates_k_tilde() -> None:
 
     cl = kp.Cluster(np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 2.55]]), ["Cu", "Cu"], emitter_index=0, l_max=4)
     tc = cl.to_taris()
-    t_res = taris.Calculator(spectroscopy="PED", xc="hl", relativity="sr", mt_mode="norman", imfp="tpp2m", lmax_mode="imposed", imposed_lmax=4).calculate(
-        tc, kinetic_energy=[100.0], level="1s"
-    )
+    t_res = taris.Calculator(
+        spectroscopy="PED",
+        xc="hl",
+        relativity="sr",
+        mt_mode="norman",
+        imfp="tpp2m",
+        lmax_mode="imposed",
+        imposed_lmax=4,
+    ).calculate(tc, kinetic_energy=[100.0], level="1s")
     _, pt5 = kp.from_taris((cl, t_res), v0_eV=5.0)
     _, pt25 = kp.from_taris((cl, t_res), v0_eV=25.0)
     k5 = complex(np.asarray(pt5["k_tilde"]).ravel()[0])
@@ -316,7 +328,9 @@ def test_optical_theorem_and_exafs_api_and_probe_dispatch() -> None:
         dtype=np.float64,
     )
     l_max = 3
-    cl = kp.Cluster(pos, ["Cu"] * 3, emitter_index=0, l_max=l_max, V0_eV=0.0, temperature_K=0.0, core_level="1s")
+    cl = kp.Cluster(
+        pos, ["Cu"] * 3, emitter_index=0, l_max=l_max, V0_eV=0.0, temperature_K=0.0, core_level="1s"
+    )
     pk = 3.6 + 0.06j
     deltas = np.array([0.42 + 0.02j, -0.28 + 0.01j, 0.35 + 0.015j, 0.08 + 0.005j], dtype=np.complex128)
     phases = {
@@ -341,7 +355,9 @@ def test_optical_theorem_and_exafs_api_and_probe_dispatch() -> None:
     # Direct dense matrix inversion reference in Python using exact t_l = +1j * exp(i*d) * sin(d)
     n_lm = (l_max + 1) ** 2
     n_dim = 3 * n_lm
-    plan = _korringa.build_rtr_plan(cl.to_c_dict(), pk, kp.PropagatorConfig(mode="pair_rtr", device="cpu").to_c_dict())
+    plan = _korringa.build_rtr_plan(
+        cl.to_c_dict(), pk, kp.PropagatorConfig(mode="pair_rtr", device="cpu").to_c_dict()
+    )
     G0 = np.asarray(_korringa.apply_g0(plan, np.eye(n_dim, dtype=np.complex128)), dtype=np.complex128)
     t_diag = np.zeros(n_dim, dtype=np.complex128)
     t_bug = np.zeros(n_dim, dtype=np.complex128)
@@ -378,7 +394,9 @@ def test_optical_theorem_and_exafs_api_and_probe_dispatch() -> None:
 
     for bad_spec in ("XANES", "LEED"):
         with pytest.raises(ValueError, match="Unsupported Probe.spectroscopy"):
-            run_workflow(Sample(structure=cl), Probe(spectroscopy=bad_spec), Engine(potential_backend="builtin"))
+            run_workflow(
+                Sample(structure=cl), Probe(spectroscopy=bad_spec), Engine(potential_backend="builtin")
+            )
 
 
 def test_spdx_cleanroom_and_numpy_only_import() -> None:
@@ -413,7 +431,9 @@ def test_fit_boss_no_step_aliasing_and_mlip_jac() -> None:
     assert 0.2 < cap < 0.4
 
     seen_x: list[float] = []
-    tracker = _FitObjectiveTracker(lambda x: (seen_x.append(float(x[0])) or float((x[0] - 1.2) ** 2)), tree, cfg)
+    tracker = _FitObjectiveTracker(
+        lambda x: seen_x.append(float(x[0])) or float((x[0] - 1.2) ** 2), tree, cfg
+    )
     _, x_boss = tracker.evaluate(np.array([1.2]), np.array([0.0]), stage="boss")
     assert abs(float(x_boss[0]) - 1.2) < 1e-12
     assert abs(seen_x[-1] - 1.2) < 1e-12
@@ -422,14 +442,20 @@ def test_fit_boss_no_step_aliasing_and_mlip_jac() -> None:
     assert abs(float(x_lbfgs[0]) - cap) < 1e-12
 
     # Verify fit_structure L-BFGS-B gradient includes MLIP penalty derivative
-    cl = kp.Cluster(np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 2.40]]), ["C", "O"], emitter_index=0, l_max=2, core_level="1s")
+    cl = kp.Cluster(
+        np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 2.40]]), ["C", "O"], emitter_index=0, l_max=2, core_level="1s"
+    )
     th = np.array([0.0, 25.0, 50.0])
     ph = np.zeros(3)
-    i_exp = kp.Simulation(
-        cl,
-        potential_config=kp.PotentialConfig(l_max=2, thermal_model="static"),
-        solver_config=kp.SolverConfig(method="dense_lu", device="cpu", thermal_tmatrix=False),
-    ).run([100.0], th, ph).intensity
+    i_exp = (
+        kp.Simulation(
+            cl,
+            potential_config=kp.PotentialConfig(l_max=2, thermal_model="static"),
+            solver_config=kp.SolverConfig(method="dense_lu", device="cpu", thermal_tmatrix=False),
+        )
+        .run([100.0], th, ph)
+        .intensity
+    )
 
     prior = MLIPPrior(
         MLIPConfig(backend="callable", energy_weight=2.0, force_weight=0.0, energy_scale_eV=1.0),
@@ -440,7 +466,16 @@ def test_fit_boss_no_step_aliasing_and_mlip_jac() -> None:
         cl,
         th,
         i_exp,
-        [{"name": "z_O", "atom_index": 1, "axis": "z", "bounds": (1.50, 2.60), "mode": "absolute", "value": 2.40}],
+        [
+            {
+                "name": "z_O",
+                "atom_index": 1,
+                "axis": "z",
+                "bounds": (1.50, 2.60),
+                "mode": "absolute",
+                "value": 2.40,
+            }
+        ],
         scan="polar",
         energies_eV=100.0,
         phi_deg=0.0,
@@ -500,5 +535,3 @@ def test_sym_ldl_fallback_lu_populates_fallback_reason() -> None:
     assert res_rescue.method_used == "SymLDL_FallbackLU"
     assert res_rescue.fallback_reason == "sym_ldl_growth_or_residual_exceeded"
     assert np.all(np.isfinite(res_rescue.intensity))
-
-

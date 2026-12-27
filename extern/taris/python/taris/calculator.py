@@ -21,7 +21,15 @@ from .config import (
     parse_mt_mode,
 )
 from .constants import ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM
-from .continuum import LmaxMode, PrototypeTMatrix, RelativisticMode, TMatrixResult, compute_tmatrix, parse_lmax_mode, parse_relativity
+from .continuum import (
+    LmaxMode,
+    PrototypeTMatrix,
+    RelativisticMode,
+    TMatrixResult,
+    compute_tmatrix,
+    parse_lmax_mode,
+    parse_relativity,
+)
 from .descriptors import extract_descriptors
 from .imfp import resolve_imfp_angstrom
 from .io import edac as io_edac
@@ -30,7 +38,16 @@ from .io import korringa as io_korringa
 from .io import mscd as io_mscd
 from .io import msspec as io_msspec
 from .mpse import MpseConfig, PoleSet, SelfEnergyResult, normalize_mpse_config, query_muffintin_self_energy
-from .muffintin import Cluster, MuffinTinResult, PrototypePotential, XcType, build_muffintin, parse_backend, parse_precision, parse_xc_mode
+from .muffintin import (
+    Cluster,
+    MuffinTinResult,
+    PrototypePotential,
+    XcType,
+    build_muffintin,
+    parse_backend,
+    parse_precision,
+    parse_xc_mode,
+)
 from .radial import RadialIntegralsResult, SpectroscopyType, compute_radial_integrals, parse_spectroscopy
 
 
@@ -72,7 +89,9 @@ class TarisResult:
             per_pole=per_pole,
         )
 
-    def extract_descriptors(self, *, r_cut_angstrom: float = 6.0, rdf_bins: int = 8, max_l_moments: int = 4) -> dict[str, Any]:
+    def extract_descriptors(
+        self, *, r_cut_angstrom: float = 6.0, rdf_bins: int = 8, max_l_moments: int = 4
+    ) -> dict[str, Any]:
         """Extract on-the-fly structural, electronic, and scattering ML descriptors."""
         return extract_descriptors(
             self,
@@ -164,7 +183,10 @@ class TarisResult:
 
         clu_path = out_dir / "cluster.clu"
         if write_cluster:
-            rel_pos = self.cluster.positions_angstrom - self.cluster.positions_angstrom[self.cluster.absorber_index][None, :]
+            rel_pos = (
+                self.cluster.positions_angstrom
+                - self.cluster.positions_angstrom[self.cluster.absorber_index][None, :]
+            )
             io_msspec.write_cluster_clu(
                 clu_path,
                 rel_pos,
@@ -285,7 +307,9 @@ class TarisResult:
                 for l in range(nl):
                     phases[:, l] = np.unwrap(2.0 * phases[:, l]) * 0.5
             pfile = out_dir / f"ps_proto_{ip}_{proto.symbol.strip()}.txt"
-            io_mscd.write_phase_file(pfile, k_angs, phases, title=f"{proto.symbol.strip()} phase shifts (Taris)")
+            io_mscd.write_phase_file(
+                pfile, k_angs, phases, title=f"{proto.symbol.strip()} phase shifts (Taris)"
+            )
             exported[f"ps_{ip}"] = pfile
 
         if self.radial is not None and self.spectroscopy.upper() != "LEED":
@@ -374,7 +398,9 @@ class Calculator:
         self.tl_threshold = float(_pick(tl_threshold, base.continuum.tl_threshold))
         self.gamma_ev = float(_pick(gamma_ev, base.optical.gamma_ev))
         self.radius_overlapping = float(_pick(radius_overlapping, base.potential.radius_overlapping))
-        self.hydrogen_radius_angstrom = float(_pick(hydrogen_radius_angstrom, base.potential.hydrogen_radius_angstrom))
+        self.hydrogen_radius_angstrom = float(
+            _pick(hydrogen_radius_angstrom, base.potential.hydrogen_radius_angstrom)
+        )
         self.alpha_xalpha = float(_pick(alpha_xalpha, base.potential.alpha_xalpha))
         self.backend = str(_pick(backend, base.execution.backend))
         self.precision = str(_pick(precision, base.execution.precision))
@@ -394,11 +420,11 @@ class Calculator:
         self.default_core_hole_level = base.core_hole.level
         self._explicit_core_hole_fraction = core_hole_fraction is not _UNSET
         self.core_hole_fraction = float(_pick(core_hole_fraction, base.core_hole.fraction))
-        self._explicit_charge_relaxation = (
-            charge_relaxation is not _UNSET and charge_relaxation is not None
-        )
+        self._explicit_charge_relaxation = charge_relaxation is not _UNSET and charge_relaxation is not None
         self.default_charge_relaxation = (
-            base.core_hole.relaxed if charge_relaxation is _UNSET or charge_relaxation is None else bool(charge_relaxation)
+            base.core_hole.relaxed
+            if charge_relaxation is _UNSET or charge_relaxation is None
+            else bool(charge_relaxation)
         )
         self.poles: PoleSet | None = poles
         raw_mpse = base.optical.mpse if mpse_config is _UNSET else mpse_config
@@ -465,7 +491,9 @@ class Calculator:
                 l_promote_cutoff=self.l_promote_cutoff,
                 visualize=self.visualize,
             ),
-            cache=self.cache.config if self.cache is not None else CacheConfig(scf_cache=False, mt_cache_mb=0),
+            cache=self.cache.config
+            if self.cache is not None
+            else CacheConfig(scf_cache=False, mt_cache_mb=0),
         )
 
     @classmethod
@@ -482,7 +510,18 @@ class Calculator:
         d_arr = tm.delta_all
         dm_arr = tm.delta_minus_all
         arrs: dict[str, np.ndarray] = {
-            "mt_scalars": np.array([mt.n_atoms, mt.n_prototypes, mt.v_cons_ry, mt.rho_int, mt.rs_int, mt.ef_tr_ry, int(mt.xc_mode)], dtype=np.float64),
+            "mt_scalars": np.array(
+                [
+                    mt.n_atoms,
+                    mt.n_prototypes,
+                    mt.v_cons_ry,
+                    mt.rho_int,
+                    mt.rs_int,
+                    mt.ef_tr_ry,
+                    int(mt.xc_mode),
+                ],
+                dtype=np.float64,
+            ),
             "atom_to_proto": np.asarray(mt.atom_to_proto, dtype=np.int64),
             "proto_z": np.array([p.z for p in mt.prototypes], dtype=np.int32),
             "proto_rmt_bohr": np.array([p.r_mt_bohr for p in mt.prototypes], dtype=np.float64),
@@ -496,7 +535,18 @@ class Calculator:
             "t_minus": tm_arr,
             "delta": d_arr,
             "delta_minus": dm_arr,
-            "meta_json": np.array([json.dumps({"tel": result.telemetry, "max_l": tm.max_l_global, "rel": int(tm.rel_mode), "lmode": int(tm.lmax_mode)})]),
+            "meta_json": np.array(
+                [
+                    json.dumps(
+                        {
+                            "tel": result.telemetry,
+                            "max_l": tm.max_l_global,
+                            "rel": int(tm.rel_mode),
+                            "lmode": int(tm.lmax_mode),
+                        }
+                    )
+                ]
+            ),
         }
         for ip, p in enumerate(mt.prototypes):
             arrs[f"p_{ip}_r"] = p.r_bohr
@@ -504,7 +554,9 @@ class Calculator:
             arrs[f"p_{ip}_vc"] = p.v_coul_ry
         if result.radial is not None:
             r = result.radial
-            arrs["rad_meta"] = np.array([int(r.spectroscopy), r.proto_idx, r.n0, r.l0, r.s02], dtype=np.float64)
+            arrs["rad_meta"] = np.array(
+                [int(r.spectroscopy), r.proto_idx, r.n0, r.l0, r.s02], dtype=np.float64
+            )
             arrs["rad_e1"] = r.e1
             arrs["rad_e2"] = r.e2
             arrs["rad_e1_so"] = r.e1_so
@@ -671,25 +723,23 @@ class Calculator:
         frac_explicit = (core_hole_fraction is not None) or self._explicit_core_hole_fraction
         needs_leed_clear = (spec_up == "LEED") and any(h is not None for h in holes)
         needs_hole_update = (hole_label is not None) and (holes[cl.absorber_index] != hole_label)
-        needs_frac_update = (
-            frac_explicit
-            and (
-                cl.core_hole_fraction is None
-                or abs(float(cl.core_hole_fraction[cl.absorber_index]) - frac_val) > 1e-9
-            )
+        needs_frac_update = frac_explicit and (
+            cl.core_hole_fraction is None
+            or abs(float(cl.core_hole_fraction[cl.absorber_index]) - frac_val) > 1e-9
         )
-        needs_relax_update = (
-            (cl.charge_relaxation is None and not self.default_charge_relaxation)
-            or (
-                self._explicit_charge_relaxation
-                and (
-                    cl.charge_relaxation is None
-                    or bool(cl.charge_relaxation[cl.absorber_index]) != self.default_charge_relaxation
-                )
+        needs_relax_update = (cl.charge_relaxation is None and not self.default_charge_relaxation) or (
+            self._explicit_charge_relaxation
+            and (
+                cl.charge_relaxation is None
+                or bool(cl.charge_relaxation[cl.absorber_index]) != self.default_charge_relaxation
             )
         )
         if needs_leed_clear or needs_hole_update or needs_frac_update or needs_relax_update:
-            new_holes = [None] * cl.n_atoms if needs_leed_clear else (holes if hole_label is not None else cl.core_hole_labels)
+            new_holes = (
+                [None] * cl.n_atoms
+                if needs_leed_clear
+                else (holes if hole_label is not None else cl.core_hole_labels)
+            )
             if hole_label is not None:
                 assert new_holes is not None
                 new_holes[cl.absorber_index] = hole_label
@@ -768,7 +818,9 @@ class Calculator:
             "poles_fp": self.poles.fingerprint() if self.poles is not None else None,
             "mpse_cfg": self.mpse_config.to_dict() if self.mpse_config is not None else None,
         }
-        res_key = TarisCache.make_result_key(mt_key, energies_ev, calc_params) if self.cache is not None else ""
+        res_key = (
+            TarisCache.make_result_key(mt_key, energies_ev, calc_params) if self.cache is not None else ""
+        )
 
         if self.cache is not None and not imfp_is_callable:
             disk_arrs = self.cache.get_disk(res_key)

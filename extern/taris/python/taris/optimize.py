@@ -78,7 +78,9 @@ def evaluate_muffin_tin_loss(
     n_es = int(np.sum(z_arr == 0))
     n_real = max(1, int(np.sum(z_arr > 0)))
 
-    r_mt_site = np.array([mt.prototypes[int(mt.atom_to_proto[i])].r_mt_bohr for i in range(n_atoms)], dtype=np.float64)
+    r_mt_site = np.array(
+        [mt.prototypes[int(mt.atom_to_proto[i])].r_mt_bohr for i in range(n_atoms)], dtype=np.float64
+    )
     alpha = 2.0 / 3.0
 
     # Precompute static V_stat(r) = V_coul(r) + V_Xalpha(rho(r)) on each prototype radial grid
@@ -146,7 +148,7 @@ def evaluate_muffin_tin_loss(
         ion = cluster.ionicity
         chf = cluster.core_hole_fraction
         for i in real_idx:
-            is_abs = (i == cluster.absorber_index)
+            is_abs = i == cluster.absorber_index
             h_lbl = holes[i] if (is_abs and holes is not None) else None
             cr_val = bool(crelax[i]) if crelax is not None else True
             ion_val = float(ion[i]) if ion is not None else 0.0
@@ -209,10 +211,10 @@ def evaluate_muffin_tin_loss(
 
 
 def _matern52(X1: np.ndarray, X2: np.ndarray, lengthscale: float, sigma_f: float) -> np.ndarray:
-    d2 = np.sum((X1[:, None, :] - X2[None, :, :]) ** 2, axis=2) / max(1e-12, lengthscale ** 2)
+    d2 = np.sum((X1[:, None, :] - X2[None, :, :]) ** 2, axis=2) / max(1e-12, lengthscale**2)
     r = np.sqrt(np.maximum(0.0, d2))
     s5r = np.sqrt(5.0) * r
-    return (sigma_f ** 2) * (1.0 + s5r + (5.0 / 3.0) * d2) * np.exp(-s5r)
+    return (sigma_f**2) * (1.0 + s5r + (5.0 / 3.0) * d2) * np.exp(-s5r)
 
 
 class _GaussianProcessBO:
@@ -339,7 +341,9 @@ def optimize_empty_spheres(
     """
     is_ase_input = not isinstance(structure, Cluster)
     base_cl = Cluster.from_structure(structure)
-    if level is not None and (base_cl.core_hole_labels is None or base_cl.core_hole_labels[base_cl.absorber_index] != level):
+    if level is not None and (
+        base_cl.core_hole_labels is None or base_cl.core_hole_labels[base_cl.absorber_index] != level
+    ):
         holes = [None] * base_cl.n_atoms
         holes[base_cl.absorber_index] = level if spectroscopy.strip().upper() != "LEED" else None
         base_cl = Cluster(
@@ -416,10 +420,7 @@ def optimize_empty_spheres(
 
     # Baseline (no empty spheres, zero overlap)
     base_vec = np.array(
-        [
-            bound_arr[param_names.index("r_min"), 1] + 0.5 if k == "r_min" else 0.0
-            for k in param_names
-        ],
+        [bound_arr[param_names.index("r_min"), 1] + 0.5 if k == "r_min" else 0.0 for k in param_names],
         dtype=np.float64,
     )
     baseline_loss, baseline_metrics, _ = _eval_point(base_vec)
@@ -437,10 +438,19 @@ def optimize_empty_spheres(
     u_init = _halton_sequence(max(2, int(n_init)), len(param_names), seed_offset=3)
     init_vecs = [bound_arr[:, 0] + u * (bound_arr[:, 1] - bound_arr[:, 0]) for u in u_init]
     # Also include conservative touching zero-ES baseline point inside BO training set
-    no_es_vec = np.array([
-        bound_arr[i, 1] if k == "r_min" else (0.0 if bound_arr[i, 0] <= 0.0 <= bound_arr[i, 1] else 0.5 * (bound_arr[i, 0] + bound_arr[i, 1]))
-        for i, k in enumerate(param_names)
-    ], dtype=np.float64)
+    no_es_vec = np.array(
+        [
+            bound_arr[i, 1]
+            if k == "r_min"
+            else (
+                0.0
+                if bound_arr[i, 0] <= 0.0 <= bound_arr[i, 1]
+                else 0.5 * (bound_arr[i, 0] + bound_arr[i, 1])
+            )
+            for i, k in enumerate(param_names)
+        ],
+        dtype=np.float64,
+    )
     init_vecs[0] = no_es_vec
 
     for step_idx, vec in enumerate(init_vecs):
@@ -464,6 +474,7 @@ def optimize_empty_spheres(
     out_best = best_cl
     if is_ase_input:
         from .surface import cluster_to_ase
+
         out_best = cluster_to_ase(best_cl)
         is_es = (best_cl.atomic_numbers == 0).astype(np.int32)
         out_best.arrays["taris_is_empty_sphere"] = is_es

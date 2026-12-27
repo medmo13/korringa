@@ -27,9 +27,7 @@ def _require_ase() -> Tuple[Any, Any]:
 
         return ase, ase.build
     except ImportError as exc:
-        raise ImportError(
-            "This korringa.surface function requires ASE (`pip install ase`)."
-        ) from exc
+        raise ImportError("This korringa.surface function requires ASE (`pip install ase`).") from exc
 
 
 def _parse_facet(facet: Union[str, Sequence[int]]) -> Tuple[int, int, int]:
@@ -281,9 +279,15 @@ def add_adsorbate_cluster(
         pos = np.ascontiguousarray(slab.get_positions(), dtype=np.float64)
         syms = list(slab.get_chemical_symbols())
         is_ads_raw = getattr(slab, "arrays", {}).get("taris_is_adsorbate")
-        is_ads = np.zeros(len(syms), dtype=np.int32) if is_ads_raw is None else np.asarray(is_ads_raw, dtype=np.int32).copy()
+        is_ads = (
+            np.zeros(len(syms), dtype=np.int32)
+            if is_ads_raw is None
+            else np.asarray(is_ads_raw, dtype=np.int32).copy()
+        )
         lay_raw = getattr(slab, "arrays", {}).get("taris_layer")
-        layers = _tag_layers_by_z(pos, is_ads) if lay_raw is None else np.asarray(lay_raw, dtype=np.int32).copy()
+        layers = (
+            _tag_layers_by_z(pos, is_ads) if lay_raw is None else np.asarray(lay_raw, dtype=np.int32).copy()
+        )
         info = dict(getattr(slab, "info", {}) or {})
         base_em_idx = int(info.get("taris_absorber_index", info.get("emitter_index", 0)))
         if not (0 <= base_em_idx < len(syms)):
@@ -330,9 +334,7 @@ def add_adsorbate_cluster(
         for a_i, b_i in itertools.combinations(pool, 2):
             p1, p2 = pos[a_i], pos[b_i]
             perim = float(
-                np.linalg.norm(r_anchor - p1)
-                + np.linalg.norm(p1 - p2)
-                + np.linalg.norm(p2 - r_anchor)
+                np.linalg.norm(r_anchor - p1) + np.linalg.norm(p1 - p2) + np.linalg.norm(p2 - r_anchor)
             )
             if perim < best_perim + 0.35:
                 if perim < best_perim:
@@ -461,9 +463,7 @@ def apply_vacancy(cluster: Cluster, indices: Union[int, Iterable[int]]) -> Clust
         if not (0 <= idx < n):
             raise IndexError(f"Vacancy index {idx} out of range for N_at={n}")
         if idx == cluster.emitter_index:
-            raise ValueError(
-                f"Refusing to delete emitter atom at index {cluster.emitter_index}."
-            )
+            raise ValueError(f"Refusing to delete emitter atom at index {cluster.emitter_index}.")
         drop_set.add(idx)
 
     if not drop_set:
@@ -592,14 +592,10 @@ def apply_substitution(
             j_core=cluster.emitter.j_core,
             screening=cluster.emitter.screening,
             emitter_indices=(
-                None
-                if cluster.emitter.emitter_indices is None
-                else list(cluster.emitter.emitter_indices)
+                None if cluster.emitter.emitter_indices is None else list(cluster.emitter.emitter_indices)
             ),
             emitter_weights=(
-                None
-                if cluster.emitter.emitter_weights is None
-                else list(cluster.emitter.emitter_weights)
+                None if cluster.emitter.emitter_weights is None else list(cluster.emitter.emitter_weights)
             ),
         ),
         atom_l_max=None if cluster.atom_l_max is None else cluster.atom_l_max.copy(),
@@ -755,12 +751,14 @@ def carve_hemisphere_from_ase(
             is_self = 1 if (n1 == 0 and n2 == 0 and n3 == 0 and i == em_idx) else 0
             pts.append(rel)
             out_syms.append(syms0[i])
-            out_meta.append((
-                dist,
-                is_self,
-                0 if ads0 is None else int(ads0[i]),
-                0 if lay0 is None else int(lay0[i]),
-            ))
+            out_meta.append(
+                (
+                    dist,
+                    is_self,
+                    0 if ads0 is None else int(ads0[i]),
+                    0 if lay0 is None else int(lay0[i]),
+                )
+            )
 
     if not pts:
         raise RuntimeError("No atoms matched the hemisphere carving specification.")
@@ -815,16 +813,18 @@ def carve_hemisphere_from_ase(
     elif isinstance(raw_taris_meta, Mapping):
         merged_meta.update(raw_taris_meta)
 
-    merged_meta.update({
-        "source": "korringa.surface.carve_hemisphere_from_ase",
-        "cut_shape": "hemisphere",
-        "cut_radius_A": R,
-        "depth_A": None if depth_A is None else float(depth_A),
-        "source_emitter_index": em_idx,
-        "z_surf_A": z_surf,
-        "is_adsorbate": sorted_ads.tolist(),
-        "layer": sorted_lay.tolist(),
-    })
+    merged_meta.update(
+        {
+            "source": "korringa.surface.carve_hemisphere_from_ase",
+            "cut_shape": "hemisphere",
+            "cut_radius_A": R,
+            "depth_A": None if depth_A is None else float(depth_A),
+            "source_emitter_index": em_idx,
+            "z_surf_A": z_surf,
+            "is_adsorbate": sorted_ads.tolist(),
+            "layer": sorted_lay.tolist(),
+        }
+    )
 
     core_level = str(info.get("taris_core_hole", info.get("core_level", "3p")))
     l_max = int(info.get("l_max", 10))

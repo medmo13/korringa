@@ -53,14 +53,13 @@ from korringa.tui.builder import (
 from korringa.tui.renderers import braille_plot, plot_result_braille, rgb_to_halfblock
 from korringa.viz import render_cluster_rgb, render_stereographic_rgb, save_png
 
+
 def _assign_triple(obj: Any, attrs: tuple[str, str, str], vals: tuple[float, float, float]) -> None:
     for a, v in zip(attrs, vals):
         setattr(obj, a, float(v))
 
 
-_MISSING_TEXTUAL_MSG = (
-    'Optional TUI dependency missing. Install with: pip install "korringa[tui]"'
-)
+_MISSING_TEXTUAL_MSG = 'Optional TUI dependency missing. Install with: pip install "korringa[tui]"'
 
 if TYPE_CHECKING:
     from rich.syntax import Syntax
@@ -82,6 +81,7 @@ if TYPE_CHECKING:
         TabbedContent,
         TabPane,
     )
+
     _TEXTUAL_AVAILABLE = True
 else:
     try:
@@ -341,16 +341,25 @@ if _TEXTUAL_AVAILABLE:
                 with TabbedContent(initial="tab-setup", id="tabs"):
                     # Tab 1: Structure & Taris
                     with TabPane("1: Structure & Taris", id="tab-setup"):
-                        yield Static("Initializing cluster, Certificate & VRAM budget…", id="setup-kpi", classes="kpi-strip")
+                        yield Static(
+                            "Initializing cluster, Certificate & VRAM budget…",
+                            id="setup-kpi",
+                            classes="kpi-strip",
+                        )
                         with Horizontal(classes="row-btn"):
                             yield Button("Build Cluster", id="btn-build", variant="default")
                             yield Button("▶ Run Simulation (r)", id="btn-run", variant="primary")
                             yield Button("View 3D →", id="btn-go-3d", variant="success")
                             yield Button("Load Result", id="btn-load-result", variant="default")
-                            yield Input(value="", placeholder="Load result (.json/.npz/.csv)", id="inp-load-result")
+                            yield Input(
+                                value="", placeholder="Load result (.json/.npz/.csv)", id="inp-load-result"
+                            )
                         with ScrollableContainer(classes="scroll-pane"):
                             with Vertical(classes="card"):
-                                yield Label("A. STRUCTURE SOURCE, VERIFIED PRESET & TARIS SLAB (hkl)", classes="sec-title")
+                                yield Label(
+                                    "A. STRUCTURE SOURCE, VERIFIED PRESET & TARIS SLAB (hkl)",
+                                    classes="sec-title",
+                                )
                                 with Horizontal(classes="row-2"):
                                     with Vertical():
                                         yield Label("Source / Preset", classes="ctrl-label")
@@ -361,8 +370,14 @@ if _TEXTUAL_AVAILABLE:
                                             id="sel-preset",
                                         )
                                     with Vertical():
-                                        yield Label("Custom file (.json/.xyz/.cif/POSCAR)", classes="ctrl-label")
-                                        yield Input(value=s.custom_path, placeholder="/path/to/cluster.json", id="inp-custom-path")
+                                        yield Label(
+                                            "Custom file (.json/.xyz/.cif/POSCAR)", classes="ctrl-label"
+                                        )
+                                        yield Input(
+                                            value=s.custom_path,
+                                            placeholder="/path/to/cluster.json",
+                                            id="inp-custom-path",
+                                        )
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Taris formula", classes="ctrl-label")
@@ -505,17 +520,29 @@ if _TEXTUAL_AVAILABLE:
                                         yield Input(value=f"{s.energy_eV:g}", id="inp-energy")
                                     with Vertical():
                                         yield Label("θ min / max (°)", classes="ctrl-label")
-                                        yield Input(value=f"{s.theta_min_deg:g},{s.theta_max_deg:g}", id="inp-theta-range")
+                                        yield Input(
+                                            value=f"{s.theta_min_deg:g},{s.theta_max_deg:g}",
+                                            id="inp-theta-range",
+                                        )
                                     with Vertical():
                                         yield Label("θ step (°) / φ (°)", classes="ctrl-label")
-                                        yield Input(value=f"{s.theta_step_deg:g},{s.phi_deg:g}", id="inp-theta-step-phi")
+                                        yield Input(
+                                            value=f"{s.theta_step_deg:g},{s.phi_deg:g}",
+                                            id="inp-theta-step-phi",
+                                        )
                                 with Horizontal(classes="row-3"):
                                     with Vertical():
                                         yield Label("E min,max,step (PhD)", classes="ctrl-label")
-                                        yield Input(value=f"{s.e_min_eV:g},{s.e_max_eV:g},{s.e_step_eV:g}", id="inp-e-range")
+                                        yield Input(
+                                            value=f"{s.e_min_eV:g},{s.e_max_eV:g},{s.e_step_eV:g}",
+                                            id="inp-e-range",
+                                        )
                                     with Vertical():
                                         yield Label("φ min,max,step (Azim)", classes="ctrl-label")
-                                        yield Input(value=f"{s.phi_min_deg:g},{s.phi_max_deg:g},{s.phi_step_deg:g}", id="inp-phi-range")
+                                        yield Input(
+                                            value=f"{s.phi_min_deg:g},{s.phi_max_deg:g},{s.phi_step_deg:g}",
+                                            id="inp-phi-range",
+                                        )
                                     with Vertical():
                                         yield Label("Stereo n_θ,n_φ", classes="ctrl-label")
                                         yield Input(value=f"{s.n_theta},{s.n_phi}", id="inp-stereo-grid")
@@ -540,7 +567,9 @@ if _TEXTUAL_AVAILABLE:
                     with TabPane("3: Potential & VRAM", id="tab-telemetry"):
                         with ScrollableContainer(classes="scroll-pane"):
                             with Vertical(classes="card"):
-                                yield Label("TARIS v0.2.0 MUFFIN-TIN POTENTIAL & BEAMLINE", classes="sec-title")
+                                yield Label(
+                                    "TARIS v0.2.0 MUFFIN-TIN POTENTIAL & BEAMLINE", classes="sec-title"
+                                )
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Potential backend", classes="ctrl-label")
@@ -618,18 +647,35 @@ if _TEXTUAL_AVAILABLE:
                                         yield Input(value=f"{s.debye_K:g}", id="inp-debye")
                                     with Vertical():
                                         yield Label("Domains (° e.g. 0,120,240)", classes="ctrl-label")
-                                        yield Input(value=s.domains_deg, placeholder="0,120,240", id="inp-domains")
+                                        yield Input(
+                                            value=s.domains_deg, placeholder="0,120,240", id="inp-domains"
+                                        )
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("Compute δ_ℓ(E) + V_MT(r)", id="btn-phase-preview", variant="success")
+                                    yield Button(
+                                        "Compute δ_ℓ(E) + V_MT(r)", id="btn-phase-preview", variant="success"
+                                    )
                                     yield Label("Empty Spheres")
                                     yield Switch(value=s.empty_spheres, id="sw-empty-spheres")
                                     yield Label("Thermal T_l")
                                     yield Switch(value=s.thermal_tmatrix, id="sw-thermal")
                                     yield Label("Helicity")
-                                    yield Select([("RCP (+1)", "1"), ("LCP (-1)", "-1")], value=str(s.helicity), allow_blank=False, id="sel-helicity")
+                                    yield Select(
+                                        [("RCP (+1)", "1"), ("LCP (-1)", "-1")],
+                                        value=str(s.helicity),
+                                        allow_blank=False,
+                                        id="sel-helicity",
+                                    )
                                 yield Label("MT: click Compute δ_ℓ(E) + V_MT(r)", id="lbl-mt-summary")
-                                yield Static("Click 'Compute δ_ℓ(E) + V_MT(r)' for live Taris emitter phase-shift preview.", id="phase-braille", classes="plot-box")
-                                yield Static("Click 'Compute δ_ℓ(E) + V_MT(r)' for Re V_MT(r) radial potential profiles.", id="plot-pot", classes="plot-box")
+                                yield Static(
+                                    "Click 'Compute δ_ℓ(E) + V_MT(r)' for live Taris emitter phase-shift preview.",
+                                    id="phase-braille",
+                                    classes="plot-box",
+                                )
+                                yield Static(
+                                    "Click 'Compute δ_ℓ(E) + V_MT(r)' for Re V_MT(r) radial potential profiles.",
+                                    id="plot-pot",
+                                    classes="plot-box",
+                                )
                                 yield DataTable(id="tbl-protos")
                             with Vertical(classes="card"):
                                 yield Label("TARIS BO EMPTY-SPHERE OPTIMIZATION", classes="sec-title")
@@ -642,26 +688,47 @@ if _TEXTUAL_AVAILABLE:
                                         yield Input(value=f"{s.bo_n_init},{s.bo_n_iter}", id="inp-bo-iters")
                                     with Vertical():
                                         yield Label("Action", classes="ctrl-label")
-                                        yield Button("Run BO Empty Spheres", id="btn-run-bo", variant="success")
-                                yield Static("BO ES: idle — click 'Run BO Empty Spheres' to optimize interstitial empty spheres.", id="bo-kpi", classes="kpi-strip")
+                                        yield Button(
+                                            "Run BO Empty Spheres", id="btn-run-bo", variant="success"
+                                        )
+                                yield Static(
+                                    "BO ES: idle — click 'Run BO Empty Spheres' to optimize interstitial empty spheres.",
+                                    id="bo-kpi",
+                                    classes="kpi-strip",
+                                )
                                 yield Static("(no BO trace yet)", id="plot-bo", classes="plot-box")
                             with Vertical(classes="card"):
-                                yield Label("TARIS MPSE / GW OPTICAL POLES & SELF-ENERGY Σ(E)", classes="sec-title")
+                                yield Label(
+                                    "TARIS MPSE / GW OPTICAL POLES & SELF-ENERGY Σ(E)", classes="sec-title"
+                                )
                                 with Horizontal(classes="row-3"):
                                     with Vertical():
                                         yield Label("ELF preset", classes="ctrl-label")
-                                        yield Select([(m, m) for m in MPSE_ELF_PRESETS], value=s.mpse_preset, allow_blank=False, id="sel-mpse-preset")
+                                        yield Select(
+                                            [(m, m) for m in MPSE_ELF_PRESETS],
+                                            value=s.mpse_preset,
+                                            allow_blank=False,
+                                            id="sel-mpse-preset",
+                                        )
                                     with Vertical():
                                         yield Label("N poles", classes="ctrl-label")
                                         yield Input(value=str(s.mpse_n_poles), id="inp-mpse-poles")
                                     with Vertical():
                                         yield Label("Action", classes="ctrl-label")
-                                        yield Button("Plot MPSE/GW Poles", id="btn-mpse-poles", variant="success")
-                                yield Static("MPSE/GW: click 'Plot MPSE/GW Poles' to inspect optical ELF poles & Σ(E).", id="mpse-kpi", classes="kpi-strip")
+                                        yield Button(
+                                            "Plot MPSE/GW Poles", id="btn-mpse-poles", variant="success"
+                                        )
+                                yield Static(
+                                    "MPSE/GW: click 'Plot MPSE/GW Poles' to inspect optical ELF poles & Σ(E).",
+                                    id="mpse-kpi",
+                                    classes="kpi-strip",
+                                )
                                 yield Static("(no MPSE/GW plot yet)", id="plot-mpse", classes="plot-box")
                             yield Static("Checking VRAM budget…", id="vram-kpi", classes="kpi-strip")
                             yield Static("", id="vram-warn", classes="warn-strip")
-                            yield Static("No simulation run yet — press r to run.", id="run-kpi", classes="kpi-strip")
+                            yield Static(
+                                "No simulation run yet — press r to run.", id="run-kpi", classes="kpi-strip"
+                            )
                             with Horizontal(classes="row-btn"):
                                 yield Button("▶ Run Now (r)", id="btn-run-tel", variant="primary")
                                 yield Button("Refresh VRAM Check", id="btn-refresh-vram", variant="default")
@@ -673,20 +740,34 @@ if _TEXTUAL_AVAILABLE:
                             with Horizontal(classes="row-btn"):
                                 yield Label("Quantity")
                                 yield Select(
-                                    [("Intensity I", "intensity"), ("Modulation χ", "chi"), ("Direct I₀", "direct")],
+                                    [
+                                        ("Intensity I", "intensity"),
+                                        ("Modulation χ", "chi"),
+                                        ("Direct I₀", "direct"),
+                                    ],
                                     value="intensity",
                                     allow_blank=False,
                                     id="sel-qty",
                                 )
                                 yield Label("Colormap")
                                 yield Select(
-                                    [("inferno", "inferno"), ("viridis", "viridis"), ("plasma", "plasma"), ("magma", "magma"), ("coolwarm", "coolwarm")],
+                                    [
+                                        ("inferno", "inferno"),
+                                        ("viridis", "viridis"),
+                                        ("plasma", "plasma"),
+                                        ("magma", "magma"),
+                                        ("coolwarm", "coolwarm"),
+                                    ],
                                     value="inferno",
                                     allow_blank=False,
                                     id="sel-cmap",
                                 )
                                 yield Button("Refresh Plot", id="btn-refresh-plot", variant="default")
-                            yield Static("Run a simulation or load a result file to plot diffraction curves.", id="plot-kpi", classes="kpi-strip")
+                            yield Static(
+                                "Run a simulation or load a result file to plot diffraction curves.",
+                                id="plot-kpi",
+                                classes="kpi-strip",
+                            )
                             yield Static("", id="stereo-canvas")
                             yield Static("(no plot yet)", id="plot-braille", classes="plot-box")
 
@@ -717,7 +798,17 @@ if _TEXTUAL_AVAILABLE:
 
         def on_mount(self) -> None:
             tbl = self.query_one("#tbl-telemetry", DataTable)
-            tbl.add_columns("Energy (eV)", "Method", "Device", "Prec", "Iters", "Total (ms)", "Res", "VRAM (MiB)", "RSS (MiB)")
+            tbl.add_columns(
+                "Energy (eV)",
+                "Method",
+                "Device",
+                "Prec",
+                "Iters",
+                "Total (ms)",
+                "Res",
+                "VRAM (MiB)",
+                "RSS (MiB)",
+            )
             tbl_p = self.query_one("#tbl-protos", DataTable)
             tbl_p.add_columns("Proto", "Z #", "Sym", "R_MT (Å)", "Count", "V_cons (eV)", "r_s (a₀)")
             self._log(f"[bold #38bdf8]Korringa Studio v{korringa.version()} + Taris v0.2.0[/] ready.")
@@ -774,16 +865,67 @@ if _TEXTUAL_AVAILABLE:
                 except ValueError as exc:
                     bad.append(f"{label}: {exc}")
 
-            _try("preset", lambda: setattr(s, "preset", v) if isinstance((v := self.query_one("#sel-preset", Select).value), str) else None)
-            _try("custom_path", lambda: setattr(s, "custom_path", self.query_one("#inp-custom-path", Input).value.strip()))
-            _try("radius", lambda: setattr(s, "radius_A", float(self.query_one("#inp-radius", Input).value or s.radius_A)))
-            _try("depth", lambda: setattr(s, "depth_A", float(self.query_one("#inp-depth", Input).value or s.depth_A)))
-            _try("shape", lambda: setattr(s, "shape", v) if isinstance((v := self.query_one("#sel-shape", Select).value), str) else None)
-            _try("core_level", lambda: setattr(s, "core_level", self.query_one("#inp-core", Input).value.strip() or s.core_level))
-            _try("l_max", lambda: setattr(s, "l_max", int(self.query_one("#inp-lmax", Input).value or s.l_max)))
-            _try("temperature_K", lambda: setattr(s, "temperature_K", float(self.query_one("#inp-temp", Input).value or s.temperature_K)))
-            _try("em_layer", lambda: setattr(s, "emitter_depth_layers", int(self.query_one("#inp-em-layer", Input).value or s.emitter_depth_layers)))
-            _try("em_sym", lambda: setattr(s, "emitter_symbol", self.query_one("#inp-em-sym", Input).value.strip() or s.emitter_symbol))
+            _try(
+                "preset",
+                lambda: (
+                    setattr(s, "preset", v)
+                    if isinstance((v := self.query_one("#sel-preset", Select).value), str)
+                    else None
+                ),
+            )
+            _try(
+                "custom_path",
+                lambda: setattr(s, "custom_path", self.query_one("#inp-custom-path", Input).value.strip()),
+            )
+            _try(
+                "radius",
+                lambda: setattr(
+                    s, "radius_A", float(self.query_one("#inp-radius", Input).value or s.radius_A)
+                ),
+            )
+            _try(
+                "depth",
+                lambda: setattr(s, "depth_A", float(self.query_one("#inp-depth", Input).value or s.depth_A)),
+            )
+            _try(
+                "shape",
+                lambda: (
+                    setattr(s, "shape", v)
+                    if isinstance((v := self.query_one("#sel-shape", Select).value), str)
+                    else None
+                ),
+            )
+            _try(
+                "core_level",
+                lambda: setattr(
+                    s, "core_level", self.query_one("#inp-core", Input).value.strip() or s.core_level
+                ),
+            )
+            _try(
+                "l_max", lambda: setattr(s, "l_max", int(self.query_one("#inp-lmax", Input).value or s.l_max))
+            )
+            _try(
+                "temperature_K",
+                lambda: setattr(
+                    s, "temperature_K", float(self.query_one("#inp-temp", Input).value or s.temperature_K)
+                ),
+            )
+            _try(
+                "em_layer",
+                lambda: setattr(
+                    s,
+                    "emitter_depth_layers",
+                    int(self.query_one("#inp-em-layer", Input).value or s.emitter_depth_layers),
+                ),
+            )
+            _try(
+                "em_sym",
+                lambda: setattr(
+                    s,
+                    "emitter_symbol",
+                    self.query_one("#inp-em-sym", Input).value.strip() or s.emitter_symbol,
+                ),
+            )
 
             for wid, attr in (
                 ("#sel-method", "solver_method"),
@@ -801,47 +943,191 @@ if _TEXTUAL_AVAILABLE:
                 ("#sel-beamline", "beamline_kind"),
                 ("#sel-taris-crystal", "taris_crystal"),
             ):
+
                 def _set_sel(w: str = wid, a: str = attr) -> None:
                     v = self.query_one(w, Select).value
                     if isinstance(v, str):
                         setattr(s, a, v)
+
                 _try(attr, _set_sel)
 
-            _try("energy", lambda: setattr(s, "energy_eV", float(self.query_one("#inp-energy", Input).value or s.energy_eV)))
-            _try("theta_range", lambda: setattr(s, "theta_min_deg", self._parse_pair(self.query_one("#inp-theta-range", Input).value, (s.theta_min_deg, s.theta_max_deg))[0]))
-            _try("theta_max", lambda: setattr(s, "theta_max_deg", self._parse_pair(self.query_one("#inp-theta-range", Input).value, (s.theta_min_deg, s.theta_max_deg))[1]))
-            _try("theta_step", lambda: setattr(s, "theta_step_deg", self._parse_pair(self.query_one("#inp-theta-step-phi", Input).value, (s.theta_step_deg, s.phi_deg))[0]))
-            _try("phi_deg", lambda: setattr(s, "phi_deg", self._parse_pair(self.query_one("#inp-theta-step-phi", Input).value, (s.theta_step_deg, s.phi_deg))[1]))
-            _try("e_range", lambda: _assign_triple(s, ("e_min_eV", "e_max_eV", "e_step_eV"), self._parse_triple(self.query_one("#inp-e-range", Input).value, (s.e_min_eV, s.e_max_eV, s.e_step_eV))))
-            _try("phi_range", lambda: _assign_triple(s, ("phi_min_deg", "phi_max_deg", "phi_step_deg"), self._parse_triple(self.query_one("#inp-phi-range", Input).value, (s.phi_min_deg, s.phi_max_deg, s.phi_step_deg))))
+            _try(
+                "energy",
+                lambda: setattr(
+                    s, "energy_eV", float(self.query_one("#inp-energy", Input).value or s.energy_eV)
+                ),
+            )
+            _try(
+                "theta_range",
+                lambda: setattr(
+                    s,
+                    "theta_min_deg",
+                    self._parse_pair(
+                        self.query_one("#inp-theta-range", Input).value, (s.theta_min_deg, s.theta_max_deg)
+                    )[0],
+                ),
+            )
+            _try(
+                "theta_max",
+                lambda: setattr(
+                    s,
+                    "theta_max_deg",
+                    self._parse_pair(
+                        self.query_one("#inp-theta-range", Input).value, (s.theta_min_deg, s.theta_max_deg)
+                    )[1],
+                ),
+            )
+            _try(
+                "theta_step",
+                lambda: setattr(
+                    s,
+                    "theta_step_deg",
+                    self._parse_pair(
+                        self.query_one("#inp-theta-step-phi", Input).value, (s.theta_step_deg, s.phi_deg)
+                    )[0],
+                ),
+            )
+            _try(
+                "phi_deg",
+                lambda: setattr(
+                    s,
+                    "phi_deg",
+                    self._parse_pair(
+                        self.query_one("#inp-theta-step-phi", Input).value, (s.theta_step_deg, s.phi_deg)
+                    )[1],
+                ),
+            )
+            _try(
+                "e_range",
+                lambda: _assign_triple(
+                    s,
+                    ("e_min_eV", "e_max_eV", "e_step_eV"),
+                    self._parse_triple(
+                        self.query_one("#inp-e-range", Input).value, (s.e_min_eV, s.e_max_eV, s.e_step_eV)
+                    ),
+                ),
+            )
+            _try(
+                "phi_range",
+                lambda: _assign_triple(
+                    s,
+                    ("phi_min_deg", "phi_max_deg", "phi_step_deg"),
+                    self._parse_triple(
+                        self.query_one("#inp-phi-range", Input).value,
+                        (s.phi_min_deg, s.phi_max_deg, s.phi_step_deg),
+                    ),
+                ),
+            )
+
             def _set_stereo() -> None:
-                nth, nph = self._parse_pair(self.query_one("#inp-stereo-grid", Input).value, (float(s.n_theta), float(s.n_phi)))
+                nth, nph = self._parse_pair(
+                    self.query_one("#inp-stereo-grid", Input).value, (float(s.n_theta), float(s.n_phi))
+                )
                 s.n_theta = max(3, int(round(nth)))
                 s.n_phi = max(4, int(round(nph)))
+
             _try("stereo_grid", _set_stereo)
             _try("tol", lambda: setattr(s, "tol", float(self.query_one("#inp-tol", Input).value or s.tol)))
-            _try("V0_eV", lambda: setattr(s, "V0_eV", float(self.query_one("#inp-v0", Input).value or s.V0_eV)))
-            _try("pol_theta", lambda: setattr(s, "pol_theta_deg", float(self.query_one("#inp-pol-theta", Input).value or s.pol_theta_deg)))
-            _try("pol_phi", lambda: setattr(s, "pol_phi_deg", float(self.query_one("#inp-pol-phi", Input).value or s.pol_phi_deg)))
+            _try(
+                "V0_eV", lambda: setattr(s, "V0_eV", float(self.query_one("#inp-v0", Input).value or s.V0_eV))
+            )
+            _try(
+                "pol_theta",
+                lambda: setattr(
+                    s,
+                    "pol_theta_deg",
+                    float(self.query_one("#inp-pol-theta", Input).value or s.pol_theta_deg),
+                ),
+            )
+            _try(
+                "pol_phi",
+                lambda: setattr(
+                    s, "pol_phi_deg", float(self.query_one("#inp-pol-phi", Input).value or s.pol_phi_deg)
+                ),
+            )
             if s.beamline_kind == "goniometer_linear":
                 s.beta_deg = s.pol_theta_deg
-            _try("helicity", lambda: setattr(s, "helicity", int(str(self.query_one("#sel-helicity", Select).value or 1))))
-            _try("debye_K", lambda: setattr(s, "debye_K", float(self.query_one("#inp-debye", Input).value or s.debye_K)))
-            _try("domains", lambda: setattr(s, "domains_deg", self.query_one("#inp-domains", Input).value.strip()))
-            _try("empty_spheres", lambda: setattr(s, "empty_spheres", bool(self.query_one("#sw-empty-spheres", Switch).value)))
-            _try("thermal_tmatrix", lambda: setattr(s, "thermal_tmatrix", bool(self.query_one("#sw-thermal", Switch).value)))
-            _try("outdir", lambda: setattr(s, "export_dir", self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out"))
-            _try("taris_formula", lambda: setattr(s, "taris_formula", self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula))
-            _try("taris_facet", lambda: setattr(s, "taris_facet", self.query_one("#inp-taris-facet", Input).value.strip() or s.taris_facet))
-            _try("taris_layers", lambda: setattr(s, "taris_layers", max(1, int(self.query_one("#inp-taris-layers", Input).value or s.taris_layers))))
-            _try("bo_max_es", lambda: setattr(s, "bo_max_es", max(1, int(self.query_one("#inp-bo-max-es", Input).value or s.bo_max_es))))
+            _try(
+                "helicity",
+                lambda: setattr(s, "helicity", int(str(self.query_one("#sel-helicity", Select).value or 1))),
+            )
+            _try(
+                "debye_K",
+                lambda: setattr(s, "debye_K", float(self.query_one("#inp-debye", Input).value or s.debye_K)),
+            )
+            _try(
+                "domains",
+                lambda: setattr(s, "domains_deg", self.query_one("#inp-domains", Input).value.strip()),
+            )
+            _try(
+                "empty_spheres",
+                lambda: setattr(s, "empty_spheres", bool(self.query_one("#sw-empty-spheres", Switch).value)),
+            )
+            _try(
+                "thermal_tmatrix",
+                lambda: setattr(s, "thermal_tmatrix", bool(self.query_one("#sw-thermal", Switch).value)),
+            )
+            _try(
+                "outdir",
+                lambda: setattr(
+                    s,
+                    "export_dir",
+                    self.query_one("#inp-outdir", Input).value.strip() or "./korringa_tui_out",
+                ),
+            )
+            _try(
+                "taris_formula",
+                lambda: setattr(
+                    s,
+                    "taris_formula",
+                    self.query_one("#inp-taris-formula", Input).value.strip() or s.taris_formula,
+                ),
+            )
+            _try(
+                "taris_facet",
+                lambda: setattr(
+                    s, "taris_facet", self.query_one("#inp-taris-facet", Input).value.strip() or s.taris_facet
+                ),
+            )
+            _try(
+                "taris_layers",
+                lambda: setattr(
+                    s,
+                    "taris_layers",
+                    max(1, int(self.query_one("#inp-taris-layers", Input).value or s.taris_layers)),
+                ),
+            )
+            _try(
+                "bo_max_es",
+                lambda: setattr(
+                    s, "bo_max_es", max(1, int(self.query_one("#inp-bo-max-es", Input).value or s.bo_max_es))
+                ),
+            )
+
             def _set_bo_iters() -> None:
-                ni, nit = self._parse_pair(self.query_one("#inp-bo-iters", Input).value, (float(s.bo_n_init), float(s.bo_n_iter)))
+                ni, nit = self._parse_pair(
+                    self.query_one("#inp-bo-iters", Input).value, (float(s.bo_n_init), float(s.bo_n_iter))
+                )
                 s.bo_n_init = max(1, int(round(ni)))
                 s.bo_n_iter = max(1, int(round(nit)))
+
             _try("bo_iters", _set_bo_iters)
-            _try("mpse_preset", lambda: setattr(s, "mpse_preset", v) if isinstance((v := self.query_one("#sel-mpse-preset", Select).value), str) else None)
-            _try("mpse_n_poles", lambda: setattr(s, "mpse_n_poles", max(1, min(64, int(self.query_one("#inp-mpse-poles", Input).value or s.mpse_n_poles)))))
+            _try(
+                "mpse_preset",
+                lambda: (
+                    setattr(s, "mpse_preset", v)
+                    if isinstance((v := self.query_one("#sel-mpse-preset", Select).value), str)
+                    else None
+                ),
+            )
+            _try(
+                "mpse_n_poles",
+                lambda: setattr(
+                    s,
+                    "mpse_n_poles",
+                    max(1, min(64, int(self.query_one("#inp-mpse-poles", Input).value or s.mpse_n_poles))),
+                ),
+            )
             if bad:
                 self._show_error("Invalid input: " + "; ".join(bad[:2]))
             return s
@@ -857,15 +1143,17 @@ if _TEXTUAL_AVAILABLE:
                         k = str(o.get("kind", "?"))
                         p = o.get("params", {})
                         if k == "adsorbate":
-                            parts.append(f"ads({p.get('adsorbate','O')}@{p.get('site','ontop')},h={p.get('height_angstrom',1.9)})")
+                            parts.append(
+                                f"ads({p.get('adsorbate', 'O')}@{p.get('site', 'ontop')},h={p.get('height_angstrom', 1.9)})"
+                            )
                         elif k == "vacancy":
-                            parts.append(f"vac(sh={p.get('shell',1)})")
+                            parts.append(f"vac(sh={p.get('shell', 1)})")
                         elif k == "substitutional":
-                            parts.append(f"sub({p.get('dopant','Ag')})")
+                            parts.append(f"sub({p.get('dopant', 'Ag')})")
                         elif k == "relax_layer":
-                            parts.append(f"relax(L{p.get('layer',1)},dz={p.get('dz_angstrom',-0.05)})")
+                            parts.append(f"relax(L{p.get('layer', 1)},dz={p.get('dz_angstrom', -0.05)})")
                         elif k == "voronoi_es":
-                            parts.append(f"es(r={p.get('r_min',0.55)})")
+                            parts.append(f"es(r={p.get('r_min', 0.55)})")
                         else:
                             parts.append(k)
                     txt = "Ops: " + ", ".join(parts)
@@ -992,8 +1280,10 @@ if _TEXTUAL_AVAILABLE:
                 if timings:
                     for idx, t in enumerate(timings):
                         ev = float(energies[idx]) if idx < len(energies) else 0.0
+
                         def get(k: str, d: Any = 0, _t: Any = t) -> Any:
                             return _t.get(k, d) if isinstance(_t, dict) else getattr(_t, k, d)
+
                         tbl.add_row(
                             f"{ev:.1f}",
                             str(get("method_used", method)),
@@ -1030,7 +1320,9 @@ if _TEXTUAL_AVAILABLE:
             ph = np.asarray(res["phi_deg"] if is_dict else res.phi_deg, dtype=np.float64)
             q = self.plot_quantity
             if is_dict:
-                vals = np.asarray(res.get(q if q != "direct" else "intensity_direct", res["intensity"]), dtype=np.float64)
+                vals = np.asarray(
+                    res.get(q if q != "direct" else "intensity_direct", res["intensity"]), dtype=np.float64
+                )
             else:
                 vals = np.asarray(getattr(res, "intensity_direct" if q == "direct" else q), dtype=np.float64)
 
@@ -1085,7 +1377,9 @@ if _TEXTUAL_AVAILABLE:
                     self._refresh_modops_label()
                     self._refresh_script_preview()
                     self._render_cluster_panel()
-                    self._log(f"[#34d399]Built & verified:[/] {self.state.preset} ({cl.n_atoms} atoms, {self.last_cert_summary}).")
+                    self._log(
+                        f"[#34d399]Built & verified:[/] {self.state.preset} ({cl.n_atoms} atoms, {self.last_cert_summary})."
+                    )
 
                 self.call_from_thread(_apply)
             except Exception as exc:
@@ -1111,7 +1405,7 @@ if _TEXTUAL_AVAILABLE:
                     self._refresh_script_preview()
                     self._render_cluster_panel()
                     self._log(
-                        f"[bold #34d399]Done in {wall_s*1000.0:.1f} ms[/] — "
+                        f"[bold #34d399]Done in {wall_s * 1000.0:.1f} ms[/] — "
                         f"{res.method_used} ({res.device_used}/{res.precision_used})."
                     )
 
@@ -1176,7 +1470,10 @@ if _TEXTUAL_AVAILABLE:
                 return
             self._sync_state_from_widgets()
             if event.control.id == "sel-preset" and isinstance(event.value, str):
-                if event.value not in ("Custom JSON/Cluster", "File → Cleave (hkl)") or self.state.custom_path.strip():
+                if (
+                    event.value not in ("Custom JSON/Cluster", "File → Cleave (hkl)")
+                    or self.state.custom_path.strip()
+                ):
                     self._build_cluster_worker()
             self._refresh_vram_display()
             self._refresh_script_preview()
@@ -1245,8 +1542,7 @@ if _TEXTUAL_AVAILABLE:
                 )
                 v_curves_raw = data.get("v_mt_curves", ())
                 pot_series = [
-                    (lbl, rr, vv, colors[i % len(colors)])
-                    for i, (lbl, rr, vv) in enumerate(v_curves_raw)
+                    (lbl, rr, vv, colors[i % len(colors)]) for i, (lbl, rr, vv) in enumerate(v_curves_raw)
                 ]
                 pot_bp = braille_plot(
                     pot_series,
@@ -1388,7 +1684,9 @@ if _TEXTUAL_AVAILABLE:
                     self._clear_error()
                     self.query_one("#mpse-kpi", Static).update(kpi_txt)
                     self.query_one("#plot-mpse", Static).update(mp_bp)
-                    self._log(f"[#34d399]MPSE/GW poles ready:[/] {mp['material']} ({mp['n_poles']} poles, f-sum={mp['f_sum_ratio']:.3f}).")
+                    self._log(
+                        f"[#34d399]MPSE/GW poles ready:[/] {mp['material']} ({mp['n_poles']} poles, f-sum={mp['f_sum_ratio']:.3f})."
+                    )
 
                 self.call_from_thread(_apply_mpse)
             except Exception as exc:
@@ -1407,22 +1705,54 @@ if _TEXTUAL_AVAILABLE:
                     species = self.query_one("#inp-op-species", Input).value.strip() or "O"
                     site = str(self.query_one("#sel-op-site", Select).value or "ontop")
                     raw_val = self.query_one("#inp-op-val", Input).value.strip()
-                    val = float(raw_val) if raw_val else (1.9 if kind == "adsorbate" else (0.55 if kind == "voronoi_es" else (1.0 if kind == "vacancy" else -0.05)))
+                    val = (
+                        float(raw_val)
+                        if raw_val
+                        else (
+                            1.9
+                            if kind == "adsorbate"
+                            else (0.55 if kind == "voronoi_es" else (1.0 if kind == "vacancy" else -0.05))
+                        )
+                    )
                     if kind == "adsorbate":
-                        self.state.mod_ops.append({"kind": "adsorbate", "params": {"adsorbate": species, "site": site, "height_angstrom": val, "absorber_on_adsorbate": True}})
+                        self.state.mod_ops.append(
+                            {
+                                "kind": "adsorbate",
+                                "params": {
+                                    "adsorbate": species,
+                                    "site": site,
+                                    "height_angstrom": val,
+                                    "absorber_on_adsorbate": True,
+                                },
+                            }
+                        )
                     elif kind == "vacancy":
                         sh_n = 1 if abs(val - 1.9) < 1e-6 else max(1, int(round(val)))
-                        self.state.mod_ops.append({"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": sh_n}})
+                        self.state.mod_ops.append(
+                            {"kind": "vacancy", "params": {"target": "nearest_neighbor", "shell": sh_n}}
+                        )
                     elif kind == "substitutional":
-                        self.state.mod_ops.append({"kind": "substitutional", "params": {"dopant": species, "target": "nearest_neighbor", "shell": 1}})
+                        self.state.mod_ops.append(
+                            {
+                                "kind": "substitutional",
+                                "params": {"dopant": species, "target": "nearest_neighbor", "shell": 1},
+                            }
+                        )
                     elif kind == "interstitial":
                         self.state.mod_ops.append({"kind": "interstitial", "params": {"symbol": species}})
                     elif kind == "voronoi_es":
                         r_min = 0.55 if abs(val - 1.9) < 1e-6 else max(0.3, min(1.5, val))
-                        self.state.mod_ops.append({"kind": "voronoi_es", "params": {"r_min": r_min, "max_empty_spheres": 16}})
+                        self.state.mod_ops.append(
+                            {"kind": "voronoi_es", "params": {"r_min": r_min, "max_empty_spheres": 16}}
+                        )
                     else:
                         dz_v = -0.05 if abs(val - 1.9) < 1e-6 else val
-                        self.state.mod_ops.append({"kind": "relax_layer", "params": {"layer": 1, "dz_angstrom": dz_v, "dr_radial_angstrom": 0.0}})
+                        self.state.mod_ops.append(
+                            {
+                                "kind": "relax_layer",
+                                "params": {"layer": 1, "dz_angstrom": dz_v, "dr_radial_angstrom": 0.0},
+                            }
+                        )
                     self._refresh_modops_label()
                     self._refresh_script_preview()
                     self._build_cluster_worker()

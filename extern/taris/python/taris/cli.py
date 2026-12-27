@@ -23,7 +23,9 @@ def _cmd_info(_args: argparse.Namespace) -> int:
     print(f"CUDA GPU      : {has_gpu}")
     if has_gpu:
         info = taris.gpu_device_info()
-        print(f"  Device      : {info.get('name', 'unknown')} (SM {info.get('sm_major', '?')}.{info.get('sm_minor', '?')})")
+        print(
+            f"  Device      : {info.get('name', 'unknown')} (SM {info.get('sm_major', '?')}.{info.get('sm_minor', '?')})"
+        )
         print(f"  VRAM (MiB)  : {info.get('vram_mb', '?')}")
     for pkg in ("ase", "h5py", "scipy", "PIL", "textual"):
         try:
@@ -63,7 +65,11 @@ def _cmd_nomad(args: argparse.Namespace) -> int:
             print(f"Not a valid Taris HDF5 archive: {args.input}", file=sys.stderr)
             return 1
         arc = parser.parse(args.input)
-        out = pathlib.Path(args.output) if args.output else pathlib.Path(args.input).with_suffix(".archive.json")
+        out = (
+            pathlib.Path(args.output)
+            if args.output
+            else pathlib.Path(args.input).with_suffix(".archive.json")
+        )
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(arc, indent=2) + "\n", encoding="utf-8")
         print(f"Parsed {args.input} -> {out}")
@@ -76,10 +82,14 @@ def _cmd_nomad(args: argparse.Namespace) -> int:
             bundle_title=args.name,
             include_full_tensors=not args.compact,
         )
-        print(f"Built NOMAD bundle: {manifest['zip_path']} ({manifest['n_entries']} entries, {manifest['zip_bytes']} bytes)")
+        print(
+            f"Built NOMAD bundle: {manifest['zip_path']} ({manifest['n_entries']} entries, {manifest['zip_bytes']} bytes)"
+        )
         return 0
     if action == "upload":
-        base_url = args.url if args.url else (nomad_io.NOMAD_TEST_API if args.test else nomad_io.NOMAD_PROD_API)
+        base_url = (
+            args.url if args.url else (nomad_io.NOMAD_TEST_API if args.test else nomad_io.NOMAD_PROD_API)
+        )
         res = nomad_io.upload_to_nomad(
             args.archive,
             base_url=base_url,
@@ -87,12 +97,17 @@ def _cmd_nomad(args: argparse.Namespace) -> int:
             publish=args.publish,
             wait=not args.no_wait,
         )
-        print(json.dumps({
-            "upload_id": res["upload_id"],
-            "base_url": res["base_url"],
-            "process_status": res["process_status"],
-            "published": res["published"],
-        }, indent=2))
+        print(
+            json.dumps(
+                {
+                    "upload_id": res["upload_id"],
+                    "base_url": res["base_url"],
+                    "process_status": res["process_status"],
+                    "published": res["published"],
+                },
+                indent=2,
+            )
+        )
         return 0
     return 1
 
@@ -110,8 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_info = sub.add_parser("info", help="Print runtime, GPU, and optional dependency status.")
     p_info.set_defaults(func=_cmd_info)
 
-    p_tui = sub.add_parser("tui", help='Launch the interactive Textual TUI (requires pip install "taris[tui]").')
-    p_tui.add_argument("--structure", type=str, default=None, help="Optional structure file (.cif, .vasp, .extxyz, .json).")
+    p_tui = sub.add_parser(
+        "tui", help='Launch the interactive Textual TUI (requires pip install "taris[tui]").'
+    )
+    p_tui.add_argument(
+        "--structure", type=str, default=None, help="Optional structure file (.cif, .vasp, .extxyz, .json)."
+    )
     p_tui.add_argument(
         "--preset",
         choices=("ped", "xas", "leed", "aed"),
@@ -120,7 +139,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_tui.set_defaults(func=_cmd_tui)
 
-    p_nomad = sub.add_parser("nomad", help="Generate NOMAD schemas, parse Taris .h5 files, build bundles, and upload via REST API v1.")
+    p_nomad = sub.add_parser(
+        "nomad",
+        help="Generate NOMAD schemas, parse Taris .h5 files, build bundles, and upload via REST API v1.",
+    )
     nomad_sub = p_nomad.add_subparsers(dest="nomad_command", required=True)
 
     p_ns = nomad_sub.add_parser("schema", help="Write taris.schema.archive.yaml.")
@@ -132,26 +154,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_np.add_argument("-o", "--output", default=None, help="Output .archive.json path.")
     p_np.set_defaults(func=_cmd_nomad)
 
-    p_nb = nomad_sub.add_parser("bundle", help="Package one or more Taris .h5 files into a NOMAD upload .zip.")
+    p_nb = nomad_sub.add_parser(
+        "bundle", help="Package one or more Taris .h5 files into a NOMAD upload .zip."
+    )
     p_nb.add_argument("inputs", nargs="+", help="One or more Taris .h5 files.")
     p_nb.add_argument("-o", "--output", required=True, help="Output .zip path.")
     p_nb.add_argument("--name", default="Taris Spectroscopy Reference Dataset", help="Bundle title.")
-    p_nb.add_argument("--compact", action="store_true", help="Omit full 3D complex tensors from .archive.json (kept in .h5).")
+    p_nb.add_argument(
+        "--compact",
+        action="store_true",
+        help="Omit full 3D complex tensors from .archive.json (kept in .h5).",
+    )
     p_nb.set_defaults(func=_cmd_nomad)
 
-    p_nu = nomad_sub.add_parser("upload", help="Upload a NOMAD .zip bundle via REST API v1 (uses $NOMAD_TOKEN).")
+    p_nu = nomad_sub.add_parser(
+        "upload", help="Upload a NOMAD .zip bundle via REST API v1 (uses $NOMAD_TOKEN)."
+    )
     p_nu.add_argument("archive", help="Path to the .zip bundle.")
     p_nu.add_argument("--name", default=None, help="Upload display name in NOMAD.")
-    p_nu.add_argument("--test", action="store_true", help="Use NOMAD test sandbox (nomad-lab.eu/prod/v1/test/api/v1).")
+    p_nu.add_argument(
+        "--test", action="store_true", help="Use NOMAD test sandbox (nomad-lab.eu/prod/v1/test/api/v1)."
+    )
     p_nu.add_argument("--url", default=None, help="Custom NOMAD Oasis API v1 base URL.")
-    p_nu.add_argument("--publish", action="store_true", help="Publish upload automatically after processing completes.")
-    p_nu.add_argument("--no-wait", action="store_true", help="Return immediately without polling processing status.")
+    p_nu.add_argument(
+        "--publish", action="store_true", help="Publish upload automatically after processing completes."
+    )
+    p_nu.add_argument(
+        "--no-wait", action="store_true", help="Return immediately without polling processing status."
+    )
     p_nu.set_defaults(func=_cmd_nomad)
     return parser
 
 
 def nomad_schema_default() -> str:
     from taris.io.nomad import NOMAD_SCHEMA_FILENAME
+
     return NOMAD_SCHEMA_FILENAME
 
 

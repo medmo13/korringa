@@ -185,9 +185,7 @@ class TestFitCoreAndExportsV032(unittest.TestCase):
         )
         with mock.patch.dict(sys.modules, {"cma": None, "scipy": None, "scipy.optimize": None}):
             with mock.patch.object(builtins, "__import__", side_effect=_block_opt_pkgs):
-                res_np = kp.run_hybrid_fit(
-                    _obj, _build_tree(), config=cfg_np, jac_fn=_jac, data_span=120.0
-                )
+                res_np = kp.run_hybrid_fit(_obj, _build_tree(), config=cfg_np, jac_fn=_jac, data_span=120.0)
 
         self.assertTrue(np.allclose(res_np.best_vector, x_true, atol=1e-5))
         self.assertLessEqual(res_np.max_spatial_step_taken_A, res_np.wavelength_step_cap_A + 1e-12)
@@ -254,6 +252,7 @@ class TestFitCoreAndExportsV032(unittest.TestCase):
         # 3) SciPy L-BFGS-B mode (when scipy is installed) + Poisson NLL AIC/BIC check
         try:
             import scipy.optimize  # noqa: F401
+
             has_scipy = True
         except ImportError:
             has_scipy = False
@@ -295,9 +294,7 @@ class TestFitStructureEndToEndV032(unittest.TestCase):
         pot_true = kp.PotentialConfig(l_max=3, v0_override_eV=12.2)
         s02_true = 0.85
 
-        sim_true = kp.simulate(
-            cl_true, energy, th, ph, potential_config=pot_true, solver_config=solv_cfg
-        )
+        sim_true = kp.simulate(cl_true, energy, th, ph, potential_config=pot_true, solver_config=solv_cfg)
         i_target = s02_true * np.asarray(sim_true.intensity, dtype=np.float64).ravel()
 
         # 1) Fixed-V0 geometry + s02 exact recovery under scale-sensitive `mse` (< 1e-8 R_P)

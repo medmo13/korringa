@@ -1,11 +1,11 @@
 """Unified v0.5.0 verification suite covering:
-  - Version SSoT (0.5.0) & strictly numpy-only `import korringa`
-  - Full 19-solver roster (SolverMethod 0..18, including Block_PCOCR & Block_PCOCR_StarTree)
-  - Sample / Probe / Engine / Capture + 5-Card KorringaReport
-  - Wiscombe (1980) l_eff(E), adaptive Chebyshev-Lobatto energy interpolation, optical-theorem audit
-  - HPC SLURM LPT job sharding (`parse_shard_spec`, `shard_jobs`)
-  - Lean 4 proof certificate presence & 0 sorry/axiom check
-  - Bundled Taris v0.2.0 tree & library build check
+- Version SSoT (0.5.0) & strictly numpy-only `import korringa`
+- Full 19-solver roster (SolverMethod 0..18, including Block_PCOCR & Block_PCOCR_StarTree)
+- Sample / Probe / Engine / Capture + 5-Card KorringaReport
+- Wiscombe (1980) l_eff(E), adaptive Chebyshev-Lobatto energy interpolation, optical-theorem audit
+- HPC SLURM LPT job sharding (`parse_shard_spec`, `shard_jobs`)
+- Lean 4 proof certificate presence & 0 sorry/axiom check
+- Bundled Taris v0.2.0 tree & library build check
 """
 
 from __future__ import annotations
@@ -76,7 +76,9 @@ def test_full_19_solver_roster_and_pcocr_run() -> None:
 
     # Run end-to-end PED check comparing Block_PCOCR_StarTree vs DenseLU
     d = 2.556
-    pos = np.array([[0.0, 0.0, 0.0], [d, 0.0, -1.8], [-d, 0.0, -1.8], [0.0, d, -1.8], [0.0, -d, -1.8]], dtype=np.float64)
+    pos = np.array(
+        [[0.0, 0.0, 0.0], [d, 0.0, -1.8], [-d, 0.0, -1.8], [0.0, d, -1.8], [0.0, -d, -1.8]], dtype=np.float64
+    )
     cl = korringa.Cluster(pos, ["Cu"] * 5, l_max=3)
     th = np.array([0.0, 20.0, 40.0, 60.0])
     ph = np.array([0.0, 30.0, 60.0, 90.0])
@@ -127,12 +129,30 @@ def test_workflow_and_5_card_report(tmp_path: Path) -> None:
     # Real fcc Cu(001) C4v cluster executed end-to-end through Simulation + _korringa
     a = 3.615
     h = a / 2.0
-    pts = np.array([
-        [0.0, 0.0, 0.0],
-        [h, h, 0.0], [-h, h, 0.0], [h, -h, 0.0], [-h, -h, 0.0],
-        [h, 0.0, -h], [-h, 0.0, -h], [0.0, h, -h], [0.0, -h, -h],
-    ], dtype=np.float64)
-    cl = kp.Cluster(pts, ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
+    pts = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [h, h, 0.0],
+            [-h, h, 0.0],
+            [h, -h, 0.0],
+            [-h, -h, 0.0],
+            [h, 0.0, -h],
+            [-h, 0.0, -h],
+            [0.0, h, -h],
+            [0.0, -h, -h],
+        ],
+        dtype=np.float64,
+    )
+    cl = kp.Cluster(
+        pts,
+        ["Cu"] * len(pts),
+        emitter_index=0,
+        l_max=4,
+        z_surf=1.5,
+        V0_eV=10.5,
+        temperature_K=0.0,
+        core_level="2p",
+    )
 
     pg = kp.detect_surface_point_group(cl)
     assert pg["point_group"] == "C4v"
@@ -146,7 +166,9 @@ def test_workflow_and_5_card_report(tmp_path: Path) -> None:
         theta_deg=np.array([0.0, 20.0, 40.0]),
         phi_deg=np.zeros(3),
     )
-    engine = kp.Engine(accuracy=1e-3, method="Block_PCOCR_StarTree", device="CPU", potential_backend="builtin")
+    engine = kp.Engine(
+        accuracy=1e-3, method="Block_PCOCR_StarTree", device="CPU", potential_backend="builtin"
+    )
     out_json = tmp_path / "ledger.json"
     out_dir = tmp_path / "cap"
     capture = kp.Capture(amplitudes=True, descriptors=True, output_dir=out_dir, report_json=out_json)
@@ -188,7 +210,13 @@ def test_slurm_lpt_sharding() -> None:
             self.l_max = l_max
 
     jobs = [
-        BatchJob(job_id=f"j{i}", cluster=_FakeCl(10 + i * 5, 4), energies_eV=[100.0], theta_deg=[0.0], phi_deg=[0.0])
+        BatchJob(
+            job_id=f"j{i}",
+            cluster=_FakeCl(10 + i * 5, 4),
+            energies_eV=[100.0],
+            theta_deg=[0.0],
+            phi_deg=[0.0],
+        )
         for i in range(12)
     ]
     seen = []
@@ -231,7 +259,16 @@ def test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning() -> None:
         for k in range(-2, 1)
         if (i + j + k) % 2 == 0 and np.linalg.norm([i * h, j * h, k * h]) <= 3.7
     ]
-    cl = kp.Cluster(np.asarray(pts, dtype=np.float64), ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
+    cl = kp.Cluster(
+        np.asarray(pts, dtype=np.float64),
+        ["Cu"] * len(pts),
+        emitter_index=0,
+        l_max=4,
+        z_surf=1.5,
+        V0_eV=10.5,
+        temperature_K=0.0,
+        core_level="2p",
+    )
     th = np.arange(0.0, 61.0, 10.0)
     ph = np.zeros_like(th)
 
@@ -239,24 +276,61 @@ def test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning() -> None:
     prop_cpu = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
     post_cpu = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, fixed_crystal=True, device="cpu")
 
-    r_lu = kp.Simulation(cl, potential_config=pot_cpu, propagator_config=prop_cpu,
-                         solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
-                         post_config=post_cpu).run(np.array([150.0]), th, ph)
-    r_pc = kp.Simulation(cl, potential_config=pot_cpu, propagator_config=prop_cpu,
-                         solver_config=kp.SolverConfig(formulation="forward", method="block_pcocr_startree", precision="fp64", tol=1e-9, thermal_tmatrix=False, device="cpu"),
-                         post_config=post_cpu).run(np.array([150.0]), th, ph)
+    r_lu = kp.Simulation(
+        cl,
+        potential_config=pot_cpu,
+        propagator_config=prop_cpu,
+        solver_config=kp.SolverConfig(
+            formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"
+        ),
+        post_config=post_cpu,
+    ).run(np.array([150.0]), th, ph)
+    r_pc = kp.Simulation(
+        cl,
+        potential_config=pot_cpu,
+        propagator_config=prop_cpu,
+        solver_config=kp.SolverConfig(
+            formulation="forward",
+            method="block_pcocr_startree",
+            precision="fp64",
+            tol=1e-9,
+            thermal_tmatrix=False,
+            device="cpu",
+        ),
+        post_config=post_cpu,
+    ).run(np.array([150.0]), th, ph)
     rp = float(metrics.pendry_r_factor(th, r_pc.intensity.ravel(), r_lu.intensity.ravel(), vi=4.0))
     assert rp < 1e-12
     assert r_pc.timings[0]["fallback_reason"] == ""
 
     # Thermal warning guard when thermal_model != static and T > 0 with thermal_tmatrix=False
-    cl_300 = kp.Cluster(np.asarray(pts, dtype=np.float64), ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+    cl_300 = kp.Cluster(
+        np.asarray(pts, dtype=np.float64),
+        ["Cu"] * len(pts),
+        emitter_index=0,
+        l_max=4,
+        z_surf=1.5,
+        V0_eV=10.5,
+        temperature_K=300.0,
+        core_level="2p",
+    )
     with warnings.catch_warnings(record=True) as wlog:
         warnings.simplefilter("always")
-        kp.Simulation(cl_300, potential_config=kp.PotentialConfig(l_max=4, imfp_override_A=5.0, thermal_model="brouder", device="cpu"),
-                      propagator_config=prop_cpu,
-                      solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", thermal_tmatrix=False, device="cpu"),
-                      post_config=post_cpu).run(np.array([150.0]), th, ph)
+        kp.Simulation(
+            cl_300,
+            potential_config=kp.PotentialConfig(
+                l_max=4, imfp_override_A=5.0, thermal_model="brouder", device="cpu"
+            ),
+            propagator_config=prop_cpu,
+            solver_config=kp.SolverConfig(
+                formulation="forward",
+                method="dense_lu",
+                precision="fp64",
+                thermal_tmatrix=False,
+                device="cpu",
+            ),
+            post_config=post_cpu,
+        ).run(np.array([150.0]), th, ph)
     assert any("thermal_tmatrix=False" in str(w.message) for w in wlog)
 
     # CUDA mixed_fp32_fp64 check (only if GPU available)
@@ -264,12 +338,22 @@ def test_scf_iter1_pcocr_forward_cuda_mixed_and_thermal_warning() -> None:
         pot_g = kp.PotentialConfig(l_max=4, imfp_override_A=5.0, thermal_model="static", device="cuda")
         prop_g = kp.PropagatorConfig(mode="pair_rtr", device="cuda")
         post_g = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, fixed_crystal=True, device="cuda")
-        r_mx = kp.Simulation(cl, potential_config=pot_g, propagator_config=prop_g,
-                             solver_config=kp.SolverConfig(formulation="forward", method="fgmres_p3_ord2", precision="mixed_fp32_fp64", tol=1e-8, thermal_tmatrix=False, device="cuda"),
-                             post_config=post_g).run(np.array([150.0]), th, ph)
+        r_mx = kp.Simulation(
+            cl,
+            potential_config=pot_g,
+            propagator_config=prop_g,
+            solver_config=kp.SolverConfig(
+                formulation="forward",
+                method="fgmres_p3_ord2",
+                precision="mixed_fp32_fp64",
+                tol=1e-8,
+                thermal_tmatrix=False,
+                device="cuda",
+            ),
+            post_config=post_g,
+        ).run(np.array([150.0]), th, ph)
         assert r_mx.timings[0]["precision_used"] == "MixedFP32_FP64"
         assert float(r_mx.timings[0]["final_rel_residual"]) < 1e-7
-
 
 
 def test_wave_b_algorithms_and_citations() -> None:
@@ -284,29 +368,75 @@ def test_wave_b_algorithms_and_citations() -> None:
     # 2. Low-KE (35 eV) Cu cluster for Tree_Cheb4_RRE & GPU Block_PCOCR
     a = 3.615
     h = a / 2.0
-    pts = np.array([
-        [0.0, 0.0, 0.0],
-        [h, h, 0.0], [-h, h, 0.0], [h, -h, 0.0], [-h, -h, 0.0],
-        [h, 0.0, -h], [-h, 0.0, -h], [0.0, h, -h], [0.0, -h, -h],
-        [a, 0.0, 0.0], [-a, 0.0, 0.0], [0.0, a, 0.0], [0.0, -a, 0.0],
-    ], dtype=np.float64)
-    cl = kp.Cluster(pts, ["Cu"] * len(pts), emitter_index=0, l_max=4, z_surf=1.5, V0_eV=10.5, temperature_K=0.0, core_level="2p")
+    pts = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [h, h, 0.0],
+            [-h, h, 0.0],
+            [h, -h, 0.0],
+            [-h, -h, 0.0],
+            [h, 0.0, -h],
+            [-h, 0.0, -h],
+            [0.0, h, -h],
+            [0.0, -h, -h],
+            [a, 0.0, 0.0],
+            [-a, 0.0, 0.0],
+            [0.0, a, 0.0],
+            [0.0, -a, 0.0],
+        ],
+        dtype=np.float64,
+    )
+    cl = kp.Cluster(
+        pts,
+        ["Cu"] * len(pts),
+        emitter_index=0,
+        l_max=4,
+        z_surf=1.5,
+        V0_eV=10.5,
+        temperature_K=0.0,
+        core_level="2p",
+    )
     th = np.array([0.0, 15.0, 30.0, 45.0, 60.0])
     ph = np.zeros_like(th)
 
     pot = kp.PotentialConfig(l_max=4, thermal_model="static", include_zpm=False, device="cpu")
     prop = kp.PropagatorConfig(mode="pair_rtr", device="cpu")
-    post = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device="cpu")
+    post = kp.PostConfig(
+        pol_mode="fixed_linear",
+        pol_theta_deg=0.0,
+        pol_phi_deg=0.0,
+        fixed_crystal=True,
+        apply_snell_jacobian=False,
+        device="cpu",
+    )
 
     ref = kp.Simulation(
-        cl, potential_config=pot, propagator_config=prop,
-        solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", precision="fp64", tol=1e-10, thermal_tmatrix=False, device="cpu"),
+        cl,
+        potential_config=pot,
+        propagator_config=prop,
+        solver_config=kp.SolverConfig(
+            formulation="forward",
+            method="dense_lu",
+            precision="fp64",
+            tol=1e-10,
+            thermal_tmatrix=False,
+            device="cpu",
+        ),
         post_config=post,
     ).run(np.array([35.0]), th, ph)
 
     res_tcr = kp.Simulation(
-        cl, potential_config=pot, propagator_config=prop,
-        solver_config=kp.SolverConfig(formulation="forward", method="tree_cheb4_rre", precision="fp64", tol=1e-9, thermal_tmatrix=False, device="cpu"),
+        cl,
+        potential_config=pot,
+        propagator_config=prop,
+        solver_config=kp.SolverConfig(
+            formulation="forward",
+            method="tree_cheb4_rre",
+            precision="fp64",
+            tol=1e-9,
+            thermal_tmatrix=False,
+            device="cpu",
+        ),
         post_config=post,
     ).run(np.array([35.0]), th, ph)
     assert res_tcr.timings[0]["method_used"] == "Tree_Cheb4_RRE"
@@ -321,10 +451,26 @@ def test_wave_b_algorithms_and_citations() -> None:
         for prec in ("fp64", "mixed_fp32_fp64"):
             res_pc = kp.Simulation(
                 cl,
-                potential_config=kp.PotentialConfig(l_max=4, thermal_model="static", include_zpm=False, device="cuda"),
+                potential_config=kp.PotentialConfig(
+                    l_max=4, thermal_model="static", include_zpm=False, device="cuda"
+                ),
                 propagator_config=kp.PropagatorConfig(mode="pair_rtr", device="cuda"),
-                solver_config=kp.SolverConfig(formulation="forward", method="block_pcocr", precision=prec, tol=1e-8, thermal_tmatrix=False, device="cuda"),
-                post_config=kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, device="cuda"),
+                solver_config=kp.SolverConfig(
+                    formulation="forward",
+                    method="block_pcocr",
+                    precision=prec,
+                    tol=1e-8,
+                    thermal_tmatrix=False,
+                    device="cuda",
+                ),
+                post_config=kp.PostConfig(
+                    pol_mode="fixed_linear",
+                    pol_theta_deg=0.0,
+                    pol_phi_deg=0.0,
+                    fixed_crystal=True,
+                    apply_snell_jacobian=False,
+                    device="cuda",
+                ),
             ).run(np.array([35.0]), th, ph)
             assert res_pc.timings[0]["device_used"] == "CUDA"
             assert res_pc.timings[0]["method_used"] == "Block_PCOCR"

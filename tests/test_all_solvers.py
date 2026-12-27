@@ -262,7 +262,9 @@ class TestAllSolvers(unittest.TestCase):
                         phi_deg=0.0,
                         solver_config=solv,
                     )
-                    self.assertTrue(np.all(np.isfinite(res.intensity)), f"{method}/{form} produced non-finite values")
+                    self.assertTrue(
+                        np.all(np.isfinite(res.intensity)), f"{method}/{form} produced non-finite values"
+                    )
                     rp, err = _pendry_and_nrmse(self.theta_deg, res.intensity, ref_res.intensity)
                     self.assertLess(rp, 1e-5, msg=f"{method}/{form} R_P={rp:.3e} >= 1e-5")
                     self.assertLess(err, 1e-4, msg=f"{method}/{form} NRMSE={err:.3e} >= 1e-4")
@@ -400,17 +402,25 @@ class TestAllSolvers(unittest.TestCase):
             ke_eV=ke_low,
             theta_deg=th_chain,
             phi_deg=0.0,
-            solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu", precision="fp64"),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="dense_lu", device="cpu", precision="fp64"
+            ),
         )
         raw_se = kp.polar_scan(
             chain,
             ke_eV=ke_low,
             theta_deg=th_chain,
             phi_deg=0.0,
-            propagator_config=kp.PropagatorConfig(mode="edgedp", ra_nu=3, max_scattering_order=6, edgedp_extrap_mode=0),
+            propagator_config=kp.PropagatorConfig(
+                mode="edgedp", ra_nu=3, max_scattering_order=6, edgedp_extrap_mode=0
+            ),
             solver_config=kp.SolverConfig(formulation="forward", method="edgedp", device="cpu"),
         )
-        raw_err = metrics.nrmse(raw_se.intensity, ref_chain.intensity) if np.all(np.isfinite(raw_se.intensity)) else float("inf")
+        raw_err = (
+            metrics.nrmse(raw_se.intensity, ref_chain.intensity)
+            if np.all(np.isfinite(raw_se.intensity))
+            else float("inf")
+        )
 
         best_dag_err = float("inf")
         for dag_ord in (0, 1, 2, 3):
@@ -500,8 +510,12 @@ class TestAllSolvers(unittest.TestCase):
         solv_ws.warm_start_max_dE_eV = 5.0
         solv_ref = kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu", precision="fp64")
 
-        res_ws = kp.energy_scan(self.cu001, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ws)
-        res_ref = kp.energy_scan(self.cu001, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ref)
+        res_ws = kp.energy_scan(
+            self.cu001, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ws
+        )
+        res_ref = kp.energy_scan(
+            self.cu001, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ref
+        )
         self.assertTrue(np.all(np.isfinite(res_ws.intensity)))
         self.assertLess(metrics.nrmse(res_ws.intensity, res_ref.intensity), 1e-4)
 
@@ -681,7 +695,9 @@ class TestAllSolvers(unittest.TestCase):
                 pm[a, k] -= h
                 fd_b[a, k] = (_eval_loss(pp, target, weights) - _eval_loss(pm, target, weights)) / (2.0 * h)
         rel_b = float(np.linalg.norm(grad_b - fd_b) / max(np.linalg.norm(fd_b), 1e-30))
-        self.assertLess(rel_b, 1e-4, msg=f"Adjoint weighted MSE rel err = {rel_b:.3e}\nadj={grad_b}\nfd={fd_b}")
+        self.assertLess(
+            rel_b, 1e-4, msg=f"Adjoint weighted MSE rel err = {rel_b:.3e}\nadj={grad_b}\nfd={fd_b}"
+        )
 
         # Also test live Taris external_phases pass-through in compute_adjoint_gradients wrapper
         if self.taris_pair is not None:
@@ -709,8 +725,12 @@ class TestAllSolvers(unittest.TestCase):
             ke_eV=self.ke_eV,
             theta_deg=self.theta_deg,
             phi_deg=0.0,
-            propagator_config=kp.PropagatorConfig(mode="edgedp", ra_nu=nu, max_scattering_order=6, edgedp_extrap_mode=2),
-            solver_config=kp.SolverConfig(formulation="forward", method="edgedp_dag", device="cpu", dag_ordering=1),
+            propagator_config=kp.PropagatorConfig(
+                mode="edgedp", ra_nu=nu, max_scattering_order=6, edgedp_extrap_mode=2
+            ),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="edgedp_dag", device="cpu", dag_ordering=1
+            ),
         )
         self.assertTrue(np.all(np.isfinite(res_dag.intensity)))
         self.assertGreater(float(np.max(res_dag.intensity)), 0.0)
@@ -725,7 +745,9 @@ class TestAllSolvers(unittest.TestCase):
         )
         self.assertTrue(np.all(np.isfinite(res_sw.intensity)))
         self.assertGreaterEqual(int(res_sw.iterations), 1)
-        self.assertLessEqual(int(res_sw.iterations), 15, msg=f"Sweep iterations={res_sw.iterations} looks summed across cols")
+        self.assertLessEqual(
+            int(res_sw.iterations), 15, msg=f"Sweep iterations={res_sw.iterations} looks summed across cols"
+        )
 
         # 3. total_ms >= preconditioner_ms and SimulationResult exposes v0.1.3 telemetry
         res_p3 = kp.polar_scan(
@@ -779,10 +801,16 @@ class TestAllSolvers(unittest.TestCase):
         solv_cocg = self._base_solver_cfg("cocg", "forward", device="cpu")
         solv_cocg.warm_start = True
         solv_ref = kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu", precision="fp64")
-        res_cocg = kp.energy_scan(self.cu111, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_cocg)
-        res_ref = kp.energy_scan(self.cu111, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ref)
+        res_cocg = kp.energy_scan(
+            self.cu111, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_cocg
+        )
+        res_ref = kp.energy_scan(
+            self.cu111, energies_eV=energies, theta_deg=20.0, phi_deg=0.0, solver_config=solv_ref
+        )
         self.assertTrue(np.all(np.isfinite(res_cocg.intensity)))
-        rp_cocg = metrics.pendry_rp(energies, res_cocg.intensity, res_ref.intensity, axis="energy", grid="native")
+        rp_cocg = metrics.pendry_rp(
+            energies, res_cocg.intensity, res_ref.intensity, axis="energy", grid="native"
+        )
         self.assertLess(rp_cocg, 1e-4, msg=f"COCG multi-E warm-start R_P={rp_cocg:.3e}")
 
 

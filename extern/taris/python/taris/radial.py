@@ -51,8 +51,8 @@ class RadialIntegralsResult:
     n0: int
     l0: int
     n_energies: int
-    e1: np.ndarray     # complex128 (n_energies, 2): [l0-1, l0+1]
-    e2: np.ndarray     # complex128 (n_energies, 3): [l0-2, l0, l0+2]
+    e1: np.ndarray  # complex128 (n_energies, 2): [l0-1, l0+1]
+    e2: np.ndarray  # complex128 (n_energies, 3): [l0-2, l0, l0+2]
     e1_so: np.ndarray  # complex128 (n_energies, 2): SO companion branch
     e2_so: np.ndarray  # complex128 (n_energies, 3): SO companion branch
     s02: float = 1.0
@@ -99,7 +99,9 @@ def compute_radial_integrals(
 
         for ie in range(n_e):
             rc = lib.taris_rad_get_energy(
-                ctypes.c_void_p(handle), ie, 0,
+                ctypes.c_void_p(handle),
+                ie,
+                0,
                 d_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 d_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -111,7 +113,9 @@ def compute_radial_integrals(
             e2[ie] = q_re + 1j * q_im
 
             rc = lib.taris_rad_get_energy(
-                ctypes.c_void_p(handle), ie, 1,
+                ctypes.c_void_p(handle),
+                ie,
+                1,
                 d_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 d_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),

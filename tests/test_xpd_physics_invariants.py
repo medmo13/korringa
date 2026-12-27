@@ -50,7 +50,11 @@ def _assert_all_finite(obj: Any, path: str = "$") -> None:
 
 def test_fe3o4_fd3m_56_atom_stoichiometry_and_bonds() -> None:
     pos, syms, em, _ = m3p._build_fe3o4_001_cluster(
-        2, ni_sub=False, dz_s0_A=0.0, radius_A=10.5, depth_A=12.0,
+        2,
+        ni_sub=False,
+        dz_s0_A=0.0,
+        radius_A=10.5,
+        depth_A=12.0,
     )
     assert em == 0
     assert len(syms) >= 400
@@ -60,7 +64,8 @@ def test_fe3o4_fd3m_56_atom_stoichiometry_and_bonds() -> None:
     # Octahedral B-site emitter (layer S-2) must have 6 nearest O at ~2.059 A
     d_o = np.sort(
         np.linalg.norm(
-            pos[[i for i, s in enumerate(syms) if s == "O"]] - pos[em], axis=1,
+            pos[[i for i, s in enumerate(syms) if s == "O"]] - pos[em],
+            axis=1,
         )
     )
     assert len(d_o) >= 6

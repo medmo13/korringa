@@ -18,6 +18,7 @@ import numpy as np
 
 def _parse_core_shell(core_level: str) -> Tuple[int, int]:
     import re
+
     m = re.match(r"^\s*(\d+)\s*([spdfgSPDFG])", str(core_level))
     if not m:
         raise ValueError(f"Cannot parse core_level {core_level!r}")
@@ -158,7 +159,11 @@ class MolecularOrbital:
         n_c, l_c = _parse_core_shell(core_level)
         if l_c != 1:
             raise ValueError(f"pi_orbital requires a p-shell core_level, got {core_level!r}")
-        w = np.ones(len(atom_indices), dtype=np.complex128) if coeffs is None else np.asarray(coeffs, dtype=np.complex128)
+        w = (
+            np.ones(len(atom_indices), dtype=np.complex128)
+            if coeffs is None
+            else np.asarray(coeffs, dtype=np.complex128)
+        )
         w = w / np.linalg.norm(w)
         ax = axis.lower().strip()
         terms: List[OrbitalTerm] = []

@@ -542,7 +542,9 @@ def _build_cluster_section(cluster_dict: Mapping[str, Any] | None) -> dict[str, 
         "formula": _cluster_formula(symbols) if symbols else "",
         "n_atoms": int(n_atoms),
         "symbols": symbols,
-        "cluster_json": json.dumps(_strict_json_sanitize(dict(cluster_dict)), sort_keys=True, allow_nan=False),
+        "cluster_json": json.dumps(
+            _strict_json_sanitize(dict(cluster_dict)), sort_keys=True, allow_nan=False
+        ),
     }
     if pos_list:
         sec["positions_angstrom"] = pos_list
@@ -550,8 +552,7 @@ def _build_cluster_section(cluster_dict: Mapping[str, Any] | None) -> dict[str, 
     species = cluster_dict.get("species")
     if isinstance(species, (list, tuple)):
         sec["species"] = [
-            json.dumps(_strict_json_sanitize(sp), sort_keys=True, allow_nan=False)
-            for sp in species
+            json.dumps(_strict_json_sanitize(sp), sort_keys=True, allow_nan=False) for sp in species
         ]
     z_raw = cluster_dict.get("atomic_numbers")
     if z_raw is not None:
@@ -653,9 +654,7 @@ def _build_provenance_section(
     if t_conv is not None:
         sec["t_convention"] = str(t_conv)
 
-    prov_payload: dict[str, Any] = {
-        k: v for k, v in sec.items()
-    }
+    prov_payload: dict[str, Any] = {k: v for k, v in sec.items()}
     if taris_dict:
         prov_payload["taris_bundle"] = _strict_json_sanitize(dict(taris_dict))
     sec["provenance_json"] = json.dumps(_strict_json_sanitize(prov_payload), sort_keys=True, allow_nan=False)
@@ -864,7 +863,9 @@ def _load_npz_as_result_dict(path: Path) -> dict[str, Any]:
     with np.load(path, allow_pickle=False) as npz:
         keys = set(npz.files)
         if "energies_eV" not in keys or "intensity" not in keys:
-            raise ValueError(f"NPZ file {path} is missing required korringa arrays (`energies_eV`, `intensity`).")
+            raise ValueError(
+                f"NPZ file {path} is missing required korringa arrays (`energies_eV`, `intensity`)."
+            )
         i0_key = "intensity_direct" if "intensity_direct" in keys else ("i0" if "i0" in keys else None)
         if i0_key is None:
             raise ValueError(f"NPZ file {path} is missing `intensity_direct` / `i0`.")
@@ -887,15 +888,13 @@ def _load_npz_as_result_dict(path: Path) -> dict[str, Any]:
 
         intensity = np.asarray(npz["intensity"], dtype=np.float64)
         i0 = np.asarray(npz[i0_key], dtype=np.float64)
-        chi = (
-            np.asarray(npz["chi"], dtype=np.float64)
-            if "chi" in keys
-            else None
-        )
+        chi = np.asarray(npz["chi"], dtype=np.float64) if "chi" in keys else None
         return {
             "scan_type": scan_type,
             "energies_eV": np.asarray(npz["energies_eV"], dtype=np.float64),
-            "theta_deg": np.asarray(npz["theta_deg"], dtype=np.float64) if "theta_deg" in keys else np.zeros(1),
+            "theta_deg": np.asarray(npz["theta_deg"], dtype=np.float64)
+            if "theta_deg" in keys
+            else np.zeros(1),
             "phi_deg": np.asarray(npz["phi_deg"], dtype=np.float64) if "phi_deg" in keys else np.zeros(1),
             "intensity": intensity,
             "intensity_direct": i0,
@@ -1010,10 +1009,14 @@ class KorringaNomadParser:
                 parsed = build_nomad_archive(
                     obj,
                     entry_name=p.stem,
-                    created_utc=str(obj.get("created_utc") or mtime_utc) if isinstance(obj, Mapping) else mtime_utc,
+                    created_utc=str(obj.get("created_utc") or mtime_utc)
+                    if isinstance(obj, Mapping)
+                    else mtime_utc,
                 )
         else:
-            raise ValueError(f"Unsupported korringa output extension {suf!r}; expected .h5, .hdf5, .npz, or .json")
+            raise ValueError(
+                f"Unsupported korringa output extension {suf!r}; expected .h5, .hdf5, .npz, or .json"
+            )
 
         if archive is not None:
             if hasattr(archive, "m_update_from_dict"):
@@ -1113,14 +1116,16 @@ def bundle_nomad_zip(
         arc_bytes = (json.dumps(arc, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
         file_blobs[arc_name] = arc_bytes
         d = arc["data"]
-        entry_summaries.append({
-            "name": name,
-            "archive_json": arc_name,
-            "formula": str(d.get("cluster", {}).get("formula", "")),
-            "scan_type": str(d.get("scan_data", {}).get("scan_type", "unknown")),
-            "n_energies": len(d.get("scan_data", {}).get("energies_eV", [])),
-            "schema_version": str(d.get("schema_version", NOMAD_SCHEMA_VERSION)),
-        })
+        entry_summaries.append(
+            {
+                "name": name,
+                "archive_json": arc_name,
+                "formula": str(d.get("cluster", {}).get("formula", "")),
+                "scan_type": str(d.get("scan_data", {}).get("scan_type", "unknown")),
+                "n_energies": len(d.get("scan_data", {}).get("energies_eV", [])),
+                "schema_version": str(d.get("schema_version", NOMAD_SCHEMA_VERSION)),
+            }
+        )
 
     checksums: dict[str, dict[str, Any]] = {}
     for fname in sorted(file_blobs.keys()):
@@ -1240,9 +1245,7 @@ def upload_nomad_bundle(
         }
 
     if not tok:
-        raise ValueError(
-            "Missing NOMAD authentication token. Pass `token=...` or set NOMAD_API_TOKEN."
-        )
+        raise ValueError("Missing NOMAD authentication token. Pass `token=...` or set NOMAD_API_TOKEN.")
 
     headers = {
         "Authorization": f"Bearer {tok}",

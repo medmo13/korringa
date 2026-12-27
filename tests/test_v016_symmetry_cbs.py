@@ -359,15 +359,19 @@ class TestCocgAndReflection2DV016(unittest.TestCase):
 
     def test_reflection_2d_cu001_arbitrary_pol_and_cu111_fallback(self) -> None:
         pol_cases = [
-            ("arbitrary_linear", kp.PostConfig(
-                pol_mode="fixed_linear", pol_theta_deg=37.0, pol_phi_deg=113.0, device="cpu"
-            )),
-            ("complex_pol_vec", kp.PostConfig(
-                pol_mode="fixed_linear",
-                use_pol_vec=True,
-                pol_vec=(0.6 + 0.1j, -0.3 + 0.4j, 0.5 - 0.2j),
-                device="cpu",
-            )),
+            (
+                "arbitrary_linear",
+                kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=37.0, pol_phi_deg=113.0, device="cpu"),
+            ),
+            (
+                "complex_pol_vec",
+                kp.PostConfig(
+                    pol_mode="fixed_linear",
+                    use_pol_vec=True,
+                    pol_vec=(0.6 + 0.1j, -0.3 + 0.4j, 0.5 - 0.2j),
+                    device="cpu",
+                ),
+            ),
             ("circular_plus", kp.PostConfig(pol_mode="circular_plus", device="cpu")),
             ("circular_minus", kp.PostConfig(pol_mode="circular_minus", device="cpu")),
         ]
@@ -528,7 +532,11 @@ class TestGate2RegressionV016(unittest.TestCase):
         base = (rng.standard_normal(n_dim) + 1j * rng.standard_normal(n_dim)) / np.sqrt(n_dim)
         x_unit = np.asarray(
             c_mod.run_reciprocity_solver(
-                cl_d, prop.tmat, 0, prop.plan, np.ascontiguousarray(base[:, None]),
+                cl_d,
+                prop.tmat,
+                0,
+                prop.plan,
+                np.ascontiguousarray(base[:, None]),
                 kp.SolverConfig(method="dense_lu", precision="fp64", device="cpu").to_c_dict(),
             )["C_total"],
             dtype=np.complex128,
@@ -540,7 +548,11 @@ class TestGate2RegressionV016(unittest.TestCase):
         for dev in devs:
             with self.subTest(device=dev):
                 sol = c_mod.run_reciprocity_solver(
-                    cl_d, prop.tmat, 0, prop.plan, P_sub,
+                    cl_d,
+                    prop.tmat,
+                    0,
+                    prop.plan,
+                    P_sub,
                     kp.SolverConfig(
                         method="auto", precision="fp64", enable_reflection_symmetry=True, device=dev
                     ).to_c_dict(),
@@ -564,7 +576,11 @@ class TestGate2RegressionV016(unittest.TestCase):
         base = (rng.standard_normal(n_dim) + 1j * rng.standard_normal(n_dim)) / np.sqrt(n_dim)
         x_unit = np.asarray(
             c_mod.run_reciprocity_solver(
-                cl_d, prop.tmat, 0, prop.plan, np.ascontiguousarray(base[:, None]),
+                cl_d,
+                prop.tmat,
+                0,
+                prop.plan,
+                np.ascontiguousarray(base[:, None]),
                 kp.SolverConfig(method="dense_lu", precision="fp64", device="cpu").to_c_dict(),
             )["C_total"],
             dtype=np.complex128,
@@ -574,7 +590,11 @@ class TestGate2RegressionV016(unittest.TestCase):
             with self.subTest(scale=scale):
                 P_s = np.ascontiguousarray((base * scale)[:, None], dtype=np.complex128)
                 sol = c_mod.run_reciprocity_solver(
-                    cl_d, prop.tmat, 0, prop.plan, P_s,
+                    cl_d,
+                    prop.tmat,
+                    0,
+                    prop.plan,
+                    P_s,
                     kp.SolverConfig(method="cocg", tol=1e-8, max_iters=250, device="cpu").to_c_dict(),
                 )
                 X = np.asarray(sol["C_total"], dtype=np.complex128)[:, 0]

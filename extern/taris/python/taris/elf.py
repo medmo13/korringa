@@ -130,7 +130,9 @@ def load_elf_file(
 
     arr = _parse_numeric_table(p)
     unit_key = eps_unit.strip().lower()
-    scale_ev = {"ev": 1.0, "ry": _EV_PER_RY, "ha": 2.0 * _EV_PER_RY, "hartree": 2.0 * _EV_PER_RY}.get(unit_key)
+    scale_ev = {"ev": 1.0, "ry": _EV_PER_RY, "ha": 2.0 * _EV_PER_RY, "hartree": 2.0 * _EV_PER_RY}.get(
+        unit_key
+    )
     if scale_ev is None:
         raise ValueError(f"Unknown eps_unit: {eps_unit!r}")
 
@@ -244,53 +246,53 @@ OPTICAL_ELF_PRESETS: dict[str, dict[str, Any]] = {
     "Cu": {
         "tpp2m": (8.96, 11.0, 63.546, 0.0),
         "oscillators": [
-            (4.5, 2.5, 0.060),    # 3d -> EF interband edge
-            (10.5, 3.8, 0.140),   # low-energy Cu loss peak (matches FEFF10 loss.dat)
-            (19.8, 6.0, 0.270),   # main valence plasmon
+            (4.5, 2.5, 0.060),  # 3d -> EF interband edge
+            (10.5, 3.8, 0.140),  # low-energy Cu loss peak (matches FEFF10 loss.dat)
+            (19.8, 6.0, 0.270),  # main valence plasmon
             (28.5, 11.0, 0.300),  # 3d collective band
             (80.0, 38.0, 0.180),  # Cu 3p M2,3 semicore
-            (190.0, 120.0, 0.045),# high-energy 3d/3p continuum tail (FEFF10 loss.dat)
+            (190.0, 120.0, 0.045),  # high-energy 3d/3p continuum tail (FEFF10 loss.dat)
         ],
         "source": "Multi-oscillator Drude-Lorentz optical ELF for Cu (Palik / FEFF10)",
     },
     "Au": {
         "tpp2m": (19.32, 11.0, 196.96657, 0.0),
         "oscillators": [
-            (3.1, 1.8, 0.050),    # 5d interband onset
-            (7.0, 3.0, 0.100),    # low-energy interband
-            (16.0, 5.5, 0.170),   # screened plasmon
-            (24.5, 8.0, 0.220),   # main 5d+6s loss peak
+            (3.1, 1.8, 0.050),  # 5d interband onset
+            (7.0, 3.0, 0.100),  # low-energy interband
+            (16.0, 5.5, 0.170),  # screened plasmon
+            (24.5, 8.0, 0.220),  # main 5d+6s loss peak
             (36.0, 14.0, 0.180),  # upper collective band
             (72.0, 32.0, 0.170),  # Au 5p O2,3 semicore
-            (185.0, 120.0, 0.110),# high-energy 5d/5p continuum tail
+            (185.0, 120.0, 0.110),  # high-energy 5d/5p continuum tail
         ],
         "source": "Multi-oscillator Drude-Lorentz optical ELF for Au (Palik / Shinotsuka)",
     },
     "Si": {
         "tpp2m": (2.33, 4.0, 28.0855, 1.12),
         "oscillators": [
-            (16.7, 3.3, 0.860),   # Si bulk valence plasmon (1 - 1/eps0 ~ 0.916)
+            (16.7, 3.3, 0.860),  # Si bulk valence plasmon (1 - 1/eps0 ~ 0.916)
             (34.0, 14.0, 0.040),  # plasmon tail
-            (115.0, 45.0, 0.016), # Si L2,3 semicore edge
+            (115.0, 45.0, 0.016),  # Si L2,3 semicore edge
         ],
         "source": "Multi-oscillator Drude-Lorentz optical ELF for diamond Si (Palik / TPP)",
     },
     "MgO": {
         "tpp2m": (3.58, 8.0, 40.304, 7.8),
         "oscillators": [
-            (13.5, 2.5, 0.140),   # exciton / O 2p -> Mg 3s
-            (17.5, 3.5, 0.180),   # interband loss peak
-            (22.3, 5.0, 0.250),   # MgO bulk valence plasmon (1 - 1/eps0 ~ 0.66)
+            (13.5, 2.5, 0.140),  # exciton / O 2p -> Mg 3s
+            (17.5, 3.5, 0.180),  # interband loss peak
+            (22.3, 5.0, 0.250),  # MgO bulk valence plasmon (1 - 1/eps0 ~ 0.66)
             (58.0, 26.0, 0.090),  # Mg 2p / O 2s semicore
-            (145.0, 90.0, 0.040), # semicore continuum tail
+            (145.0, 90.0, 0.040),  # semicore continuum tail
         ],
         "source": "Multi-oscillator Drude-Lorentz optical ELF for MgO (Eg=7.8 eV, Palik / TPP)",
     },
     "Diamond": {
         "tpp2m": (3.515, 4.0, 12.011, 5.47),
         "oscillators": [
-            (22.0, 5.5, 0.140),   # sp3 interband shoulder
-            (33.5, 8.5, 0.560),   # main diamond bulk plasmon
+            (22.0, 5.5, 0.140),  # sp3 interband shoulder
+            (33.5, 8.5, 0.560),  # main diamond bulk plasmon
             (60.0, 30.0, 0.040),  # upper valence continuum tail
         ],
         "source": "Multi-oscillator Drude-Lorentz optical ELF for diamond C (Eg=5.47 eV, Palik / Tanuma)",
@@ -322,9 +324,7 @@ def get_optical_elf(material: str, *, n_grid: int = 1000, omega_max_ev: float = 
     """Return a tabulated multi-oscillator optical ELF preset (``Al``, ``Cu``, ``Au``, ``Si``, ``MgO``, ``Diamond``)."""
     key = _PRESET_ALIASES.get(material.strip().lower())
     if key is None:
-        raise ValueError(
-            f"Unknown optical ELF preset {material!r}. Available: {sorted(OPTICAL_ELF_PRESETS)}"
-        )
+        raise ValueError(f"Unknown optical ELF preset {material!r}. Available: {sorted(OPTICAL_ELF_PRESETS)}")
     meta = OPTICAL_ELF_PRESETS[key]
     rho, nv, mw, gap_ev = meta["tpp2m"] if "tpp2m" in meta else TPP2M_MATERIALS[key]
     wp_ev = _wp_ev_from_tpp2m(rho, nv, mw)

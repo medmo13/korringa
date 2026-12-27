@@ -74,7 +74,9 @@ def test_estimate_job_vram_mib_and_admission(monkeypatch: pytest.MonkeyPatch) ->
     n = n_atoms * (l_max + 1) ** 2
     expected_auto = 1.15 * (1.175 * 4.0 * n * n / (1024.0 * 1024.0) + 338.0)
     assert estimate_job_vram_mib(n_atoms, l_max, method="auto") == pytest.approx(expected_auto, rel=1e-9)
-    assert estimate_job_vram_mib(n_atoms, l_max, method="dense_lu_fp16") == pytest.approx(expected_auto, rel=1e-9)
+    assert estimate_job_vram_mib(n_atoms, l_max, method="dense_lu_fp16") == pytest.approx(
+        expected_auto, rel=1e-9
+    )
 
     expected_fp32 = 1.15 * (1.175 * 8.0 * n * n / (1024.0 * 1024.0) + 338.0)
     assert estimate_job_vram_mib(n_atoms, l_max, method="dense_lu") == pytest.approx(expected_fp32, rel=1e-9)
@@ -104,10 +106,38 @@ def test_run_batch_serial_ordering_resume_progress_and_error_isolation(tmp_path:
     """Verify largest_first ordering, manifest/progress schemas, error isolation, and resume hits."""
     cfg = _fast_ss_config(device="cpu")
     jobs = [
-        BatchJob(job_id="small", cluster=_make_cluster(2, l_max=4), energies_eV=[120.0], theta_deg=[0.0, 30.0], phi_deg=[0.0, 0.0], config=cfg),
-        BatchJob(job_id="large", cluster=_make_cluster(4, l_max=4), energies_eV=[120.0], theta_deg=[0.0, 30.0], phi_deg=[0.0, 0.0], config=cfg),
-        BatchJob(job_id="bad_energy", cluster=_make_cluster(2, l_max=4), energies_eV=[-50.0], theta_deg=[0.0, 30.0], phi_deg=[0.0, 0.0], config=cfg),
-        BatchJob(job_id="medium", cluster=_make_cluster(3, l_max=4), energies_eV=[120.0], theta_deg=[0.0, 30.0], phi_deg=[0.0, 0.0], config=cfg),
+        BatchJob(
+            job_id="small",
+            cluster=_make_cluster(2, l_max=4),
+            energies_eV=[120.0],
+            theta_deg=[0.0, 30.0],
+            phi_deg=[0.0, 0.0],
+            config=cfg,
+        ),
+        BatchJob(
+            job_id="large",
+            cluster=_make_cluster(4, l_max=4),
+            energies_eV=[120.0],
+            theta_deg=[0.0, 30.0],
+            phi_deg=[0.0, 0.0],
+            config=cfg,
+        ),
+        BatchJob(
+            job_id="bad_energy",
+            cluster=_make_cluster(2, l_max=4),
+            energies_eV=[-50.0],
+            theta_deg=[0.0, 30.0],
+            phi_deg=[0.0, 0.0],
+            config=cfg,
+        ),
+        BatchJob(
+            job_id="medium",
+            cluster=_make_cluster(3, l_max=4),
+            energies_eV=[120.0],
+            theta_deg=[0.0, 30.0],
+            phi_deg=[0.0, 0.0],
+            config=cfg,
+        ),
     ]
 
     out_dir = tmp_path / "batch_serial"
@@ -192,11 +222,20 @@ def test_run_batch_multiprocess_workers_2(tmp_path: Path) -> None:
     """Verify multi-process (max_workers=2, spawn) execution and thread capping."""
     cfg = _fast_ss_config(device="cpu")
     jobs = [
-        BatchJob(job_id=f"mp_{i}", cluster=_make_cluster(2 + (i % 2), l_max=4), energies_eV=[110.0 + 10.0 * i], theta_deg=[0.0, 25.0], phi_deg=[0.0, 0.0], config=cfg)
+        BatchJob(
+            job_id=f"mp_{i}",
+            cluster=_make_cluster(2 + (i % 2), l_max=4),
+            energies_eV=[110.0 + 10.0 * i],
+            theta_deg=[0.0, 25.0],
+            phi_deg=[0.0, 0.0],
+            config=cfg,
+        )
         for i in range(4)
     ]
     out_dir = tmp_path / "batch_mp"
-    summary = run_batch(jobs, output_dir=out_dir, max_workers=2, device="cpu", resume=True, keep_results_in_memory=True)
+    summary = run_batch(
+        jobs, output_dir=out_dir, max_workers=2, device="cpu", resume=True, keep_results_in_memory=True
+    )
     assert summary["n_total"] == 4
     assert summary["n_ok"] == 4
     assert summary["n_error"] == 0
@@ -230,7 +269,9 @@ def test_surface_slab_adsorbate_defects_and_strain() -> None:
     assert o_slab.metadata["is_adsorbate"][-1] == 1
 
     # Diatomic CO molecule with tilt and azimuth
-    co_slab = add_adsorbate_cluster(slab, "CO", site="ontop", height_A=1.9, tilt_deg=20.0, azimuth_deg=45.0, emitter_index="adsorbate")
+    co_slab = add_adsorbate_cluster(
+        slab, "CO", site="ontop", height_A=1.9, tilt_deg=20.0, azimuth_deg=45.0, emitter_index="adsorbate"
+    )
     assert co_slab.n_atoms == 38
     assert sorted(co_slab.symbols[-2:]) == ["C", "O"]
     assert co_slab.symbols[co_slab.emitter_index] == "C"
@@ -274,7 +315,9 @@ def test_surface_slab_adsorbate_defects_and_strain() -> None:
     assert new_xy_span == pytest.approx(orig_xy_span * 1.05, rel=1e-6)
     dz_top = strained.positions[top_mask, 2] - slab.positions[top_mask, 2]
     assert np.ptp(dz_top) == pytest.approx(0.2, abs=1e-6)
-    assert np.max(strained.positions[top_mask, 2]) == pytest.approx(float(np.max(slab.positions[top_mask, 2])) + 0.15 + 0.1, abs=1e-6)
+    assert np.max(strained.positions[top_mask, 2]) == pytest.approx(
+        float(np.max(slab.positions[top_mask, 2])) + 0.15 + 0.1, abs=1e-6
+    )
 
 
 def test_carve_hemisphere_from_ase_taris_roundtrip() -> None:
@@ -327,7 +370,9 @@ def test_height_sweep_jobs_fed_into_run_batch(tmp_path: Path) -> None:
         assert (z_ads - z_sub) == pytest.approx(h_exp, abs=1e-6)
         assert job.cluster.z_surf == pytest.approx(z_ads)
 
-    summary = run_batch(jobs, output_dir=tmp_path / "h_sweep", max_workers=1, device="cpu", keep_results_in_memory=True)
+    summary = run_batch(
+        jobs, output_dir=tmp_path / "h_sweep", max_workers=1, device="cpu", keep_results_in_memory=True
+    )
     assert summary["n_total"] == 3
     assert summary["n_ok"] == 3
     assert summary["n_error"] == 0

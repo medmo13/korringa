@@ -19,16 +19,21 @@ def read_phases(path: str | pathlib.Path) -> dict:
     """Read an EDAC external phase/t-matrix file (`phases` format in edac.cpp:12726)."""
     toks = _token_stream(pathlib.Path(path).read_text(encoding="utf-8"))
     pos = 0
-    n_k = int(toks[pos]); pos += 1
+    n_k = int(toks[pos])
+    pos += 1
     units = "k(A)"
     if n_k > 1:
-        units = toks[pos]; pos += 1
-    lmax = int(toks[pos]); pos += 1
-    mode = toks[pos].lower(); pos += 1
+        units = toks[pos]
+        pos += 1
+    lmax = int(toks[pos])
+    pos += 1
+    mode = toks[pos].lower()
+    pos += 1
     if mode not in ("regular", "ex", "so"):
         raise ValueError(f"Unsupported EDAC phases mode: {mode}")
     n_c = 1 if mode == "regular" else 2
-    comp_str = toks[pos].lower(); pos += 1
+    comp_str = toks[pos].lower()
+    pos += 1
     if comp_str == "tl":
         comp_str = "tmatrix"
     if comp_str not in ("real", "complex", "tmatrix"):
@@ -43,14 +48,17 @@ def read_phases(path: str | pathlib.Path) -> dict:
 
     for ik in range(n_k):
         if n_k > 1:
-            k_vals[ik] = float(toks[pos]); pos += 1
+            k_vals[ik] = float(toks[pos])
+            pos += 1
         for ic in range(n_c):
             for l in range(nl):
-                re_v = float(toks[pos]); pos += 1
+                re_v = float(toks[pos])
+                pos += 1
                 if comp_str == "real":
                     data[ik, ic, l] = re_v
                 else:
-                    im_v = float(toks[pos]); pos += 1
+                    im_v = float(toks[pos])
+                    pos += 1
                     data[ik, ic, l] = re_v + 1j * im_v
 
     return {
@@ -121,11 +129,7 @@ def write_rmat(
     k_arr = np.asarray(k_vals, dtype=np.float64)
     e1_arr = np.asarray(e1, dtype=np.complex128)
     n_k = len(k_arr)
-    header = (
-        f"{n_k} {units} regular2 {int(l0)}"
-        if n_k > 1
-        else f"1 regular2 {int(l0)}"
-    )
+    header = f"{n_k} {units} regular2 {int(l0)}" if n_k > 1 else f"1 regular2 {int(l0)}"
     lines = [header]
     # EDAC order: column 0 = l0 + 1 (e1[ik, 1]), column 1 = l0 - 1 (e1[ik, 0])
     packed = np.empty((n_k, 4), dtype=np.float64)

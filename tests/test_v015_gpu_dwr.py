@@ -47,21 +47,23 @@ class TestImportAndConfigV015(unittest.TestCase):
 
     @unittest.skipUnless(kp.is_compiled() and _HAS_SCIPY, "Requires compiled _korringa and scipy")
     def test_scipy_imported_only_on_as_linear_operator(self) -> None:
-        code = "\n".join([
-            f"import sys; sys.path.insert(0, {str(_PY_DIR)!r})",
-            "import numpy as np",
-            "import korringa as kp",
-            "assert 'scipy' not in sys.modules",
-            "cl = kp.cu_111(radius=3.8, l_max=3, emitter_depth_layers=1)",
-            "prop = kp.build_propagator(cl, 150.0)",
-            "x = np.ones(prop.n_dim, dtype=np.complex128)",
-            "y = prop.apply_g0(x)",
-            "assert y.shape == (prop.n_dim,)",
-            "assert 'scipy' not in sys.modules, 'scipy must not be imported before as_linear_operator()'",
-            "op = prop.as_linear_operator()",
-            "assert 'scipy' in sys.modules",
-            "assert op.shape == (prop.n_dim, prop.n_dim)",
-        ])
+        code = "\n".join(
+            [
+                f"import sys; sys.path.insert(0, {str(_PY_DIR)!r})",
+                "import numpy as np",
+                "import korringa as kp",
+                "assert 'scipy' not in sys.modules",
+                "cl = kp.cu_111(radius=3.8, l_max=3, emitter_depth_layers=1)",
+                "prop = kp.build_propagator(cl, 150.0)",
+                "x = np.ones(prop.n_dim, dtype=np.complex128)",
+                "y = prop.apply_g0(x)",
+                "assert y.shape == (prop.n_dim,)",
+                "assert 'scipy' not in sys.modules, 'scipy must not be imported before as_linear_operator()'",
+                "op = prop.as_linear_operator()",
+                "assert 'scipy' in sys.modules",
+                "assert op.shape == (prop.n_dim, prop.n_dim)",
+            ]
+        )
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
@@ -162,9 +164,7 @@ class TestPropagatorAndLinearOperator(unittest.TestCase):
         cl_dict = self.cluster.to_c_dict()
         init_d = self.cluster.emitter.to_c_dict()
         C0 = np.asarray(
-            c_mod.build_initial_state_rhs(
-                cl_dict, init_d, prop.atom_lmax, prop.atom_offset, prop.tmat, 0
-            ),
+            c_mod.build_initial_state_rhs(cl_dict, init_d, prop.atom_lmax, prop.atom_offset, prop.tmat, 0),
             dtype=np.complex128,
         )
         A_op = prop.as_linear_operator(0, include_t=True, formulation="forward")
@@ -443,9 +443,7 @@ class TestCudaV015Columns6AndTiledFarField(unittest.TestCase):
             self.assertLess(rel_err, 1e-10, msg=f"Columns=6 ({core_level}) GPU vs CPU rel_err={rel_err}")
 
         # Also verify apply_g0 GPU vs CPU parity
-        prop = kp.build_propagator(
-            kp.cu_111(radius=4.5, core_level="3p", l_max=4), 180.0
-        )
+        prop = kp.build_propagator(kp.cu_111(radius=4.5, core_level="3p", l_max=4), 180.0)
         rng = np.random.default_rng(7)
         X6 = rng.standard_normal((prop.n_dim, 6)) + 1j * rng.standard_normal((prop.n_dim, 6))
         Y_cpu = prop.apply_g0(X6, device="cpu")
@@ -515,7 +513,11 @@ class TestSubnormalAndMixedRhsV015(unittest.TestCase):
         P_unit = np.ascontiguousarray(base[:, None], dtype=np.complex128)
         x_unit = np.asarray(
             c_mod.run_reciprocity_solver(
-                cl_dict, prop.tmat, 0, prop.plan, P_unit,
+                cl_dict,
+                prop.tmat,
+                0,
+                prop.plan,
+                P_unit,
                 kp.SolverConfig(method="dense_lu", precision="fp64", device="cpu").to_c_dict(),
             )["C_total"],
             dtype=np.complex128,
@@ -523,18 +525,24 @@ class TestSubnormalAndMixedRhsV015(unittest.TestCase):
 
         P_sub = np.ascontiguousarray((base * 1e-310)[:, None], dtype=np.complex128)
         P_mix = np.ascontiguousarray(
-            np.column_stack([base * 1e-310, np.zeros(n_dim, dtype=np.complex128), base * 1e+150]),
+            np.column_stack([base * 1e-310, np.zeros(n_dim, dtype=np.complex128), base * 1e150]),
             dtype=np.complex128,
         )
         ref0 = x_unit * 1e-310
-        ref2 = x_unit * 1e+150
+        ref2 = x_unit * 1e150
 
         for meth in ("fgmres_p3_ord2", "cbs", "dense_lu"):
             for tag, P_rhs in (("sub_1e-310", P_sub), ("mixed_3col", P_mix)):
                 with self.subTest(method=meth, rhs=tag):
                     sol = c_mod.run_reciprocity_solver(
-                        cl_dict, prop.tmat, 0, prop.plan, P_rhs,
-                        kp.SolverConfig(method=meth, precision="mixed", tol=1e-9, max_iters=150, device="cpu").to_c_dict(),
+                        cl_dict,
+                        prop.tmat,
+                        0,
+                        prop.plan,
+                        P_rhs,
+                        kp.SolverConfig(
+                            method=meth, precision="mixed", tol=1e-9, max_iters=150, device="cpu"
+                        ).to_c_dict(),
                     )
                     X = np.asarray(sol["C_total"], dtype=np.complex128)
                     self.assertTrue(np.all(np.isfinite(X)))
@@ -542,7 +550,9 @@ class TestSubnormalAndMixedRhsV015(unittest.TestCase):
                     self.assertLess(err0, 1e-7, msg=f"CPU {meth} {tag} col0 rel_err={err0}")
                     if tag == "mixed_3col":
                         self.assertTrue(np.all(X[:, 1] == 0.0))
-                        err2 = float(np.max(np.abs(X[:, 2] - ref2)) / max(1e-320, float(np.max(np.abs(ref2)))))
+                        err2 = float(
+                            np.max(np.abs(X[:, 2] - ref2)) / max(1e-320, float(np.max(np.abs(ref2))))
+                        )
                         self.assertLess(err2, 1e-7, msg=f"CPU {meth} {tag} col2 rel_err={err2}")
 
 

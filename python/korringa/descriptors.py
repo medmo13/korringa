@@ -25,9 +25,7 @@ def _extract_cluster_arrays(cluster: Any) -> Tuple[np.ndarray, np.ndarray, int]:
     elif hasattr(cluster, "positions_angstrom"):
         pos = np.asarray(cluster.positions_angstrom, dtype=np.float64)
     else:
-        raise TypeError(
-            "cluster must expose .positions (or .positions_angstrom) with shape (N, 3)"
-        )
+        raise TypeError("cluster must expose .positions (or .positions_angstrom) with shape (N, 3)")
 
     if pos.ndim != 2 or pos.shape[1] != 3 or pos.shape[0] == 0:
         raise ValueError(f"positions must be non-empty with shape (N, 3), got {pos.shape}")
@@ -40,9 +38,7 @@ def _extract_cluster_arrays(cluster: Any) -> Tuple[np.ndarray, np.ndarray, int]:
         raise TypeError("cluster must expose .z_atomic (or .atomic_numbers)")
 
     if z_arr.shape[0] != pos.shape[0]:
-        raise ValueError(
-            f"atomic numbers length {z_arr.shape[0]} does not match N_atoms={pos.shape[0]}"
-        )
+        raise ValueError(f"atomic numbers length {z_arr.shape[0]} does not match N_atoms={pos.shape[0]}")
 
     if hasattr(cluster, "emitter_index"):
         em_idx = int(cluster.emitter_index)
@@ -304,9 +300,9 @@ def compute_local_descriptors(
         dtype=np.float64,
     )
 
-    feature_vector = np.concatenate(
-        [summary, rdf_out, sp_out, q_out, pow_out.ravel()]
-    ).astype(np.float64, copy=False)
+    feature_vector = np.concatenate([summary, rdf_out, sp_out, q_out, pow_out.ravel()]).astype(
+        np.float64, copy=False
+    )
 
     return {
         "radial_distribution": rdf_out,
@@ -424,7 +420,11 @@ def compute_diffraction_descriptors(
     # Intensity-weighted angular moments.
     w_flat = pos_i if p_sum > 1e-30 else np.ones(inten.size, dtype=np.float64)
     w_flat = w_flat / float(np.sum(w_flat))
-    th_flat = np.broadcast_to(th, inten.shape).ravel() if th.shape != inten.shape and th.size in (1, inten.shape[-1]) else th.ravel()
+    th_flat = (
+        np.broadcast_to(th, inten.shape).ravel()
+        if th.shape != inten.shape and th.size in (1, inten.shape[-1])
+        else th.ravel()
+    )
     if th_flat.size == inten.size:
         th_rad = np.radians(th_flat)
         ct = np.cos(th_rad)

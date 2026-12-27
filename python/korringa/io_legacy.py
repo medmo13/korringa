@@ -118,6 +118,7 @@ def _species_imfp_A(cluster: Cluster, energy_eV: float) -> float:
 # 1. MsSpec (PHAGEN, phd_mi, phd_se) Deck Generators & Parsers
 # =============================================================================
 
+
 def generate_phagen_input(
     cluster: Cluster,
     energies_eV: Sequence[float],
@@ -162,8 +163,7 @@ def generate_phagen_input(
     for i in range(cluster.n_atoms):
         x, y, z = cluster.positions[i]
         lines.append(
-            f"{i + 1:5d} {cluster.symbols[i]:3s} {int(cluster.z_atomic[i]):3d} "
-            f"{x:14.8f} {y:14.8f} {z:14.8f}"
+            f"{i + 1:5d} {cluster.symbols[i]:3s} {int(cluster.z_atomic[i]):3d} {x:14.8f} {y:14.8f} {z:14.8f}"
         )
     return _write_optional("\n".join(lines) + "\n", path)
 
@@ -212,19 +212,23 @@ def generate_msspec_spec_input(
         f"  LIGHT_PHI_DEG = {float(light_phi_deg):.4f},",
     ]
     if is_se:
-        lines.extend([
-            f"  SCATTERING_ORDER = {int(ms_order)},",
-            f"  RA_CUTOFF = {int(ra_order)},",
-        ])
-    lines.extend([
-        f"  N_ENERGIES = {len(e_list)},",
-        f"  N_THETA = {th_arr.size},",
-        f"  N_PHI = {ph_arr.size},",
-        "/",
-        "# THETA_DEG: " + " ".join(f"{float(v):.4f}" for v in th_arr),
-        "# PHI_DEG: " + " ".join(f"{float(v):.4f}" for v in ph_arr),
-        "# ENERGIES_EV: " + " ".join(f"{float(v):.4f}" for v in e_list),
-    ])
+        lines.extend(
+            [
+                f"  SCATTERING_ORDER = {int(ms_order)},",
+                f"  RA_CUTOFF = {int(ra_order)},",
+            ]
+        )
+    lines.extend(
+        [
+            f"  N_ENERGIES = {len(e_list)},",
+            f"  N_THETA = {th_arr.size},",
+            f"  N_PHI = {ph_arr.size},",
+            "/",
+            "# THETA_DEG: " + " ".join(f"{float(v):.4f}" for v in th_arr),
+            "# PHI_DEG: " + " ".join(f"{float(v):.4f}" for v in ph_arr),
+            "# ENERGIES_EV: " + " ".join(f"{float(v):.4f}" for v in e_list),
+        ]
+    )
     return _write_optional("\n".join(lines) + "\n", path)
 
 
@@ -271,12 +275,14 @@ def generate_msspec_script(
         f"calc.tmatrix_parameters.set_parameter('lmaxt', {cluster.l_max})",
     ]
     if cluster.temperature_K > 0.0:
-        lines.extend([
-            "calc.calculation_parameters.set_parameter('vibrational_damping', 'debye_waller')",
-            "calc.calculation_parameters.set_parameter('use_debye_model', True)",
-            f"calc.calculation_parameters.set_parameter('debye_temperature', {em_sp.debye_temp_K})",
-            f"calc.calculation_parameters.set_parameter('temperature', {cluster.temperature_K})",
-        ])
+        lines.extend(
+            [
+                "calc.calculation_parameters.set_parameter('vibrational_damping', 'debye_waller')",
+                "calc.calculation_parameters.set_parameter('use_debye_model', True)",
+                f"calc.calculation_parameters.set_parameter('debye_temperature', {em_sp.debye_temp_K})",
+                f"calc.calculation_parameters.set_parameter('temperature', {cluster.temperature_K})",
+            ]
+        )
     else:
         lines.append("calc.calculation_parameters.set_parameter('vibrational_damping', None)")
 
@@ -448,7 +454,7 @@ def parse_phagen_tl(
     if energies_ext_eV is not None:
         e_ext = np.asarray(energies_ext_eV, dtype=np.float64)
     else:
-        e_ext = HBAR2_2ME * (k_arr.real ** 2) - float(v0_eV)
+        e_ext = HBAR2_2ME * (k_arr.real**2) - float(v0_eV)
 
     has_radial = False
     rad_minus = np.zeros(n_e, dtype=np.complex128)
@@ -456,7 +462,8 @@ def parse_phagen_tl(
     if rad_path_or_str is not None:
         rlines = _read_text(rad_path_or_str).splitlines()
         data_lines = [
-            ln for ln in rlines[7:]
+            ln
+            for ln in rlines[7:]
             if ln.strip()
             and "+++" not in ln
             and "off-diagonal" not in ln
@@ -535,6 +542,7 @@ def parse_msspec_output(path_or_str: Union[str, Path]) -> Dict[str, Any]:
 # =============================================================================
 # 2. EDAC Deck Generators & Parsers
 # =============================================================================
+
 
 def format_edac_phase_file(
     energies_or_k: Sequence[float],
@@ -637,7 +645,11 @@ def _edac_unit_to_eV(val: float, units: str) -> float:
 
 def parse_edac_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
     """Parse an EDAC `scatterer` phase-shift file (E(eV/Ry/au), k(A/au); real/complex/tl)."""
-    lines = [ln.strip() for ln in _read_text(path_or_str).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    lines = [
+        ln.strip()
+        for ln in _read_text(path_or_str).splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
     if not lines:
         raise ValueError("Empty EDAC phase file")
     hdr = lines[0].split()
@@ -696,10 +708,14 @@ def parse_edac_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
 
 def parse_edac_rmat_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
     """Parse an EDAC `rmat` dipole radial matrix file."""
-    lines = [ln.strip() for ln in _read_text(path_or_str).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    lines = [
+        ln.strip()
+        for ln in _read_text(path_or_str).splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
     hdr = lines[0].split()
     n_k = int(hdr[0])
-    single_no_k = (n_k == 1 and len(hdr) == 3)
+    single_no_k = n_k == 1 and len(hdr) == 3
     units = hdr[1] if len(hdr) >= 4 else "E(eV)"
     l_core = int(hdr[-1])
     energies_eV = np.zeros(n_k, dtype=np.float64)
@@ -758,15 +774,17 @@ def generate_edac_deck(
         lines.append(f"add cluster atom {cluster.symbols[i]} l(A) {x:.8f} {y:.8f} {z:.8f}")
 
     ex, ey, ez = cluster.positions[cluster.emitter_index]
-    lines.extend([
-        "emitters 1 l(A)",
-        f"  {ex:.8f} {ey:.8f} {ez:.8f} {em_sid}",
-        f"cluster surface l(A) {cluster.z_surf:.8f}",
-        f"initial state {cluster.emitter.core_level}",
-        f"V0 E(eV) {cluster.V0_eV:.6f}",
-        f"lmax {cluster.l_max}",
-        f"temperature {cluster.temperature_K:.2f} {em_sp.debye_temp_K:.2f}",
-    ])
+    lines.extend(
+        [
+            "emitters 1 l(A)",
+            f"  {ex:.8f} {ey:.8f} {ez:.8f} {em_sid}",
+            f"cluster surface l(A) {cluster.z_surf:.8f}",
+            f"initial state {cluster.emitter.core_level}",
+            f"V0 E(eV) {cluster.V0_eV:.6f}",
+            f"lmax {cluster.l_max}",
+            f"temperature {cluster.temperature_K:.2f} {em_sp.debye_temp_K:.2f}",
+        ]
+    )
 
     if imfp_A is not None:
         lines.append(f"imfp inline 1 l(A) {float(imfp_A):.6f}")
@@ -829,7 +847,11 @@ def generate_edac_deck(
 
 def parse_edac_deck(path_or_str: Union[str, Path]) -> Dict[str, Any]:
     """Parse an EDAC `.ms` command deck into a `Cluster` + scan config dict."""
-    lines = [ln.strip() for ln in _read_text(path_or_str).splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    lines = [
+        ln.strip()
+        for ln in _read_text(path_or_str).splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    ]
     positions: List[List[float]] = []
     symbols: List[str] = []
     emitter_pos: Optional[List[float]] = None
@@ -923,6 +945,7 @@ def parse_edac_output(path_or_str: Union[str, Path]) -> Dict[str, Any]:
 # 3. MSCD Deck Generators & Parsers
 # =============================================================================
 
+
 def format_mscd_phase_file(
     k_int_A: Sequence[float],
     delta_l: np.ndarray,
@@ -995,7 +1018,7 @@ def parse_mscd_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
     delta_l = mat[:, 1:].astype(np.complex128)
     return {
         "k_int_A": k_int,
-        "energies_int_eV": HBAR2_2ME * (k_int ** 2),
+        "energies_int_eV": HBAR2_2ME * (k_int**2),
         "delta_l": delta_l,
         "l_max": n_l - 1,
         "has_radial": False,
@@ -1045,7 +1068,9 @@ def write_mscd_rmat_file(
 ) -> str:
     """Write an MSCD 721 radial matrix file."""
     return _write_optional(
-        format_mscd_rmat_file(k_int_A, rad_plus, rad_minus, e_bind_eV=e_bind_eV, symbol=symbol, core_level=core_level),
+        format_mscd_rmat_file(
+            k_int_A, rad_plus, rad_minus, e_bind_eV=e_bind_eV, symbol=symbol, core_level=core_level
+        ),
         path,
     )
 
@@ -1170,26 +1195,28 @@ def generate_mscd_deck(
         lines.append(f"ps{i + 1:02d}    {fn}    phase shift file")
     if cluster.emitter.l_core > 0:
         lines.append(f"rm      {rm_name}    radial matrix file")
-    lines.extend([
-        f"pe      {out_file}    output file",
-        "",
-        f"{scanmode}    0       0.0     scanmode,dispmode,ftolerance",
-        "",
-        f"{cluster.emitter.l_core}   {cluster.l_max}   {int(ms_order)}   {int(ra_order)}   linitial,lnum,msorder,raorder",
-        f"{cluster.n_atoms}   0   0   0   layers,finals,fitmath,trymax",
-        f"{k_min:.4f}   {k_max:.4f}   {k_step:.5f}   kmin,kmax,kstep",
-        f"{dtmin:.3f}   {dtmax:.3f}   {dtstep:.4f}   dthetamin,dthetamax,dthetastep",
-        f"{dpmin:.3f}   {dpmax:.3f}   {dpstep:.4f}   dphimin,dphimax,dphistep",
-        f"{float(pol_theta_deg):.2f}   {float(pol_phi_deg):.2f}   1   ltheta,lphi,beampol",
-        "0.0   0.0   0.0   mtheta,mphi,acceptang",
-        f"0.0000   49.0000   {lat_ref:.4f}   radius,depth,lattice",
-        f"{val_m:.5f}   {bg_m:.4f}   {dens_m:.4f}   {mw_m:.3f}   valence,bandgap,density,mweight",
-        " ".join(f"{sp.mass_amu:.3f}" for sp in cluster.species[:4]) + "   effective weights",
-        " ".join("0.0" for _ in cluster.species[:4]) + "   magnetization",
-        f"{cluster.V0_eV:.3f}   {em_sp.debye_temp_K:.2f}   {cluster.temperature_K:.2f}   0.01   vinner,tdebye,tsample,pathcut",
-        "0.0   0.0   0.0   fit try",
-        "",
-    ])
+    lines.extend(
+        [
+            f"pe      {out_file}    output file",
+            "",
+            f"{scanmode}    0       0.0     scanmode,dispmode,ftolerance",
+            "",
+            f"{cluster.emitter.l_core}   {cluster.l_max}   {int(ms_order)}   {int(ra_order)}   linitial,lnum,msorder,raorder",
+            f"{cluster.n_atoms}   0   0   0   layers,finals,fitmath,trymax",
+            f"{k_min:.4f}   {k_max:.4f}   {k_step:.5f}   kmin,kmax,kstep",
+            f"{dtmin:.3f}   {dtmax:.3f}   {dtstep:.4f}   dthetamin,dthetamax,dthetastep",
+            f"{dpmin:.3f}   {dpmax:.3f}   {dpstep:.4f}   dphimin,dphimax,dphistep",
+            f"{float(pol_theta_deg):.2f}   {float(pol_phi_deg):.2f}   1   ltheta,lphi,beampol",
+            "0.0   0.0   0.0   mtheta,mphi,acceptang",
+            f"0.0000   49.0000   {lat_ref:.4f}   radius,depth,lattice",
+            f"{val_m:.5f}   {bg_m:.4f}   {dens_m:.4f}   {mw_m:.3f}   valence,bandgap,density,mweight",
+            " ".join(f"{sp.mass_amu:.3f}" for sp in cluster.species[:4]) + "   effective weights",
+            " ".join("0.0" for _ in cluster.species[:4]) + "   magnetization",
+            f"{cluster.V0_eV:.3f}   {em_sp.debye_temp_K:.2f}   {cluster.temperature_K:.2f}   0.01   vinner,tdebye,tsample,pathcut",
+            "0.0   0.0   0.0   fit try",
+            "",
+        ]
+    )
 
     prev_z = cluster.z_surf
     for idx_l, atom_i in enumerate(order):
@@ -1200,16 +1227,18 @@ def generate_mscd_deck(
         ang = math.degrees(math.atan2(y, x)) % 360.0
         dz = max(0.0, (prev_z - z) / lat_ref)
         prev_z = z
-        lines.extend([
-            f"{idx_l + 1}   {kind}   {is_em}   0   layer,kind,emitter,lineatom",
-            "0   0   0   0   latoms",
-            "1.0   0.0   unita",
-            "1.0   90.0  unitb",
-            f"{rho:.7f}   {ang:.4f}   origin",
-            f"{dz:.7f}   spacing",
-            "0.0   0.0   0.0   fit",
-            "",
-        ])
+        lines.extend(
+            [
+                f"{idx_l + 1}   {kind}   {is_em}   0   layer,kind,emitter,lineatom",
+                "0   0   0   0   latoms",
+                "1.0   0.0   unita",
+                "1.0   90.0  unitb",
+                f"{rho:.7f}   {ang:.4f}   origin",
+                f"{dz:.7f}   spacing",
+                "0.0   0.0   0.0   fit",
+                "",
+            ]
+        )
 
     return _write_optional("\n".join(lines) + "\n", path)
 
@@ -1243,18 +1272,37 @@ def parse_mscd_deck(path_or_str: Union[str, Path]) -> Dict[str, Any]:
         elif "kmin," in ln:
             parsed["kmin"], parsed["kmax"], parsed["kstep"] = float(toks[0]), float(toks[1]), float(toks[2])
         elif "dthetamin" in ln:
-            parsed["dthetamin"], parsed["dthetamax"], parsed["dthetastep"] = float(toks[0]), float(toks[1]), float(toks[2])
+            parsed["dthetamin"], parsed["dthetamax"], parsed["dthetastep"] = (
+                float(toks[0]),
+                float(toks[1]),
+                float(toks[2]),
+            )
         elif "dphimin" in ln:
-            parsed["dphimin"], parsed["dphimax"], parsed["dphistep"] = float(toks[0]), float(toks[1]), float(toks[2])
+            parsed["dphimin"], parsed["dphimax"], parsed["dphistep"] = (
+                float(toks[0]),
+                float(toks[1]),
+                float(toks[2]),
+            )
         elif "ltheta" in ln:
-            parsed["ltheta"], parsed["lphi"], parsed["beampol"] = float(toks[0]), float(toks[1]), int(float(toks[2]))
+            parsed["ltheta"], parsed["lphi"], parsed["beampol"] = (
+                float(toks[0]),
+                float(toks[1]),
+                int(float(toks[2])),
+            )
         elif "radius,depth" in ln:
-            parsed["radius"], parsed["depth"], parsed["lattice"] = float(toks[0]), float(toks[1]), float(toks[2])
+            parsed["radius"], parsed["depth"], parsed["lattice"] = (
+                float(toks[0]),
+                float(toks[1]),
+                float(toks[2]),
+            )
         elif "fit try" in ln.lower():
             continue
         elif "vinner" in ln and "pathcut" in ln:
             parsed["vinner"], parsed["tdebye"], parsed["tsample"], parsed["pathcut"] = (
-                float(toks[0]), float(toks[1]), float(toks[2]), float(toks[3])
+                float(toks[0]),
+                float(toks[1]),
+                float(toks[2]),
+                float(toks[3]),
             )
     return parsed
 
@@ -1353,7 +1401,9 @@ def tmatrix_to_delta_l(t_l: Any, convention: str = "kkr") -> np.ndarray:
     elif conv in ("phagen", "phagen_conj"):
         s_mat = 1.0 + 2.0j * np.conj(t_arr)
     else:
-        raise ValueError(f"Unknown t-matrix convention {convention!r}; expected 'kkr', 'edac', 'msspec', or 'phagen'")
+        raise ValueError(
+            f"Unknown t-matrix convention {convention!r}; expected 'kkr', 'edac', 'msspec', or 'phagen'"
+        )
 
     if not np.all(np.isfinite(s_mat)):
         raise ValueError("S-matrix contains non-finite (NaN/Inf) entries")
@@ -1374,7 +1424,9 @@ def delta_l_to_tmatrix(delta_l: Any, convention: str = "kkr") -> np.ndarray:
         return -1.0j * t_kkr
     if conv in ("phagen", "phagen_conj"):
         return np.conj(-1.0j * t_kkr)
-    raise ValueError(f"Unknown t-matrix convention {convention!r}; expected 'kkr', 'edac', 'msspec', or 'phagen'")
+    raise ValueError(
+        f"Unknown t-matrix convention {convention!r}; expected 'kkr', 'edac', 'msspec', or 'phagen'"
+    )
 
 
 def _interp_delta_l_on_k(
@@ -1455,7 +1507,9 @@ def to_korringa_phase_table(
     tmatrix_symmetry: Optional[Union[int, str]] = None,
 ) -> Dict[str, Any]:
     """Normalize parsed PHAGEN / EDAC / MSCD phase shifts into `korringa::PhaseShiftTable` dict."""
-    v0 = float(cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV))
+    v0 = float(
+        cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV)
+    )
     if "energies_ext_eV" in parsed:
         e_ext_src = np.asarray(parsed["energies_ext_eV"], dtype=np.float64).ravel()
     elif "energies_int_eV" in parsed:
@@ -1464,7 +1518,7 @@ def to_korringa_phase_table(
         e_ext_src = np.asarray(parsed["energies_eV"], dtype=np.float64).ravel()
     elif "k_int_A" in parsed:
         k_tmp = np.asarray(parsed["k_int_A"], dtype=np.float64).ravel()
-        e_ext_src = HBAR2_2ME * (k_tmp ** 2) - v0
+        e_ext_src = HBAR2_2ME * (k_tmp**2) - v0
     else:
         raise ValueError("Parsed phase dictionary has neither 'energies_ext_eV' nor 'energies_int_eV'")
 
@@ -1487,10 +1541,15 @@ def to_korringa_phase_table(
             em_idx = cluster.emitter_index if cluster is not None else 0
             atom_to_type = np.zeros(n_atoms, dtype=np.int32)
             atom_to_type[em_idx] = 1
-        elif cluster is not None and dl.shape[1] == len(cluster.species) and (
-            dl.shape[1] != n_atoms or all(
-                np.allclose(dl[:, a, :], dl[:, cluster.species_ids[a], :], atol=1e-12, rtol=1e-12)
-                for a in range(n_atoms)
+        elif (
+            cluster is not None
+            and dl.shape[1] == len(cluster.species)
+            and (
+                dl.shape[1] != n_atoms
+                or all(
+                    np.allclose(dl[:, a, :], dl[:, cluster.species_ids[a], :], atol=1e-12, rtol=1e-12)
+                    for a in range(n_atoms)
+                )
             )
         ):
             atom_to_type = np.asarray(cluster.species_ids, dtype=np.int32)
@@ -1573,15 +1632,17 @@ def to_korringa_phase_table(
             ord_k = np.argsort(k_src)
             v0_per_energy = np.interp(k_dst, k_src[ord_k], v0_src[ord_k])
         else:
-            raise ValueError(
-                f"v0_per_energy_eV length {v0_src.size} does not match energies length {n_e}"
-            )
+            raise ValueError(f"v0_per_energy_eV length {v0_src.size} does not match energies length {n_e}")
         v0_out = float(v0_per_energy[0]) if v0_per_energy.size > 0 else v0
     else:
         v0_per_energy = np.full(n_e, v0, dtype=np.float64)
         v0_out = v0
 
-    if "imfp_A" in parsed and imfp_A is None and (target_energies_ext_eV is None or exact_slice_idx is not None):
+    if (
+        "imfp_A" in parsed
+        and imfp_A is None
+        and (target_energies_ext_eV is None or exact_slice_idx is not None)
+    ):
         imfp_src = np.asarray(parsed["imfp_A"], dtype=np.float64).ravel()
         imfp_arr = imfp_src[exact_slice_idx] if exact_slice_idx is not None else imfp_src
     elif imfp_A is None:
@@ -1589,19 +1650,30 @@ def to_korringa_phase_table(
             imfp_src = np.asarray(parsed["imfp_A"], dtype=np.float64).ravel()
             imfp_arr = np.interp(k_dst, np.sort(k_src), imfp_src[np.argsort(k_src)])
         elif cluster is not None:
-            imfp_arr = np.asarray([_species_imfp_A(cluster, float(max(e, 10.0))) for e in e_ext], dtype=np.float64)
+            imfp_arr = np.asarray(
+                [_species_imfp_A(cluster, float(max(e, 10.0))) for e in e_ext], dtype=np.float64
+            )
         else:
             imfp_arr = np.asarray([tpp2m_imfp_A(float(max(e, 10.0))) for e in e_ext], dtype=np.float64)
     else:
         imfp_arr = np.broadcast_to(np.asarray(imfp_A, dtype=np.float64), (n_e,)).copy()
 
-    if "k_tilde" in parsed and (target_energies_ext_eV is None or exact_slice_idx is not None) and imfp_A is None and v0_eV is None:
+    if (
+        "k_tilde" in parsed
+        and (target_energies_ext_eV is None or exact_slice_idx is not None)
+        and imfp_A is None
+        and v0_eV is None
+    ):
         kt_src = np.asarray(parsed["k_tilde"], dtype=np.complex128).ravel()
         k_tilde = kt_src[exact_slice_idx] if exact_slice_idx is not None else kt_src
     elif v0_eV is not None:
         # Caller explicitly overrode v0_eV: keep Re(k_tilde) locked to E_ext + v0_eV.
         k_re_eff = np.sqrt(np.maximum(e_ext + v0, 1e-4) / HBAR2_2ME)
-        if "k_tilde" in parsed and (target_energies_ext_eV is None or exact_slice_idx is not None) and imfp_A is None:
+        if (
+            "k_tilde" in parsed
+            and (target_energies_ext_eV is None or exact_slice_idx is not None)
+            and imfp_A is None
+        ):
             kt_src = np.asarray(parsed["k_tilde"], dtype=np.complex128).ravel()
             kt_sel = kt_src[exact_slice_idx] if exact_slice_idx is not None else kt_src
             k_tilde = k_re_eff + 1.0j * np.imag(kt_sel)
@@ -1631,9 +1703,14 @@ def to_korringa_phase_table(
         if "k_int_A" in rm_src:
             k_rm = np.asarray(rm_src["k_int_A"], dtype=np.float64).ravel()
         elif "energies_int_eV" in rm_src:
-            k_rm = np.sqrt(np.maximum(np.asarray(rm_src["energies_int_eV"], dtype=np.float64).ravel(), 1e-4) / HBAR2_2ME)
+            k_rm = np.sqrt(
+                np.maximum(np.asarray(rm_src["energies_int_eV"], dtype=np.float64).ravel(), 1e-4) / HBAR2_2ME
+            )
         elif "energies_ext_eV" in rm_src:
-            k_rm = np.sqrt(np.maximum(np.asarray(rm_src["energies_ext_eV"], dtype=np.float64).ravel() + v0_out, 1e-4) / HBAR2_2ME)
+            k_rm = np.sqrt(
+                np.maximum(np.asarray(rm_src["energies_ext_eV"], dtype=np.float64).ravel() + v0_out, 1e-4)
+                / HBAR2_2ME
+            )
 
     if k_rm is not None and k_rm.size >= 1 and (rad_plus_raw.size == k_rm.size or rad_plus_raw.size == 1):
         rad_plus = _interp_rmat_on_k(k_rm, rad_plus_raw, k_dst)
@@ -1650,7 +1727,9 @@ def to_korringa_phase_table(
             else np.broadcast_to(rad_plus_raw[:1] if rad_plus_raw.size else default_plus[:1], (n_e,)).copy()
         )
 
-    meta_dict = dict(parsed["metadata"]) if ("metadata" in parsed and isinstance(parsed["metadata"], dict)) else {}
+    meta_dict = (
+        dict(parsed["metadata"]) if ("metadata" in parsed and isinstance(parsed["metadata"], dict)) else {}
+    )
     sym_raw = (
         tmatrix_symmetry
         if tmatrix_symmetry is not None
@@ -1752,7 +1831,9 @@ def load_mscd_scattering_inputs(
     tmatrix_symmetry: Optional[Union[int, str]] = None,
 ) -> Dict[str, Any]:
     """Load MSCD 711 phase files + optional 721 rmat file into a `korringa` PhaseShiftTable."""
-    v0 = float(cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV))
+    v0 = float(
+        cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV)
+    )
     paths = _resolve_species_file_list(phase_files, cluster)
     parsed_list = [parse_mscd_phase_file(p) for p in paths]
     if not parsed_list:
@@ -1763,7 +1844,7 @@ def load_mscd_scattering_inputs(
         k_dst = np.sqrt(np.maximum(e_ext + v0, 1e-4) / HBAR2_2ME)
     else:
         k_dst = np.asarray(parsed_list[0]["k_int_A"], dtype=np.float64).ravel()
-        e_ext = HBAR2_2ME * (k_dst ** 2) - v0
+        e_ext = HBAR2_2ME * (k_dst**2) - v0
 
     max_l = max(int(p["l_max"]) for p in parsed_list)
     n_l = max_l + 1
@@ -1807,7 +1888,9 @@ def load_edac_scattering_inputs(
     tmatrix_symmetry: Optional[Union[int, str]] = None,
 ) -> Dict[str, Any]:
     """Load EDAC `scatterer` phase files + optional `rmat` into a `korringa` PhaseShiftTable."""
-    v0 = float(cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV))
+    v0 = float(
+        cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV)
+    )
     paths = _resolve_species_file_list(phase_files, cluster)
     parsed_list = [parse_edac_phase_file(p) for p in paths]
     if not parsed_list:
@@ -1921,7 +2004,9 @@ def load_phagen_scattering_inputs(
     are folded into ``radial_dipole_plus`` and ``radial_dipole_minus`` for direct parity with
     MsSpec.
     """
-    v0 = float(cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV))
+    v0 = float(
+        cluster.V0_eV if (v0_eV is None and cluster is not None) else (10.0 if v0_eV is None else v0_eV)
+    )
     n_at_hint = cluster.n_atoms if cluster is not None else None
     parsed = parse_phagen_tl(
         tl_path,
@@ -2071,9 +2156,7 @@ def _taris_tmatrix_to_korringa(
         elif k_arr.shape == t_c.shape:
             k_bcast = k_arr
         else:
-            raise ValueError(
-                f"Cannot broadcast k_tilde_angstrom shape {k_arr.shape} to t shape {t_c.shape}."
-            )
+            raise ValueError(f"Cannot broadcast k_tilde_angstrom shape {k_arr.shape} to t shape {t_c.shape}.")
         return -1.0j * k_bcast * t_c
 
     if conv == "kkr":
@@ -2204,8 +2287,7 @@ def _extract_taris_radial(
         e1_so_arr = np.asarray(e1_so_raw, dtype=np.complex128)
         if e1_so_arr.ndim != 2 or e1_so_arr.shape != (orig_n_e, 2):
             raise ValueError(
-                f"Expected Taris e1_so shape ({orig_n_e}, 2) for spin_channel='minus', "
-                f"got {e1_so_arr.shape}."
+                f"Expected Taris e1_so shape ({orig_n_e}, 2) for spin_channel='minus', got {e1_so_arr.shape}."
             )
         if rad_l0 == 1 and np.allclose(e1_so_arr[:, 0], 0.0, atol=1e-30):
             warnings.warn(
@@ -2217,9 +2299,7 @@ def _extract_taris_radial(
         e1_sel = e1_so_arr
     else:
         if e1_arr.ndim != 2 or e1_arr.shape[1] < 2:
-            raise ValueError(
-                f"Expected Taris e1 shape ({orig_n_e}, >=2), got {e1_arr.shape}."
-            )
+            raise ValueError(f"Expected Taris e1 shape ({orig_n_e}, >=2), got {e1_arr.shape}.")
         e1_sel = e1_arr
 
     if exact_idx is not None and e1_sel.shape[0] > max(exact_idx):
@@ -2288,26 +2368,36 @@ def load_taris_bundle(
             val = data[key]
             if key in str_keys:
                 if val.ndim != 0:
-                    raise ValueError(f"Bundle string field {key!r} must be scalar (ndim==0), got shape {val.shape}")
+                    raise ValueError(
+                        f"Bundle string field {key!r} must be scalar (ndim==0), got shape {val.shape}"
+                    )
                 raw[key] = str(val.item())
             elif key in bool_keys:
                 if val.ndim != 0:
-                    raise ValueError(f"Bundle bool field {key!r} must be scalar (ndim==0), got shape {val.shape}")
+                    raise ValueError(
+                        f"Bundle bool field {key!r} must be scalar (ndim==0), got shape {val.shape}"
+                    )
                 raw[key] = bool(val.item())
             elif key in int_keys:
                 if val.ndim != 0:
-                    raise ValueError(f"Bundle int field {key!r} must be scalar (ndim==0), got shape {val.shape}")
+                    raise ValueError(
+                        f"Bundle int field {key!r} must be scalar (ndim==0), got shape {val.shape}"
+                    )
                 raw[key] = int(val.item())
             elif key in req_float_keys:
                 if val.ndim != 0:
-                    raise ValueError(f"Bundle float field {key!r} must be scalar (ndim==0), got shape {val.shape}")
+                    raise ValueError(
+                        f"Bundle float field {key!r} must be scalar (ndim==0), got shape {val.shape}"
+                    )
                 fv = float(val.item())
                 if not math.isfinite(fv):
                     raise ValueError(f"Required bundle scalar {key!r} must be finite, got {fv!r}")
                 raw[key] = fv
             elif key in opt_float_keys:
                 if val.ndim != 0:
-                    raise ValueError(f"Bundle optional float {key!r} must be scalar (ndim==0), got shape {val.shape}")
+                    raise ValueError(
+                        f"Bundle optional float {key!r} must be scalar (ndim==0), got shape {val.shape}"
+                    )
                 fv = float(val.item())
                 if math.isinf(fv):
                     raise ValueError(
@@ -2370,9 +2460,7 @@ def load_taris_bundle(
     d_arr = np.asarray(raw["delta"], dtype=np.complex128) if has_d else None
     ref_shape = t_arr.shape if t_arr is not None else d_arr.shape  # type: ignore[union-attr]
     if len(ref_shape) != 3 or ref_shape[0] != orig_n_e or ref_shape[1] != n_p:
-        raise ValueError(
-            f"Bundle t/delta must have shape ({orig_n_e}, {n_p}, stride), got {ref_shape}."
-        )
+        raise ValueError(f"Bundle t/delta must have shape ({orig_n_e}, {n_p}, stride), got {ref_shape}.")
     stride = int(ref_shape[2])
     if t_arr is not None and d_arr is not None and t_arr.shape != d_arr.shape:
         raise ValueError(f"Bundle t shape {t_arr.shape} != delta shape {d_arr.shape}.")
@@ -2390,7 +2478,9 @@ def load_taris_bundle(
     if meta_json is not None:
         parsed_meta = json.loads(meta_json)
         if not isinstance(parsed_meta, dict):
-            raise ValueError(f"Bundle metadata_json must decode to a JSON object/dict, got {type(parsed_meta).__name__}.")
+            raise ValueError(
+                f"Bundle metadata_json must decode to a JSON object/dict, got {type(parsed_meta).__name__}."
+            )
         metadata: Dict[str, Any] = dict(parsed_meta)
     else:
         metadata = {}
@@ -2426,9 +2516,7 @@ def load_taris_bundle(
             f"Taris bundle atom_to_proto length {a2p_i32.size} does not match cluster.n_atoms={cluster.n_atoms}"
         )
     a2t_out = (
-        np.ascontiguousarray(atom_to_type, dtype=np.int32).ravel()
-        if atom_to_type is not None
-        else a2p_i32
+        np.ascontiguousarray(atom_to_type, dtype=np.int32).ravel() if atom_to_type is not None else a2p_i32
     )
 
     exact_idx: Optional[List[int]] = None
@@ -2572,9 +2660,7 @@ def load_taris_bundle(
     if "positions_angstrom" in raw:
         pos_arr = np.ascontiguousarray(raw["positions_angstrom"], dtype=np.float64)
         if pos_arr.ndim != 2 or pos_arr.shape[1] != 3 or not np.all(np.isfinite(pos_arr)):
-            raise ValueError(
-                f"Bundle positions_angstrom must be finite shape (N, 3), got {pos_arr.shape}."
-            )
+            raise ValueError(f"Bundle positions_angstrom must be finite shape (N, 3), got {pos_arr.shape}.")
         pt["positions_angstrom"] = pos_arr
     if "symbols" in raw:
         syms = [str(s) for s in raw["symbols"]]
@@ -2641,7 +2727,9 @@ def _extract_raw_device_ptrs(obj: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, Mapping):
         if "taris_device_ptrs" in obj:
             raw = obj["taris_device_ptrs"]
-            return None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
+            return (
+                None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
+            )
         if "d_k_eff" in obj or "d_t_plus" in obj:
             return {str(k): v for k, v in obj.items()}
         return None
@@ -2654,7 +2742,9 @@ def _extract_raw_device_ptrs(obj: Any) -> Optional[Dict[str, Any]]:
         tm_fn = getattr(tm, "device_ptrs", None)
         if callable(tm_fn):
             raw = tm_fn()
-            return None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
+            return (
+                None if raw is None or not isinstance(raw, Mapping) else {str(k): v for k, v in raw.items()}
+            )
     return None
 
 
@@ -2812,7 +2902,9 @@ def load_taris_scattering_inputs(
         raise ValueError(f"No recognized Taris export files (phases_proto_*.dat or tmatrix.tl) in {src_dir}")
 
     if not is_taris_result(taris_source):
-        raise TypeError("taris_source must be a TarisResult object or path to a Taris export folder / .npz bundle")
+        raise TypeError(
+            "taris_source must be a TarisResult object or path to a Taris export folder / .npz bundle"
+        )
 
     tm = taris_source.tmatrix
     mt = taris_source.muffintin
@@ -2854,10 +2946,7 @@ def load_taris_scattering_inputs(
     n_e = int(e_ext.size)
 
     # Bulk array fast path for Taris v0.1.7+ TMatrixResult (avoids Python per-atom/per-energy loops).
-    has_bulk = (
-        getattr(tm, "delta_all", None) is not None
-        or getattr(tm, "t_all", None) is not None
-    )
+    has_bulk = getattr(tm, "delta_all", None) is not None or getattr(tm, "t_all", None) is not None
     so_l0_fallback_applied = False
     if has_bulk:
         delta_all = getattr(tm, "delta_all", None)
@@ -2920,7 +3009,9 @@ def load_taris_scattering_inputs(
                     dl_plus[out_ie, ip, :lu] = tmatrix_to_delta_l(t_korr_p, convention="korringa")
                 if spin_ch == "minus":
                     if hasattr(ent, "delta_minus") and ent.delta_minus is not None:
-                        dl_minus[out_ie, ip, :lu] = np.asarray(ent.delta_minus, dtype=np.complex128).ravel()[:lu]
+                        dl_minus[out_ie, ip, :lu] = np.asarray(ent.delta_minus, dtype=np.complex128).ravel()[
+                            :lu
+                        ]
                     elif hasattr(ent, "t_minus") and ent.t_minus is not None:
                         t_korr_m = _taris_tmatrix_to_korringa(
                             np.asarray(ent.t_minus, dtype=np.complex128).ravel()[:lu],
@@ -2967,9 +3058,7 @@ def load_taris_scattering_inputs(
     }
 
     if imfp_A is None:
-        imfp_raw = np.asarray(
-            getattr(tm, "imfp_angstrom", np.full(orig_n_e, 1e30)), dtype=np.float64
-        ).ravel()
+        imfp_raw = np.asarray(getattr(tm, "imfp_angstrom", np.full(orig_n_e, 1e30)), dtype=np.float64).ravel()
         imfp_sel = imfp_raw[exact_idx] if exact_idx is not None else imfp_raw
         parsed["imfp_A"] = np.where(np.isfinite(imfp_sel) & (imfp_sel > 0.0), imfp_sel, 1e30)
 
@@ -2978,9 +3067,7 @@ def load_taris_scattering_inputs(
     if v0_snell_raw is not None and v0_eV is None:
         v0_snell_arr = np.asarray(v0_snell_raw, dtype=np.float64).ravel()
         if v0_snell_arr.size == orig_n_e and np.all(np.isfinite(v0_snell_arr)):
-            parsed["v0_per_energy_eV"] = (
-                v0_snell_arr[exact_idx] if exact_idx is not None else v0_snell_arr
-            )
+            parsed["v0_per_energy_eV"] = v0_snell_arr[exact_idx] if exact_idx is not None else v0_snell_arr
             # v0_snell_ev already references E_int = E_ext + v0_snell_ev; avoid double-subtracting v_mt0_eV.
             parsed["v_mt0_eV"] = 0.0
             v0_snell_used = True
@@ -3071,7 +3158,11 @@ def parse_feff_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
     _BOHR_A = 0.529177210903
 
     p = Path(path_or_str) if not isinstance(path_or_str, Path) else path_or_str
-    text = p.read_text(encoding="utf-8", errors="replace") if (isinstance(path_or_str, Path) or "\n" not in str(path_or_str)) else str(path_or_str)
+    text = (
+        p.read_text(encoding="utf-8", errors="replace")
+        if (isinstance(path_or_str, Path) or "\n" not in str(path_or_str))
+        else str(path_or_str)
+    )
     lines = text.splitlines()
 
     vint_ev: Optional[float] = None
@@ -3200,7 +3291,10 @@ def load_feff_scattering_inputs(
 
     if imfp_A is None:
         from korringa.slab import tpp2m_imfp_A
-        imfp_arr = np.asarray([float(tpp2m_imfp_A(float(e), material=cluster.symbols[em_idx])) for e in e_ext], dtype=np.float64)
+
+        imfp_arr = np.asarray(
+            [float(tpp2m_imfp_A(float(e), material=cluster.symbols[em_idx])) for e in e_ext], dtype=np.float64
+        )
     elif isinstance(imfp_A, (int, float, np.integer, np.floating)) and not isinstance(imfp_A, bool):
         imfp_arr = np.full(n_e, float(imfp_A), dtype=np.float64)
     else:
@@ -3265,7 +3359,9 @@ def load_feff_scattering_inputs(
         for ell in range(n_copy):
             # FEFF wraps Re(delta_l) modulo pi (atan branch cut): unwrap with period=pi before interpolating.
             re_unwrapped = np.unwrap(dg[:, ell].real, period=np.pi)
-            delta_out[:, tid, ell] = np.interp(x_q, xg, re_unwrapped) + 1j * np.interp(x_q, xg, dg[:, ell].imag)
+            delta_out[:, tid, ell] = np.interp(x_q, xg, re_unwrapped) + 1j * np.interp(
+                x_q, xg, dg[:, ell].imag
+            )
 
     rad_minus = np.ones(n_e, dtype=np.complex128)
     rad_plus = np.ones(n_e, dtype=np.complex128)
@@ -3325,7 +3421,9 @@ def mix_scattering_inputs(
             out["tmatrix_symmetry"] = tmatrix_from["tmatrix_symmetry"]
 
     if radial_from is not None:
-        out["radial_dipole_minus"] = np.asarray(radial_from["radial_dipole_minus"], dtype=np.complex128).copy()
+        out["radial_dipole_minus"] = np.asarray(
+            radial_from["radial_dipole_minus"], dtype=np.complex128
+        ).copy()
         out["radial_dipole_plus"] = np.asarray(radial_from["radial_dipole_plus"], dtype=np.complex128).copy()
         out["has_radial"] = bool(radial_from.get("has_radial", True))
 

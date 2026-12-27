@@ -77,7 +77,15 @@ def solve_atom(
     frac = float(core_hole_fraction)
 
     if cache is not None and hasattr(cache, "get_atom"):
-        ckey = (z, core_hole, round(frac, 6), bool(charge_relaxation), round(float(ionicity), 6), bool(relativistic), round(float(alpha_xalpha), 8))
+        ckey = (
+            z,
+            core_hole,
+            round(frac, 6),
+            bool(charge_relaxation),
+            round(float(ionicity), 6),
+            bool(relativistic),
+            round(float(alpha_xalpha), 8),
+        )
         cached = cache.get_atom(ckey)
         if cached is not None:
             return cached

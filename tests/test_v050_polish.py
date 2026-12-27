@@ -129,14 +129,23 @@ def test_run_multilayer_slab_no_double_attenuation() -> None:
     th, ph = [0.0, 25.0, 45.0], [0.0, 0.0, 0.0]
 
     summed = kp.run_multilayer_slab(
-        planes, [120.0], th, ph,
-        potential_config=pot, solver_config=solv, post_config=post,
+        planes,
+        [120.0],
+        th,
+        ph,
+        potential_config=pot,
+        solver_config=solv,
+        post_config=post,
     )
     direct_0 = np.asarray(
-        kp.Simulation(planes[0], potential_config=pot, solver_config=solv, post_config=post).run([120.0], th, ph).intensity
+        kp.Simulation(planes[0], potential_config=pot, solver_config=solv, post_config=post)
+        .run([120.0], th, ph)
+        .intensity
     )
     direct_1 = np.asarray(
-        kp.Simulation(planes[1], potential_config=pot, solver_config=solv, post_config=post).run([120.0], th, ph).intensity
+        kp.Simulation(planes[1], potential_config=pot, solver_config=solv, post_config=post)
+        .run([120.0], th, ph)
+        .intensity
     )
     assert np.allclose(summed, direct_0 + direct_1, rtol=1e-12, atol=1e-14)
     # Verify internal attenuation already acted on plane 1 (so plane 1 != plane 0)
@@ -146,7 +155,9 @@ def test_run_multilayer_slab_no_double_attenuation() -> None:
 def test_run_molecule_mfpad_full_sphere() -> None:
     """run_molecule_mfpad evaluates [0, 180] deg seamlessly via exact R_y(pi) hemisphere split."""
     pos = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.128]], dtype=np.float64)
-    co = kp.Cluster(pos, ["C", "O"], emitter_index=0, l_max=4, z_surf=0.0, V0_eV=0.0, temperature_K=0.0, core_level="1s")
+    co = kp.Cluster(
+        pos, ["C", "O"], emitter_index=0, l_max=4, z_surf=0.0, V0_eV=0.0, temperature_K=0.0, core_level="1s"
+    )
     pot = kp.PotentialConfig(l_max=4, thermal_model="static", device="cpu")
     solv = kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu")
     post = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, device="cpu")
@@ -154,8 +165,13 @@ def test_run_molecule_mfpad_full_sphere() -> None:
     th = [0.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0]
     ph = [0.0] * len(th)
     mfpad = kp.run_molecule_mfpad(
-        co, [100.0], th, ph,
-        potential_config=pot, solver_config=solv, post_config=post,
+        co,
+        [100.0],
+        th,
+        ph,
+        potential_config=pot,
+        solver_config=solv,
+        post_config=post,
     )
     assert mfpad.shape == (1, len(th))
     assert np.all(np.isfinite(mfpad)) and np.all(mfpad > 0.0)

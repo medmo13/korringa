@@ -392,13 +392,17 @@ def plot_result_braille(
         x = energies
         xlabel = "Kinetic energy (eV)"
         title = f"PhD Energy Scan — {ylabel}"
-        return braille_plot([(q, x, y, "#38bdf8")], cols=cols, rows=rows, title=title, xlabel=xlabel, ylabel=ylabel)
+        return braille_plot(
+            [(q, x, y, "#38bdf8")], cols=cols, rows=rows, title=title, xlabel=xlabel, ylabel=ylabel
+        )
 
     if scan_type == "azimuthal":
         x = phi
         xlabel = "Azimuth φ (deg)"
         title = f"Azimuthal Scan — {ylabel}"
-        return braille_plot([(q, x, y, "#f59e0b")], cols=cols, rows=rows, title=title, xlabel=xlabel, ylabel=ylabel)
+        return braille_plot(
+            [(q, x, y, "#f59e0b")], cols=cols, rows=rows, title=title, xlabel=xlabel, ylabel=ylabel
+        )
 
     if scan_type == "stereographic" and y.ndim >= 2:
         # Show radial profile averaged over phi plus slice at phi=0

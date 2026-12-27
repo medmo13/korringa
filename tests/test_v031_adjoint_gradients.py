@@ -51,9 +51,9 @@ def _make_asymmetric_cu_cluster(
     z_top = -0.10 if near_surface_atom else -0.45
     positions = np.array(
         [
-            [0.0, 0.0, -2.10],      # 0: emitter
-            [2.45, 0.25, z_top],    # 1: scatterer near top
-            [-1.35, 2.15, -0.85],   # 2: off-axis scatterer
+            [0.0, 0.0, -2.10],  # 0: emitter
+            [2.45, 0.25, z_top],  # 1: scatterer near top
+            [-1.35, 2.15, -0.85],  # 2: off-axis scatterer
             [-0.80, -1.75, -2.65],  # 3: deeper asymmetric scatterer
         ],
         dtype=np.float64,
@@ -122,17 +122,13 @@ def _prepare_tmat_for_cluster(
     pot_d = pot_cfg.to_c_dict()
     pot_data = c_mod.compute_potential(cl_d, init_d, pot_d, None)
     phases = dict(
-        c_mod.compute_phase_shifts(
-            cl_d, pot_data, init_d, np.array([energy_eV], dtype=np.float64), pot_d
-        )
+        c_mod.compute_phase_shifts(cl_d, pot_data, init_d, np.array([energy_eV], dtype=np.float64), pot_d)
     )
     if imfp_A is not None:
         kr = float(np.real(phases["k_tilde"][0]))
         phases["imfp_A"] = np.array([float(imfp_A)], dtype=np.float64)
         phases["k_tilde"] = np.array([complex(kr, 1.0 / (2.0 * float(imfp_A)))], dtype=np.complex128)
-    tmat = c_mod.compute_tmatrix(
-        phases, cl_d, pot_d, float(cluster.temperature_K), bool(thermal_tmatrix)
-    )
+    tmat = c_mod.compute_tmatrix(phases, cl_d, pot_d, float(cluster.temperature_K), bool(thermal_tmatrix))
     return phases, tmat
 
 
@@ -228,19 +224,34 @@ class TestAdjointGradientsV031(unittest.TestCase):
         post_cfg = kp.PostConfig(farfield_dw=True)
         prop_cfg = kp.PropagatorConfig(mode="pair_rtr")
         res_lu = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi,
+            cl,
+            energy,
+            theta,
+            phi,
             solver_config=kp.SolverConfig(method="dense_lu", precision="fp64", tol=1e-12),
-            propagator_config=prop_cfg, post_config=post_cfg, tmat=tmat,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            tmat=tmat,
         )
         res_loose = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi,
+            cl,
+            energy,
+            theta,
+            phi,
             solver_config=kp.SolverConfig(method="fgmres_p3_ord2", precision="fp64", tol=1e-4),
-            propagator_config=prop_cfg, post_config=post_cfg, tmat=tmat,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            tmat=tmat,
         )
         res_tight = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi,
+            cl,
+            energy,
+            theta,
+            phi,
             solver_config=kp.SolverConfig(method="fgmres_p3_ord2", precision="fp64", tol=1e-9),
-            propagator_config=prop_cfg, post_config=post_cfg, tmat=tmat,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            tmat=tmat,
         )
         err_loose = _rel_grad_err(res_loose["grad_R"], res_lu["grad_R"])
         err_tight = _rel_grad_err(res_tight["grad_R"], res_lu["grad_R"])
@@ -249,9 +260,14 @@ class TestAdjointGradientsV031(unittest.TestCase):
 
         fd = _finite_diff_positions(
             lambda c: _forward_loss(
-                c, tmat, energy, theta, phi,
+                c,
+                tmat,
+                energy,
+                theta,
+                phi,
                 solv_cfg=kp.SolverConfig(method="dense_lu", precision="fp64", tol=1e-12),
-                prop_cfg=prop_cfg, post_cfg=post_cfg,
+                prop_cfg=prop_cfg,
+                post_cfg=post_cfg,
             ),
             cl,
         )
@@ -266,14 +282,17 @@ class TestAdjointGradientsV031(unittest.TestCase):
 
         # Construct realistic synthetic target with O(1) weighted loss
         base = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi,
+            cl,
+            energy,
+            theta,
+            phi,
             solver_config=kp.SolverConfig(method="dense_lu", precision="fp64"),
             post_config=kp.PostConfig(farfield_dw=True),
             tmat=tmat,
         )
         i_scale = max(float(np.mean(base["intensity"])), 1e-12)
         target = base["intensity"] * 0.92 + 0.03 * i_scale * np.sin(np.deg2rad(theta))
-        weights = np.linspace(0.8, 1.4, theta.size) / (i_scale ** 2)
+        weights = np.linspace(0.8, 1.4, theta.size) / (i_scale**2)
 
         for correlated in (False, True):
             for method_name in ("dense_lu", "fgmres_p3_ord2"):
@@ -286,15 +305,29 @@ class TestAdjointGradientsV031(unittest.TestCase):
                 post_cfg = kp.PostConfig(farfield_dw=True, farfield_dw_correlated=correlated)
 
                 res = kp.compute_adjoint_gradients(
-                    cl, energy, theta, phi,
-                    solver_config=solv_cfg, propagator_config=prop_cfg, post_config=post_cfg,
-                    target_intensity=target, weights=weights, tmat=tmat,
+                    cl,
+                    energy,
+                    theta,
+                    phi,
+                    solver_config=solv_cfg,
+                    propagator_config=prop_cfg,
+                    post_config=post_cfg,
+                    target_intensity=target,
+                    weights=weights,
+                    tmat=tmat,
                 )
                 fd = _finite_diff_positions(
                     lambda c, _sc=solv_cfg, _pc=prop_cfg, _poc=post_cfg: _forward_loss(
-                        c, tmat, energy, theta, phi,
-                        solv_cfg=_sc, prop_cfg=_pc, post_cfg=_poc,
-                        target=target, weights=weights,
+                        c,
+                        tmat,
+                        energy,
+                        theta,
+                        phi,
+                        solv_cfg=_sc,
+                        prop_cfg=_pc,
+                        post_cfg=_poc,
+                        target=target,
+                        weights=weights,
                     ),
                     cl,
                 )
@@ -378,14 +411,25 @@ class TestAdjointGradientsV031(unittest.TestCase):
                     tol=1e-10 if method_name != "dense_lu" else 1e-12,
                 )
                 res = kp.compute_adjoint_gradients(
-                    cl, energy, theta, phi,
-                    solver_config=solv_cfg, propagator_config=prop_cfg, post_config=post_cfg,
+                    cl,
+                    energy,
+                    theta,
+                    phi,
+                    solver_config=solv_cfg,
+                    propagator_config=prop_cfg,
+                    post_config=post_cfg,
                     tmat=tmat,
                 )
                 fd = _finite_diff_positions(
                     lambda c, _sc=solv_cfg, _pc=prop_cfg, _poc=post_cfg: _forward_loss(
-                        c, tmat, energy, theta, phi,
-                        solv_cfg=_sc, prop_cfg=_pc, post_cfg=_poc,
+                        c,
+                        tmat,
+                        energy,
+                        theta,
+                        phi,
+                        solv_cfg=_sc,
+                        prop_cfg=_pc,
+                        post_cfg=_poc,
                     ),
                     cl,
                     h=fd_h,
@@ -407,14 +451,27 @@ class TestAdjointGradientsV031(unittest.TestCase):
         # 1) SmoothDFT surface barrier adjoint parity
         post_dft = kp.PostConfig(barrier_model="smooth_dft", z_surf_softplus_tau_A=0.25)
         res_dft = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi,
-            solver_config=solv_fg, propagator_config=prop_cfg, post_config=post_dft,
-            tmat=tmat, dft_grid=dft_grid,
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_fg,
+            propagator_config=prop_cfg,
+            post_config=post_dft,
+            tmat=tmat,
+            dft_grid=dft_grid,
         )
         fd_dft = _finite_diff_positions(
             lambda c: _forward_loss(
-                c, tmat, energy, theta, phi,
-                solv_cfg=solv_lu, prop_cfg=prop_cfg, post_cfg=post_dft, dft_grid=dft_grid,
+                c,
+                tmat,
+                energy,
+                theta,
+                phi,
+                solv_cfg=solv_lu,
+                prop_cfg=prop_cfg,
+                post_cfg=post_dft,
+                dft_grid=dft_grid,
             ),
             cl,
         )
@@ -433,15 +490,29 @@ class TestAdjointGradientsV031(unittest.TestCase):
             ("c4v", kp.symmetry_rotations_c4v()),
         ):
             res_dom = kp.compute_adjoint_gradients(
-                cl, energy, th_dom, ph_dom,
-                solver_config=solv_fg, propagator_config=prop_cfg, post_config=post_dom,
-                tmat=tmat, domain_rotations=mats, domain_average_after=True,
+                cl,
+                energy,
+                th_dom,
+                ph_dom,
+                solver_config=solv_fg,
+                propagator_config=prop_cfg,
+                post_config=post_dom,
+                tmat=tmat,
+                domain_rotations=mats,
+                domain_average_after=True,
             )
             fd_dom = _finite_diff_positions(
                 lambda c, _mats=mats: _forward_loss(
-                    c, tmat, energy, th_dom, ph_dom,
-                    solv_cfg=solv_lu, prop_cfg=prop_cfg, post_cfg=post_dom,
-                    domain_rotations=_mats, domain_average_after=True,
+                    c,
+                    tmat,
+                    energy,
+                    th_dom,
+                    ph_dom,
+                    solv_cfg=solv_lu,
+                    prop_cfg=prop_cfg,
+                    post_cfg=post_dom,
+                    domain_rotations=_mats,
+                    domain_average_after=True,
                 ),
                 cl,
             )
@@ -523,20 +594,44 @@ class TestAdjointGradientsV031(unittest.TestCase):
         pos_ref[2, 2] -= 0.09
         cl_ref.positions = pos_ref
         target_I = kp.compute_adjoint_gradients(
-            cl_ref, energy, theta, phi, solver_config=solv_lu, propagator_config=prop_cfg, post_config=post_cfg, tmat=tmat
+            cl_ref,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_lu,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            tmat=tmat,
         )["intensity"]
 
         for lmode in ("pendry_rp", "poisson_nll"):
             res = kp.compute_adjoint_gradients(
-                cl, energy, theta, phi,
-                solver_config=solv_fg, propagator_config=prop_cfg, post_config=post_cfg,
-                target_intensity=target_I, tmat=tmat, loss_mode=lmode, vi=4.0, axis="angle",
+                cl,
+                energy,
+                theta,
+                phi,
+                solver_config=solv_fg,
+                propagator_config=prop_cfg,
+                post_config=post_cfg,
+                target_intensity=target_I,
+                tmat=tmat,
+                loss_mode=lmode,
+                vi=4.0,
+                axis="angle",
             )
             fd = _finite_diff_positions(
                 lambda c, _lm=lmode: _forward_loss(
-                    c, tmat, energy, theta, phi,
-                    solv_cfg=solv_lu, prop_cfg=prop_cfg, post_cfg=post_cfg,
-                    target=target_I, loss_mode=_lm, vi=4.0,
+                    c,
+                    tmat,
+                    energy,
+                    theta,
+                    phi,
+                    solv_cfg=solv_lu,
+                    prop_cfg=prop_cfg,
+                    post_cfg=post_cfg,
+                    target=target_I,
+                    loss_mode=_lm,
+                    vi=4.0,
                 ),
                 cl,
             )
@@ -563,20 +658,39 @@ class TestAdjointGradientsV031(unittest.TestCase):
 
         # Target scaled to match intensity magnitude so weighted L2 loss has clean gradients
         base_out = kp.compute_adjoint_gradients(
-            cl, energy, theta, phi, solver_config=solv_lu, propagator_config=prop_cfg, post_config=post_cfg, tmat=tmat
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_lu,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            tmat=tmat,
         )
         i_scale = max(float(np.mean(base_out["intensity"])), 1e-12)
         target_I = base_out["intensity"] * 0.90 + 0.05 * i_scale
 
         pgrad_lu = kp.compute_parameter_gradients(
-            cl, energy, theta, phi,
-            solver_config=solv_lu, propagator_config=prop_cfg, post_config=post_cfg,
-            target_intensity=target_I, tmat=tmat,
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_lu,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            target_intensity=target_I,
+            tmat=tmat,
         )
         pgrad_fg = kp.compute_parameter_gradients(
-            cl, energy, theta, phi,
-            solver_config=solv_fg, propagator_config=prop_cfg, post_config=post_cfg,
-            target_intensity=target_I, tmat=tmat,
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_fg,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            target_intensity=target_I,
+            tmat=tmat,
         )
         for key in ("loss", "grad_V0", "grad_imfp", "grad_u2", "grad_s02"):
             self.assertAlmostEqual(float(pgrad_fg[key]), float(pgrad_lu[key]), places=10)
@@ -594,9 +708,18 @@ class TestAdjointGradientsV031(unittest.TestCase):
         ) -> float:
             return float(
                 kp.compute_parameter_gradients(
-                    cl_in, energy, theta, phi,
-                    solver_config=solv_lu, propagator_config=p_cfg, post_config=post_cfg,
-                    target_intensity=target_I, tmat=tm_in, loss_mode=loss_mode, vi=4.0, axis="angle",
+                    cl_in,
+                    energy,
+                    theta,
+                    phi,
+                    solver_config=solv_lu,
+                    propagator_config=p_cfg,
+                    post_config=post_cfg,
+                    target_intensity=target_I,
+                    tmat=tm_in,
+                    loss_mode=loss_mode,
+                    vi=4.0,
+                    axis="angle",
                 )["loss"]
             )
 
@@ -608,8 +731,12 @@ class TestAdjointGradientsV031(unittest.TestCase):
         tm_vm["v0_eV"] = v0_0 - h_v0
         tm_vp["v0_per_energy_eV"] = np.array([v0_0 + h_v0], dtype=np.float64)
         tm_vm["v0_per_energy_eV"] = np.array([v0_0 - h_v0], dtype=np.float64)
-        tm_vp["k_tilde"] = np.array([complex(math.sqrt(kr_0**2 + h_v0 / HBAR2_2ME), ki_0)], dtype=np.complex128)
-        tm_vm["k_tilde"] = np.array([complex(math.sqrt(kr_0**2 - h_v0 / HBAR2_2ME), ki_0)], dtype=np.complex128)
+        tm_vp["k_tilde"] = np.array(
+            [complex(math.sqrt(kr_0**2 + h_v0 / HBAR2_2ME), ki_0)], dtype=np.complex128
+        )
+        tm_vm["k_tilde"] = np.array(
+            [complex(math.sqrt(kr_0**2 - h_v0 / HBAR2_2ME), ki_0)], dtype=np.complex128
+        )
         fd_v0 = (eval_tmat_loss(cl, tm_vp) - eval_tmat_loss(cl, tm_vm)) / (2.0 * h_v0)
         self.assertLess(_rel_grad_err(np.array([pgrad_lu["grad_V0"]]), np.array([fd_v0])), 1e-7)
 
@@ -647,9 +774,18 @@ class TestAdjointGradientsV031(unittest.TestCase):
 
         # 5) loss_mode="pendry_rp" end-to-end parameter gradient parity
         pgrad_rp = kp.compute_parameter_gradients(
-            cl, energy, theta, phi,
-            solver_config=solv_fg, propagator_config=prop_cfg, post_config=post_cfg,
-            target_intensity=target_I, tmat=tmat, loss_mode="pendry_rp", vi=4.0, axis="angle",
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_fg,
+            propagator_config=prop_cfg,
+            post_config=post_cfg,
+            target_intensity=target_I,
+            tmat=tmat,
+            loss_mode="pendry_rp",
+            vi=4.0,
+            axis="angle",
         )
         fd_v0_rp = (
             eval_tmat_loss(cl, tm_vp, loss_mode="pendry_rp")
@@ -660,25 +796,57 @@ class TestAdjointGradientsV031(unittest.TestCase):
         # 6) enable_cdw_edges=True parameter gradient parity (dw_cdw/dk_r contribution to grad_V0 and grad_imfp)
         prop_cdw = kp.PropagatorConfig(mode="pair_rtr", enable_cdw_edges=True, cdw_damping_scale=1.0)
         pgrad_cdw = kp.compute_parameter_gradients(
-            cl, energy, theta, phi,
-            solver_config=solv_lu, propagator_config=prop_cdw, post_config=post_cfg,
-            target_intensity=target_I, tmat=tmat,
+            cl,
+            energy,
+            theta,
+            phi,
+            solver_config=solv_lu,
+            propagator_config=prop_cdw,
+            post_config=post_cfg,
+            target_intensity=target_I,
+            tmat=tmat,
         )
-        self.assertLess(_rel_grad_err(
-            np.array([pgrad_cdw["grad_imfp"]]),
-            np.array([(eval_tmat_loss(cl, tm_lp, p_cfg=prop_cdw) - eval_tmat_loss(cl, tm_lm, p_cfg=prop_cdw)) / (2.0 * h_lam)]),
-        ), 1e-7)
+        self.assertLess(
+            _rel_grad_err(
+                np.array([pgrad_cdw["grad_imfp"]]),
+                np.array(
+                    [
+                        (
+                            eval_tmat_loss(cl, tm_lp, p_cfg=prop_cdw)
+                            - eval_tmat_loss(cl, tm_lm, p_cfg=prop_cdw)
+                        )
+                        / (2.0 * h_lam)
+                    ]
+                ),
+            ),
+            1e-7,
+        )
         h_v0_cdw = 5e-3  # larger h avoids fp32 taper_weights quantization floor
         tm_vp2, tm_vm2 = _clone_tmat(tmat), _clone_tmat(tmat)
         tm_vp2["v0_eV"], tm_vm2["v0_eV"] = v0_0 + h_v0_cdw, v0_0 - h_v0_cdw
         tm_vp2["v0_per_energy_eV"] = np.array([v0_0 + h_v0_cdw], dtype=np.float64)
         tm_vm2["v0_per_energy_eV"] = np.array([v0_0 - h_v0_cdw], dtype=np.float64)
-        tm_vp2["k_tilde"] = np.array([complex(math.sqrt(kr_0**2 + h_v0_cdw / HBAR2_2ME), ki_0)], dtype=np.complex128)
-        tm_vm2["k_tilde"] = np.array([complex(math.sqrt(kr_0**2 - h_v0_cdw / HBAR2_2ME), ki_0)], dtype=np.complex128)
-        self.assertLess(_rel_grad_err(
-            np.array([pgrad_cdw["grad_V0"]]),
-            np.array([(eval_tmat_loss(cl, tm_vp2, p_cfg=prop_cdw) - eval_tmat_loss(cl, tm_vm2, p_cfg=prop_cdw)) / (2.0 * h_v0_cdw)]),
-        ), 2e-6)
+        tm_vp2["k_tilde"] = np.array(
+            [complex(math.sqrt(kr_0**2 + h_v0_cdw / HBAR2_2ME), ki_0)], dtype=np.complex128
+        )
+        tm_vm2["k_tilde"] = np.array(
+            [complex(math.sqrt(kr_0**2 - h_v0_cdw / HBAR2_2ME), ki_0)], dtype=np.complex128
+        )
+        self.assertLess(
+            _rel_grad_err(
+                np.array([pgrad_cdw["grad_V0"]]),
+                np.array(
+                    [
+                        (
+                            eval_tmat_loss(cl, tm_vp2, p_cfg=prop_cdw)
+                            - eval_tmat_loss(cl, tm_vm2, p_cfg=prop_cdw)
+                        )
+                        / (2.0 * h_v0_cdw)
+                    ]
+                ),
+            ),
+            2e-6,
+        )
 
 
 if __name__ == "__main__":

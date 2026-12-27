@@ -25,9 +25,9 @@ from .metrics import BOHR_A, HARTREE_EV
 class DftGrid:
     """3D volumetric Kohn-Sham potential & electron-density container matching korringa::DftGridData."""
 
-    cell_A: np.ndarray              # (3, 3) float64 lattice vectors in Angstrom (rows)
-    origin_A: np.ndarray            # (3,) float64 grid origin in Angstrom
-    v_tot_eV: np.ndarray            # (nx, ny, nz) float64 total effective potential V_KS(r) in eV
+    cell_A: np.ndarray  # (3, 3) float64 lattice vectors in Angstrom (rows)
+    origin_A: np.ndarray  # (3,) float64 grid origin in Angstrom
+    v_tot_eV: np.ndarray  # (nx, ny, nz) float64 total effective potential V_KS(r) in eV
     rho_A3: Optional[np.ndarray] = None  # (nx, ny, nz) float64 electron density in A^-3
     positions_A: Optional[np.ndarray] = None
     z_atomic: Optional[np.ndarray] = None
@@ -110,11 +110,13 @@ class DftGrid:
         return d
 
 
-def _parse_cube_single(path_or_str: Union[str, Path], energy_unit: str = "hartree") -> Tuple[
-    np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray
-]:
+def _parse_cube_single(
+    path_or_str: Union[str, Path], energy_unit: str = "hartree"
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Parse a single Gaussian .cube file into (cell_A, origin_A, positions_A, z_atomic, data)."""
-    if isinstance(path_or_str, Path) or ("\n" not in path_or_str and len(path_or_str) < 512 and Path(path_or_str).is_file()):
+    if isinstance(path_or_str, Path) or (
+        "\n" not in path_or_str and len(path_or_str) < 512 and Path(path_or_str).is_file()
+    ):
         lines = Path(path_or_str).read_text().splitlines()
     else:
         lines = str(path_or_str).splitlines()
@@ -127,7 +129,7 @@ def _parse_cube_single(path_or_str: Union[str, Path], energy_unit: str = "hartre
     n_at = abs(n_at_raw)
     # Gaussian .cube spec: n_atoms > 0 => Bohr, n_atoms < 0 => Angstrom;
     # standard .cube files from Quantum ESPRESSO/GPAW use Bohr for coordinates & axes.
-    use_bohr = (n_at_raw > 0)
+    use_bohr = n_at_raw > 0
     len_scale = BOHR_A if use_bohr else 1.0
     origin = np.array([float(t3[1]), float(t3[2]), float(t3[3])], dtype=np.float64) * len_scale
 
@@ -167,7 +169,7 @@ def _parse_cube_single(path_or_str: Union[str, Path], energy_unit: str = "hartre
     elif u == "ev":
         pass
     elif u == "density_bohr":
-        arr = arr / (BOHR_A ** 3)
+        arr = arr / (BOHR_A**3)
     elif u == "density_a":
         pass
     else:
@@ -200,7 +202,9 @@ def read_cube(
 
 def _read_vasp_grid(path_or_str: Union[str, Path]) -> Tuple[Structure, Tuple[int, int, int], np.ndarray]:
     """Read VASP LOCPOT or CHGCAR (returns Structure, (nx,ny,nz), raw Fortran-ordered grid)."""
-    if isinstance(path_or_str, Path) or ("\n" not in path_or_str and len(path_or_str) < 512 and Path(path_or_str).is_file()):
+    if isinstance(path_or_str, Path) or (
+        "\n" not in path_or_str and len(path_or_str) < 512 and Path(path_or_str).is_file()
+    ):
         lines = Path(path_or_str).read_text().splitlines()
     else:
         lines = str(path_or_str).splitlines()
@@ -228,7 +232,9 @@ def _read_vasp_grid(path_or_str: Union[str, Path]) -> Tuple[Structure, Tuple[int
     mode = lines[idx].strip().lower()
     idx += 1
     n_tot = sum(counts)
-    coords = np.array([[float(x) for x in lines[idx + i].split()[:3]] for i in range(n_tot)], dtype=np.float64)
+    coords = np.array(
+        [[float(x) for x in lines[idx + i].split()[:3]] for i in range(n_tot)], dtype=np.float64
+    )
     cart = (coords @ cell) if mode.startswith("d") else (coords * scale)
     syms: List[str] = []
     for sp, cnt in zip(sp_names, counts):
@@ -257,7 +263,9 @@ def _read_vasp_grid(path_or_str: Union[str, Path]) -> Tuple[Structure, Tuple[int
     # VASP volumetric files write x fastest, then y, then z (Fortran order)
     arr = np.asarray(vals[:expected], dtype=np.float64).reshape((nx, ny, nz), order="F")
     arr = np.ascontiguousarray(arr, dtype=np.float64)
-    st = Structure(cart, syms if all(s != "X" for s in syms) else [1] * n_tot, cell=cell, pbc=(True, True, True))
+    st = Structure(
+        cart, syms if all(s != "X" for s in syms) else [1] * n_tot, cell=cell, pbc=(True, True, True)
+    )
     return st, (nx, ny, nz), arr
 
 
@@ -356,15 +364,17 @@ def write_cube_file(dft: DftGrid, path: Union[str, Path], what: str = "potential
         "korringa generated cube",
         f"OUTER LOOP: X, MIDDLE LOOP: Y, INNER LOOP: Z ({what})",
         f"{pos.shape[0]:5d} {orig_b[0]:12.6f} {orig_b[1]:12.6f} {orig_b[2]:12.6f}",
-        f"{nx:5d} {dft.cell_A[0,0]/(nx*BOHR_A):12.6f} {dft.cell_A[0,1]/(nx*BOHR_A):12.6f} {dft.cell_A[0,2]/(nx*BOHR_A):12.6f}",
-        f"{ny:5d} {dft.cell_A[1,0]/(ny*BOHR_A):12.6f} {dft.cell_A[1,1]/(ny*BOHR_A):12.6f} {dft.cell_A[1,2]/(ny*BOHR_A):12.6f}",
-        f"{nz:5d} {dft.cell_A[2,0]/(nz*BOHR_A):12.6f} {dft.cell_A[2,1]/(nz*BOHR_A):12.6f} {dft.cell_A[2,2]/(nz*BOHR_A):12.6f}",
+        f"{nx:5d} {dft.cell_A[0, 0] / (nx * BOHR_A):12.6f} {dft.cell_A[0, 1] / (nx * BOHR_A):12.6f} {dft.cell_A[0, 2] / (nx * BOHR_A):12.6f}",
+        f"{ny:5d} {dft.cell_A[1, 0] / (ny * BOHR_A):12.6f} {dft.cell_A[1, 1] / (ny * BOHR_A):12.6f} {dft.cell_A[1, 2] / (ny * BOHR_A):12.6f}",
+        f"{nz:5d} {dft.cell_A[2, 0] / (nz * BOHR_A):12.6f} {dft.cell_A[2, 1] / (nz * BOHR_A):12.6f} {dft.cell_A[2, 2] / (nz * BOHR_A):12.6f}",
     ]
     for zv, (x, y, z) in zip(z_arr, pos):
-        lines.append(f"{int(zv):5d} {float(zv):12.6f} {x/BOHR_A:12.6f} {y/BOHR_A:12.6f} {z/BOHR_A:12.6f}")
+        lines.append(
+            f"{int(zv):5d} {float(zv):12.6f} {x / BOHR_A:12.6f} {y / BOHR_A:12.6f} {z / BOHR_A:12.6f}"
+        )
 
     if what == "density":
-        data = (np.zeros_like(dft.v_tot_eV) if dft.rho_A3 is None else dft.rho_A3) * (BOHR_A ** 3)
+        data = (np.zeros_like(dft.v_tot_eV) if dft.rho_A3 is None else dft.rho_A3) * (BOHR_A**3)
     else:
         data = dft.v_tot_eV / HARTREE_EV
 

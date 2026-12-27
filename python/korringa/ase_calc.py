@@ -56,7 +56,11 @@ def _extract_atoms_state(
         cell = np.asarray(atoms.get_cell(), dtype=np.float64).reshape(3, 3)
     else:
         raw_cell = getattr(atoms, "cell", None)
-        cell = np.zeros((3, 3), dtype=np.float64) if raw_cell is None else np.asarray(raw_cell, dtype=np.float64).reshape(3, 3)
+        cell = (
+            np.zeros((3, 3), dtype=np.float64)
+            if raw_cell is None
+            else np.asarray(raw_cell, dtype=np.float64).reshape(3, 3)
+        )
 
     if hasattr(atoms, "get_pbc"):
         pbc = np.asarray(atoms.get_pbc(), dtype=bool).ravel()
@@ -141,17 +145,11 @@ class KorringaASECalculator:
             else PotentialConfig(**asdict(potential_config))
         )
         self.propagator_config: PropagatorConfig = (
-            PropagatorConfig()
-            if propagator_config is None
-            else PropagatorConfig(**asdict(propagator_config))
+            PropagatorConfig() if propagator_config is None else PropagatorConfig(**asdict(propagator_config))
         )
-        self.fmm_config: FmmConfig = (
-            FmmConfig() if fmm_config is None else FmmConfig(**asdict(fmm_config))
-        )
+        self.fmm_config: FmmConfig = FmmConfig() if fmm_config is None else FmmConfig(**asdict(fmm_config))
         self.solver_config: SolverConfig = (
-            SolverConfig()
-            if solver_config is None
-            else SolverConfig(**asdict(solver_config))
+            SolverConfig() if solver_config is None else SolverConfig(**asdict(solver_config))
         )
         self.post_config: PostConfig = (
             PostConfig() if post_config is None else PostConfig(**asdict(post_config))
@@ -190,18 +188,14 @@ class KorringaASECalculator:
             else np.ascontiguousarray(target_intensity, dtype=np.float64).ravel()
         )
         self.weights: Optional[np.ndarray] = (
-            None
-            if weights is None
-            else np.ascontiguousarray(weights, dtype=np.float64).ravel()
+            None if weights is None else np.ascontiguousarray(weights, dtype=np.float64).ravel()
         )
         if self.target_intensity is not None and self.target_intensity.size != self.theta_deg.size:
             raise ValueError(
                 f"target_intensity length {self.target_intensity.size} != theta_deg length {self.theta_deg.size}"
             )
         if self.weights is not None and self.weights.size != self.theta_deg.size:
-            raise ValueError(
-                f"weights length {self.weights.size} != theta_deg length {self.theta_deg.size}"
-            )
+            raise ValueError(f"weights length {self.weights.size} != theta_deg length {self.theta_deg.size}")
 
         self.parameters: Dict[str, Any] = {
             "ke_eV": self.ke_eV,
@@ -364,11 +358,7 @@ class KorringaASECalculator:
             return cl
 
         info_em = info.get("emitter_index") if isinstance(info, dict) else None
-        em_idx = int(
-            info_em
-            if info_em is not None
-            else self.parameters.get("emitter_index", 0)
-        )
+        em_idx = int(info_em if info_em is not None else self.parameters.get("emitter_index", 0))
         if not (0 <= em_idx < nums.size):
             em_idx = 0
         cl = Cluster(
@@ -471,19 +461,13 @@ class KorringaASECalculator:
         allow_calculation: bool = True,
     ) -> Any:
         if name not in self.implemented_properties:
-            raise NotImplementedError(
-                f"Property {name!r} is not implemented by {self.__class__.__name__}"
-            )
+            raise NotImplementedError(f"Property {name!r} is not implemented by {self.__class__.__name__}")
         target_atoms = self.atoms if atoms is None else atoms
         if target_atoms is None:
             raise ValueError("No atoms provided and no atoms cached on calculator")
 
         changes = self.check_state(target_atoms)
-        need_calc = (
-            bool(changes)
-            or (self._dirty_mask != DIRTY_NONE)
-            or (name not in self.results)
-        )
+        need_calc = bool(changes) or (self._dirty_mask != DIRTY_NONE) or (name not in self.results)
         if need_calc:
             if not allow_calculation:
                 return None
@@ -568,12 +552,8 @@ class KorringaASECalculator:
                 allow_calculation: bool = True,
             ) -> Any:
                 if name not in self.implemented_properties:
-                    raise _ASEPropertyNotImplementedError(
-                        f"{name} property not implemented"
-                    )
-                res = self._inner.get_property(
-                    name, atoms=atoms, allow_calculation=allow_calculation
-                )
+                    raise _ASEPropertyNotImplementedError(f"{name} property not implemented")
+                res = self._inner.get_property(name, atoms=atoms, allow_calculation=allow_calculation)
                 self.results = self._inner.results
                 self.atoms = self._inner.atoms
                 return res

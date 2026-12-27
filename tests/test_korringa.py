@@ -39,14 +39,18 @@ import korringa as kp
 from korringa import cli, dft_io, io_legacy, metrics, orbitals, slab
 
 
-def _build_synthetic_vasp_locpot_text(cluster: kp.Cluster, nx: int = 12, ny: int = 12, nz: int = 24) -> Tuple[str, np.ndarray]:
+def _build_synthetic_vasp_locpot_text(
+    cluster: kp.Cluster, nx: int = 12, ny: int = 12, nz: int = 24
+) -> Tuple[str, np.ndarray]:
     """Create a realistic VASP LOCPOT string with Fortran (ix, iy, iz) ordering."""
     lx, ly, lz = 6.0, 6.0, 14.0
-    pos_frac = np.column_stack([
-        (cluster.positions[:, 0] / lx + 0.5) % 1.0,
-        (cluster.positions[:, 1] / ly + 0.5) % 1.0,
-        np.clip((cluster.positions[:, 2] + 6.0) / lz, 0.05, 0.70),
-    ])
+    pos_frac = np.column_stack(
+        [
+            (cluster.positions[:, 0] / lx + 0.5) % 1.0,
+            (cluster.positions[:, 1] / ly + 0.5) % 1.0,
+            np.clip((cluster.positions[:, 2] + 6.0) / lz, 0.05, 0.70),
+        ]
+    )
     lines = [
         "Synthetic VASP LOCPOT slab",
         "1.0",
@@ -92,7 +96,9 @@ class TestRuntimeDependencies(unittest.TestCase):
 class TestCrystalAndStructures(unittest.TestCase):
     def test_parametric_builders_and_carving(self) -> None:
         cu_h = kp.cu_111(radius=6.2, shape="hemisphere", emitter_depth_layers=1)
-        cu_p = kp.cu_111(radius=6.2, depth=5.0, shape="paraboloid", paraboloid_curvature=1.0, emitter_depth_layers=1)
+        cu_p = kp.cu_111(
+            radius=6.2, depth=5.0, shape="paraboloid", paraboloid_curvature=1.0, emitter_depth_layers=1
+        )
         self.assertGreater(cu_h.n_atoms, 10)
         self.assertGreater(cu_p.n_atoms, 5)
         self.assertLessEqual(cu_p.n_atoms, cu_h.n_atoms + 2)
@@ -114,7 +120,12 @@ class TestCrystalAndStructures(unittest.TestCase):
         np.testing.assert_allclose(cl_rt.positions, cl.positions, atol=1e-6)
         self.assertEqual(cl_rt.symbols, cl.symbols)
 
-        st = kp.Structure(cl.positions, cl.symbols, cell=[[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 12.0]], pbc=(True, True, False))
+        st = kp.Structure(
+            cl.positions,
+            cl.symbols,
+            cell=[[6.0, 0.0, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 12.0]],
+            pbc=(True, True, False),
+        )
         poscar_txt = st.to_poscar(direct=True)
         st_p = kp.Structure.from_poscar(poscar_txt)
         np.testing.assert_allclose(st_p.positions, st.positions, atol=1e-6)
@@ -259,8 +270,12 @@ class TestOrbitals(unittest.TestCase):
         # Mixed 1s + 2p LCAO must pair n_core=2 with l_core=1 (never invalid n_core=1, l_core=1)
         mixed = orbitals.MolecularOrbital(
             terms=[
-                orbitals.OrbitalTerm(atom_index=0, n_core=1, l_core=0, m_core=0, coeff=0.6, include_all_m=False),
-                orbitals.OrbitalTerm(atom_index=1, n_core=2, l_core=1, m_core=0, coeff=0.8, include_all_m=False),
+                orbitals.OrbitalTerm(
+                    atom_index=0, n_core=1, l_core=0, m_core=0, coeff=0.6, include_all_m=False
+                ),
+                orbitals.OrbitalTerm(
+                    atom_index=1, n_core=2, l_core=1, m_core=0, coeff=0.8, include_all_m=False
+                ),
             ],
             name="sp_mix",
         )
@@ -278,7 +293,9 @@ class TestMetricsAndAnalytic(unittest.TestCase):
         self.assertGreater(metrics.pendry_r_factor(e, anti, curve), 1.0)
 
         # Gaunt selection rules
-        self.assertAlmostEqual(metrics.gaunt_coeff(0, 0, 0, 0, 0, 0), 1.0 / math.sqrt(4.0 * math.pi), places=12)
+        self.assertAlmostEqual(
+            metrics.gaunt_coeff(0, 0, 0, 0, 0, 0), 1.0 / math.sqrt(4.0 * math.pi), places=12
+        )
         self.assertEqual(metrics.gaunt_coeff(1, 0, 1, 0, 1, 0), 0.0)  # parity violation
 
     def test_analytic_cohen_fano_nodal_interference(self) -> None:
@@ -286,14 +303,22 @@ class TestMetricsAndAnalytic(unittest.TestCase):
         bond_vec = np.array([0.0, 0.0, 1.1], dtype=np.float64)
         e_arr = np.linspace(40.0, 300.0, 80)
         c_norm = 1.0 / math.sqrt(2.0)
-        i_g = np.array([
-            metrics.analytic_cohen_fano_dimer(bond_vec, [20.0], [0.0], ev, coeff_0=c_norm, coeff_1=c_norm)[0]
-            for ev in e_arr
-        ])
-        i_u = np.array([
-            metrics.analytic_cohen_fano_dimer(bond_vec, [20.0], [0.0], ev, coeff_0=c_norm, coeff_1=-c_norm)[0]
-            for ev in e_arr
-        ])
+        i_g = np.array(
+            [
+                metrics.analytic_cohen_fano_dimer(
+                    bond_vec, [20.0], [0.0], ev, coeff_0=c_norm, coeff_1=c_norm
+                )[0]
+                for ev in e_arr
+            ]
+        )
+        i_u = np.array(
+            [
+                metrics.analytic_cohen_fano_dimer(
+                    bond_vec, [20.0], [0.0], ev, coeff_0=c_norm, coeff_1=-c_norm
+                )[0]
+                for ev in e_arr
+            ]
+        )
         # Out-of-phase (sigma_u) peak aligns cleanly with in-phase (sigma_g) minimum
         self.assertLess(metrics.pearson_r(i_g, i_u), -0.8)
 
@@ -323,7 +348,9 @@ class TestIoLegacy(unittest.TestCase):
         dl_het = np.zeros((1, 2, 3), dtype=np.complex128)
         dl_het[0, 0, 0] = 0.50 + 0.01j
         dl_het[0, 1, 0] = 0.25 + 0.02j
-        kt_het = io_legacy.to_korringa_phase_table({"energies_ext_eV": [150.0], "delta_l": dl_het}, cluster=dim)
+        kt_het = io_legacy.to_korringa_phase_table(
+            {"energies_ext_eV": [150.0], "delta_l": dl_het}, cluster=dim
+        )
         self.assertEqual(kt_het["atom_to_type"].tolist(), [0, 1])
 
         # Headerless PHAGEN tmatrix.tl + CONJG unconjugation check
@@ -341,8 +368,7 @@ class TestIoLegacy(unittest.TestCase):
     def test_tmatrix_converters_and_cross_code_importers(self) -> None:
         """Verify t_l <-> delta_l converters, 3/5-col MSCD rmat parsing, and k-interpolated loaders."""
         dl_ref = np.array(
-            [[[0.42 + 0.03j, -0.18 + 0.01j, 0.07 + 0.005j]],
-             [[0.38 + 0.02j, -0.15 + 0.015j, 0.09 + 0.004j]]],
+            [[[0.42 + 0.03j, -0.18 + 0.01j, 0.07 + 0.005j]], [[0.38 + 0.02j, -0.15 + 0.015j, 0.09 + 0.004j]]],
             dtype=np.complex128,
         )
         for conv in ("kkr", "edac", "msspec", "phagen"):
@@ -369,14 +395,16 @@ class TestIoLegacy(unittest.TestCase):
         k_grid = np.array([5.0, 7.0, 9.0], dtype=np.float64)
         rp_vals = np.array([0.8 * np.exp(1.0j * 6.1), 0.5 * np.exp(1.0j * 0.2), 0.3 * np.exp(1.0j * 0.5)])
         rm_vals = np.array([0.2 * np.exp(-0.4j), 0.12 * np.exp(-0.6j), 0.08 * np.exp(-0.8j)])
-        rmat_3col = "\n".join([
-            "   721    10     3     datakind",
-            "----------------------------------------------------------------",
-            "        binding energy = 100.0 eV",
-            "            k     R(li+1)    phase(li+1)",
-            "       5.0000     .80000          6.1000",
-            "       7.0000     .50000           .2000",
-        ])
+        rmat_3col = "\n".join(
+            [
+                "   721    10     3     datakind",
+                "----------------------------------------------------------------",
+                "        binding energy = 100.0 eV",
+                "            k     R(li+1)    phase(li+1)",
+                "       5.0000     .80000          6.1000",
+                "       7.0000     .50000           .2000",
+            ]
+        )
         p3 = io_legacy.parse_mscd_rmat_file(rmat_3col)
         np.testing.assert_allclose(p3["k_int_A"], [5.0, 7.0], atol=1e-6)
         np.testing.assert_allclose(p3["radial_dipole_minus"], [0.0j, 0.0j], atol=1e-12)
@@ -385,10 +413,14 @@ class TestIoLegacy(unittest.TestCase):
             td_p = Path(td)
             ps_path = td_p / "ps_cu.txt"
             rm_path = td_p / "rm_cu3d.txt"
-            dl_k = np.array([[0.30, -0.10, 0.05], [0.50, -0.20, 0.09], [0.70, -0.30, 0.13]], dtype=np.complex128)
+            dl_k = np.array(
+                [[0.30, -0.10, 0.05], [0.50, -0.20, 0.09], [0.70, -0.30, 0.13]], dtype=np.complex128
+            )
             io_legacy.write_mscd_phase_file(ps_path, k_grid, dl_k, l_max=2, symbol="Cu")
-            io_legacy.write_mscd_rmat_file(rm_path, k_grid, rp_vals, rm_vals, e_bind_eV=3.0, symbol="Cu", core_level="3d")
-            e_mid = metrics.HBAR2_2ME * (6.0 ** 2) - cu.V0_eV
+            io_legacy.write_mscd_rmat_file(
+                rm_path, k_grid, rp_vals, rm_vals, e_bind_eV=3.0, symbol="Cu", core_level="3d"
+            )
+            e_mid = metrics.HBAR2_2ME * (6.0**2) - cu.V0_eV
             pt_mscd = kp.load_mscd_scattering_inputs(
                 {"Cu": ps_path}, rmat_file=rm_path, energies_ext_eV=[e_mid], cluster=cu, imfp_A=8.0
             )
@@ -401,12 +433,21 @@ class TestIoLegacy(unittest.TestCase):
             ed_rm = td_p / "rm_cu.dat"
             e_int_grid = np.array([110.0, 210.0], dtype=np.float64)
             dl_ed = np.array([[0.20 + 0.01j, 0.05, 0.01], [0.40 + 0.03j, 0.15, 0.03]], dtype=np.complex128)
-            io_legacy.write_edac_phase_file(ed_ps, e_int_grid, dl_ed, units="E(eV)", kind="regular", comp="complex")
-            io_legacy.write_edac_rmat_file(ed_rm, e_int_grid, 2, [0.5 + 0.0j, 0.3 + 0.0j], [0.2 + 0.0j, 0.1 + 0.0j])
+            io_legacy.write_edac_phase_file(
+                ed_ps, e_int_grid, dl_ed, units="E(eV)", kind="regular", comp="complex"
+            )
+            io_legacy.write_edac_rmat_file(
+                ed_rm, e_int_grid, 2, [0.5 + 0.0j, 0.3 + 0.0j], [0.2 + 0.0j, 0.1 + 0.0j]
+            )
             k_mid_ed = 0.5 * (math.sqrt(110.0 / metrics.HBAR2_2ME) + math.sqrt(210.0 / metrics.HBAR2_2ME))
-            e_ext_mid = metrics.HBAR2_2ME * (k_mid_ed ** 2) - cu.V0_eV
+            e_ext_mid = metrics.HBAR2_2ME * (k_mid_ed**2) - cu.V0_eV
             pt_ed = kp.load_edac_scattering_inputs(
-                [ed_ps], rmat_file=ed_rm, energies_ext_eV=[e_ext_mid], cluster=cu, imfp_A=8.0, energies_are_internal=True
+                [ed_ps],
+                rmat_file=ed_rm,
+                energies_ext_eV=[e_ext_mid],
+                cluster=cu,
+                imfp_A=8.0,
+                energies_are_internal=True,
             )
             np.testing.assert_allclose(pt_ed["delta_l"][0, 0], [0.30 + 0.02j, 0.10, 0.02], atol=1e-4)
             np.testing.assert_allclose(abs(pt_ed["radial_dipole_plus"][0]), 0.40, atol=1e-4)
@@ -419,24 +460,33 @@ class TestIoLegacy(unittest.TestCase):
             rm_ph, rp_ph = complex(0.35, -0.15), complex(0.80, 0.25)
             tl_p = td_p / "tmatrix.tl"
             rad_p = td_p / "tmatrix.rad"
-            tl_body = [
-                " ".join(["3"] * min(4, cu.n_atoms - off))
-                for off in range(0, cu.n_atoms, 4)
-            ]
+            tl_body = [" ".join(["3"] * min(4, cu.n_atoms - off)) for off in range(0, cu.n_atoms, 4)]
             for ia in range(cu.n_atoms):
                 tl_body.append(f" ATOM {ia + 1}")
                 for l_i in range(4):
-                    tl_body.append(f" {k_ph.real:.8f} {-k_ph.imag:.8f} {t_ph[l_i].real:.8f} {-t_ph[l_i].imag:.8f}")
+                    tl_body.append(
+                        f" {k_ph.real:.8f} {-k_ph.imag:.8f} {t_ph[l_i].real:.8f} {-t_ph[l_i].imag:.8f}"
+                    )
             tl_p.write_text("\n".join(tl_body) + "\n")
             rad_lines = [f"hdr line {i}" for i in range(7)] + [
                 f" {rm_ph.real:.8f} {-rm_ph.imag:.8f} {rp_ph.real:.8f} {-rp_ph.imag:.8f}"
             ]
             rad_p.write_text("\n".join(rad_lines) + "\n")
             pt_ph_bare = kp.load_phagen_scattering_inputs(
-                tl_p, rad_path=rad_p, energies_ext_eV=[150.0], cluster=cu, imfp_A=5.0, include_emitter_tmat=False
+                tl_p,
+                rad_path=rad_p,
+                energies_ext_eV=[150.0],
+                cluster=cu,
+                imfp_A=5.0,
+                include_emitter_tmat=False,
             )
             pt_ph_dressed = kp.load_phagen_scattering_inputs(
-                tl_p, rad_path=rad_p, energies_ext_eV=[150.0], cluster=cu, imfp_A=5.0, include_emitter_tmat=True
+                tl_p,
+                rad_path=rad_p,
+                energies_ext_eV=[150.0],
+                cluster=cu,
+                imfp_A=5.0,
+                include_emitter_tmat=True,
             )
             np.testing.assert_allclose(pt_ph_bare["radial_dipole_plus"][0], rp_ph, atol=1e-7)
             np.testing.assert_allclose(pt_ph_bare["radial_dipole_minus"][0], rm_ph, atol=1e-7)
@@ -466,14 +516,24 @@ class TestCliPurePython(unittest.TestCase):
         self.assertEqual(len(orb.terms), 2)
 
         env = {**os.environ, "PYTHONPATH": str(_PY_DIR)}
-        p_info = subprocess.run([sys.executable, "-m", "korringa", "info"], env=env, capture_output=True, text=True, check=False)
+        p_info = subprocess.run(
+            [sys.executable, "-m", "korringa", "info"], env=env, capture_output=True, text=True, check=False
+        )
         self.assertEqual(p_info.returncode, 0, msg=p_info.stderr)
-        p_tpl = subprocess.run([sys.executable, "-m", "korringa", "template"], env=env, capture_output=True, text=True, check=False)
+        p_tpl = subprocess.run(
+            [sys.executable, "-m", "korringa", "template"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual(p_tpl.returncode, 0, msg=p_tpl.stderr)
         self.assertIn("korringa_result.json", p_tpl.stdout)
 
         # Synthetic DFT loader & SimulationResult exporters (JSON / CSV / NPZ)
-        dft_syn = cli._load_dft_grid({"dft_grid": {"synthetic": True, "nx": 6, "ny": 6, "nz": 12, "v0_eV": 10.5}}, cl)
+        dft_syn = cli._load_dft_grid(
+            {"dft_grid": {"synthetic": True, "nx": 6, "ny": 6, "nz": 12, "v0_eV": 10.5}}, cl
+        )
         self.assertIsNotNone(dft_syn)
         res = kp.SimulationResult(
             scan_type="polar",
@@ -482,8 +542,27 @@ class TestCliPurePython(unittest.TestCase):
             phi_deg=np.zeros(3),
             intensity=np.array([1.2, 0.9, 1.1]),
             intensity_direct=np.array([1.0, 1.0, 1.0]),
-            certificates=[{"krylov_rel_residual": 1e-6, "total_estimated_bound": 5e-5, "dof_compression_ratio": 1.8, "lmax_min_used": 4, "lmax_max_used": 10}],
-            timings=[{"host_rss_mib": 42.0, "gpu_vram_mib": 128.0, "iterations": 4, "method_used": "FGMRES_P3_Ord2", "formulation_used": "Reciprocity", "propagator_used": "ShellGEMM", "simd_isa_used": "AVX2", "total_ms": 12.5}],
+            certificates=[
+                {
+                    "krylov_rel_residual": 1e-6,
+                    "total_estimated_bound": 5e-5,
+                    "dof_compression_ratio": 1.8,
+                    "lmax_min_used": 4,
+                    "lmax_max_used": 10,
+                }
+            ],
+            timings=[
+                {
+                    "host_rss_mib": 42.0,
+                    "gpu_vram_mib": 128.0,
+                    "iterations": 4,
+                    "method_used": "FGMRES_P3_Ord2",
+                    "formulation_used": "Reciprocity",
+                    "propagator_used": "ShellGEMM",
+                    "simd_isa_used": "AVX2",
+                    "total_ms": 12.5,
+                }
+            ],
         )
         self.assertAlmostEqual(res.host_rss_mib, 42.0)
         self.assertAlmostEqual(res.gpu_vram_mib, 128.0)
@@ -502,6 +581,7 @@ class TestCliPurePython(unittest.TestCase):
 # Compiled C++/CUDA Numerical & Physics Verification Suite
 # =============================================================================
 
+
 @unittest.skipUnless(kp.is_compiled(), "_korringa C++/CUDA extension is not built yet")
 class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_01_math_special_selftest(self) -> None:
@@ -514,7 +594,15 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             self.assertLess(float(res), 1e-10)
 
     def test_02_analytic_2atom_dimer_exact_match(self) -> None:
-        cl = kp.Cluster.dimer(bond_vec=(0.0, 0.0, 2.55), emitter="Cu", l_max=5, V0_eV=0.0, temperature_K=0.0, core_level="1s", z_surf=0.0)
+        cl = kp.Cluster.dimer(
+            bond_vec=(0.0, 0.0, 2.55),
+            emitter="Cu",
+            l_max=5,
+            V0_eV=0.0,
+            temperature_K=0.0,
+            core_level="1s",
+            z_surf=0.0,
+        )
         # Heterogeneous emitter vs scatterer phase shifts verify per-atom atom_to_type routing
         dl = np.zeros((1, 2, 6), dtype=np.complex128)
         dl[0, 0, :3] = [0.45 + 0.01j, -0.22 + 0.005j, 0.08 + 0.002j]
@@ -522,7 +610,12 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         imfp_val = 8.0
         v0_val = 0.0
         ext = io_legacy.to_korringa_phase_table(
-            {"energies_ext_eV": [200.0], "delta_l": dl, "radial_dipole_minus": [0.0], "radial_dipole_plus": [1.0 + 0.0j]},
+            {
+                "energies_ext_eV": [200.0],
+                "delta_l": dl,
+                "radial_dipole_minus": [0.0],
+                "radial_dipole_plus": [1.0 + 0.0j],
+            },
             cluster=cl,
             v0_eV=v0_val,
             imfp_A=imfp_val,
@@ -533,7 +626,9 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             external_phases=ext,
             solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", thermal_tmatrix=False),
             propagator_config=kp.PropagatorConfig(mode="pair_rtr", enable_k3_dedup=False),
-            post_config=kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, barrier_model="sharp_snell"),
+            post_config=kp.PostConfig(
+                pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, barrier_model="sharp_snell"
+            ),
         ).polar_scan(ke_eV=200.0, theta_deg=th, phi_deg=0.0, device="cpu")
 
         ref = metrics.analytic_dimer_ped(
@@ -554,11 +649,15 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         )
         i_ref, i0_ref = ref["intensity"], ref["intensity_direct"]
         np.testing.assert_allclose(res.intensity / np.max(res.intensity), i_ref / np.max(i_ref), atol=1e-4)
-        np.testing.assert_allclose(res.intensity_direct / np.max(res.intensity_direct), i0_ref / np.max(i0_ref), atol=1e-4)
+        np.testing.assert_allclose(
+            res.intensity_direct / np.max(res.intensity_direct), i0_ref / np.max(i0_ref), atol=1e-4
+        )
 
     def test_03_cohen_fano_two_center_interference(self) -> None:
         pos = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.10]], dtype=np.float64)
-        cl = kp.Cluster(pos, ["N", "N"], emitter_index=0, l_max=4, V0_eV=0.0, temperature_K=0.0, core_level="1s")
+        cl = kp.Cluster(
+            pos, ["N", "N"], emitter_index=0, l_max=4, V0_eV=0.0, temperature_K=0.0, core_level="1s"
+        )
         # Weak scatterer check so Cohen-Fano direct MO interference dominates cleanly
         dl = np.full((1, 2, 5), 1e-6 + 0.0j, dtype=np.complex128)
         e_list = [45.0, 85.0, 140.0, 210.0, 290.0]
@@ -568,9 +667,15 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             v0_eV=0.0,
             imfp_A=100.0,
         )
-        post = kp.PostConfig(pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, barrier_model="sharp_snell")
+        post = kp.PostConfig(
+            pol_mode="fixed_linear", pol_theta_deg=0.0, pol_phi_deg=0.0, barrier_model="sharp_snell"
+        )
         c_norm = 1.0 / math.sqrt(2.0)
-        for bonding, sign, form in ((True, 1.0, "forward"), (False, -1.0, "forward"), (True, 1.0, "reciprocity")):
+        for bonding, sign, form in (
+            (True, 1.0, "forward"),
+            (False, -1.0, "forward"),
+            (True, 1.0, "reciprocity"),
+        ):
             orb = kp.MolecularOrbital.sigma_dimer(atom_a=0, atom_b=1, bonding=bonding, core_level="1s")
             res = kp.Simulation(
                 cl,
@@ -579,21 +684,40 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
                 solver_config=kp.SolverConfig(formulation=form, method="dense_lu", thermal_tmatrix=False),
                 post_config=post,
             ).energy_scan(energies_eV=e_list, theta_deg=15.0, phi_deg=0.0, device="cpu")
-            ref = np.array([
-                metrics.analytic_cohen_fano_dimer(
-                    pos[1] - pos[0], [15.0], [0.0], ev,
-                    coeff_0=c_norm, coeff_1=sign * c_norm, pol_vec=(0.0, 0.0, 1.0), imfp_A=100.0, z_surf_A=cl.z_surf,
-                )[0]
-                for ev in e_list
-            ])
+            ref = np.array(
+                [
+                    metrics.analytic_cohen_fano_dimer(
+                        pos[1] - pos[0],
+                        [15.0],
+                        [0.0],
+                        ev,
+                        coeff_0=c_norm,
+                        coeff_1=sign * c_norm,
+                        pol_vec=(0.0, 0.0, 1.0),
+                        imfp_A=100.0,
+                        z_surf_A=cl.z_surf,
+                    )[0]
+                    for ev in e_list
+                ]
+            )
             np.testing.assert_allclose(res.intensity / np.max(res.intensity), ref / np.max(ref), atol=1e-4)
 
     def test_04_forward_equals_reciprocity_exactness(self) -> None:
         # 1. Single-emitter Cu(111)
         cu = kp.cu_111(radius=4.8, emitter_depth_layers=1, l_max=6)
         th = np.linspace(0.0, 70.0, 15)
-        r_fwd = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, phi_deg=0.0, formulation="forward", method="dense_lu", device="cpu")
-        r_rec = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, phi_deg=0.0, formulation="reciprocity", method="dense_lu", device="cpu")
+        r_fwd = kp.polar_scan(
+            cu, ke_eV=150.0, theta_deg=th, phi_deg=0.0, formulation="forward", method="dense_lu", device="cpu"
+        )
+        r_rec = kp.polar_scan(
+            cu,
+            ke_eV=150.0,
+            theta_deg=th,
+            phi_deg=0.0,
+            formulation="reciprocity",
+            method="dense_lu",
+            device="cpu",
+        )
         np.testing.assert_allclose(r_rec.intensity, r_fwd.intensity, rtol=1e-5, atol=1e-8)
         np.testing.assert_allclose(r_rec.intensity_direct, r_fwd.intensity_direct, rtol=1e-5, atol=1e-8)
         self.assertLess(metrics.pendry_r_factor(th, r_rec.intensity, r_fwd.intensity, vi=10.0), 1e-4)
@@ -602,19 +726,35 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         # 2. Multi-depth slab: Reciprocity == weighted incoherent sum of Forward runs
         slab_cl = slab.carve_slab("Cu(111)", kinetic_energy_eV=150.0, radius_A=4.8, l_max=6)
         em_idx = list(slab_cl.emitter.emitter_indices or [0])[:3]
-        em_w = np.asarray((slab_cl.emitter.emitter_weights or [1.0])[:len(em_idx)], dtype=np.float64)
+        em_w = np.asarray((slab_cl.emitter.emitter_weights or [1.0])[: len(em_idx)], dtype=np.float64)
         em_w = em_w / np.sum(em_w)
-        slab_cl.emitter = kp.Emitter.from_core_level("3p", atom_index=em_idx[0], emitter_indices=em_idx, emitter_weights=em_w.tolist())
+        slab_cl.emitter = kp.Emitter.from_core_level(
+            "3p", atom_index=em_idx[0], emitter_indices=em_idx, emitter_weights=em_w.tolist()
+        )
 
         r_multi = kp.polar_scan(
-            slab_cl, ke_eV=150.0, theta_deg=th, phi_deg=0.0,
-            formulation="reciprocity", method="dense_lu", store_per_emitter=True, device="cpu",
+            slab_cl,
+            ke_eV=150.0,
+            theta_deg=th,
+            phi_deg=0.0,
+            formulation="reciprocity",
+            method="dense_lu",
+            store_per_emitter=True,
+            device="cpu",
         )
         acc_i = np.zeros_like(r_multi.intensity)
         acc_i0 = np.zeros_like(r_multi.intensity_direct)
         for k, (idx, w) in enumerate(zip(em_idx, em_w)):
             single_cl = slab_cl.with_emitter(idx, core_level="3p")
-            r_k = kp.polar_scan(single_cl, ke_eV=150.0, theta_deg=th, phi_deg=0.0, formulation="forward", method="dense_lu", device="cpu")
+            r_k = kp.polar_scan(
+                single_cl,
+                ke_eV=150.0,
+                theta_deg=th,
+                phi_deg=0.0,
+                formulation="forward",
+                method="dense_lu",
+                device="cpu",
+            )
             acc_i += w * r_k.intensity
             acc_i0 += w * r_k.intensity_direct
             if r_multi.per_emitter_intensity is not None:
@@ -625,15 +765,23 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
 
         # 3. Multi-element MgO(001)
         mgo = kp.mgo_001(radius=4.8, emitter_symbol="O", core_level="1s", l_max=6)
-        m_fwd = kp.polar_scan(mgo, ke_eV=200.0, theta_deg=th, formulation="forward", method="dense_lu", device="cpu")
-        m_rec = kp.polar_scan(mgo, ke_eV=200.0, theta_deg=th, formulation="reciprocity", method="dense_lu", device="cpu")
+        m_fwd = kp.polar_scan(
+            mgo, ke_eV=200.0, theta_deg=th, formulation="forward", method="dense_lu", device="cpu"
+        )
+        m_rec = kp.polar_scan(
+            mgo, ke_eV=200.0, theta_deg=th, formulation="reciprocity", method="dense_lu", device="cpu"
+        )
         np.testing.assert_allclose(m_rec.intensity, m_fwd.intensity, rtol=1e-5, atol=1e-8)
 
     def test_05_shell_gemm_equals_pair_rtr(self) -> None:
         cu = kp.cu_111(radius=5.2, emitter_depth_layers=1, l_max=6)
         th = np.linspace(0.0, 70.0, 15)
-        r_rtr = kp.polar_scan(cu, ke_eV=180.0, theta_deg=th, propagator="pair_rtr", method="fgmres_p3", device="cpu")
-        r_sh = kp.polar_scan(cu, ke_eV=180.0, theta_deg=th, propagator="shell_gemm", method="fgmres_p3", device="cpu")
+        r_rtr = kp.polar_scan(
+            cu, ke_eV=180.0, theta_deg=th, propagator="pair_rtr", method="fgmres_p3", device="cpu"
+        )
+        r_sh = kp.polar_scan(
+            cu, ke_eV=180.0, theta_deg=th, propagator="shell_gemm", method="fgmres_p3", device="cpu"
+        )
         np.testing.assert_allclose(r_sh.intensity, r_rtr.intensity, rtol=1e-4, atol=1e-6)
 
     def test_06_solver_methods_parity(self) -> None:
@@ -649,8 +797,12 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_07_adaptive_lmax_error_certificate(self) -> None:
         cu = kp.cu_111(radius=5.0, emitter_depth_layers=1, l_max=14)
         th = np.linspace(0.0, 70.0, 15)
-        r_full = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, adaptive_lmax=False, method="dense_lu", device="cpu")
-        r_adp = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, adaptive_lmax=True, method="dense_lu", device="cpu")
+        r_full = kp.polar_scan(
+            cu, ke_eV=150.0, theta_deg=th, adaptive_lmax=False, method="dense_lu", device="cpu"
+        )
+        r_adp = kp.polar_scan(
+            cu, ke_eV=150.0, theta_deg=th, adaptive_lmax=True, method="dense_lu", device="cpu"
+        )
         cert = r_adp.certificate
         self.assertGreater(cert.dof_compression_ratio, 1.0)
         self.assertGreaterEqual(cert.lmax_min_used, 4)
@@ -661,13 +813,15 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_08_fmm_converges_to_rtr(self) -> None:
         cu = kp.cu_111(radius=6.8, emitter_depth_layers=1, l_max=5)
         th = np.linspace(0.0, 60.0, 9)
-        r_exact = kp.polar_scan(cu, ke_eV=250.0, theta_deg=th, propagator="pair_rtr", method="fgmres_p3", device="cpu")
+        r_exact = kp.polar_scan(
+            cu, ke_eV=250.0, theta_deg=th, propagator="pair_rtr", method="fgmres_p3", device="cpu"
+        )
         errs = []
         bounds = []
         for p_ord in (6, 10, 14):
-            r_fmm = kp.Simulation(cu, fmm_config=kp.FmmConfig(leaf_max_atoms=8, multipole_order=p_ord)).polar_scan(
-                ke_eV=250.0, theta_deg=th, propagator="fmm", method="fgmres_p3", device="cpu"
-            )
+            r_fmm = kp.Simulation(
+                cu, fmm_config=kp.FmmConfig(leaf_max_atoms=8, multipole_order=p_ord)
+            ).polar_scan(ke_eV=250.0, theta_deg=th, propagator="fmm", method="fgmres_p3", device="cpu")
             rel_err = float(np.max(np.abs(r_fmm.intensity - r_exact.intensity)) / np.max(r_exact.intensity))
             errs.append(rel_err)
             bounds.append(r_fmm.certificate.fmm_multipole_bound)
@@ -677,25 +831,49 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_09_core_hole_screening_and_dynamic_v0(self) -> None:
         cu = kp.cu_111(radius=4.5, emitter_depth_layers=1, l_max=5)
         pot_neu = kp.compute_potential(cu, potential_config=kp.PotentialConfig(emitter_screening="neutral"))
-        pot_zp1 = kp.compute_potential(cu, potential_config=kp.PotentialConfig(emitter_screening="z_plus_one"))
+        pot_zp1 = kp.compute_potential(
+            cu, potential_config=kp.PotentialConfig(emitter_screening="z_plus_one")
+        )
         e_grid = [50.0, 150.0, 350.0]
-        ph_neu = kp.compute_phase_shifts(cu, pot_neu, e_grid, potential_config=kp.PotentialConfig(emitter_screening="neutral", v0_model="constant"))
-        ph_zp1 = kp.compute_phase_shifts(cu, pot_zp1, e_grid, potential_config=kp.PotentialConfig(emitter_screening="z_plus_one", v0_model="hedin_lundqvist_dynamic"))
-        self.assertFalse(np.allclose(ph_neu["delta_l"][0, cu.emitter_index], ph_zp1["delta_l"][0, cu.emitter_index]))
+        ph_neu = kp.compute_phase_shifts(
+            cu,
+            pot_neu,
+            e_grid,
+            potential_config=kp.PotentialConfig(emitter_screening="neutral", v0_model="constant"),
+        )
+        ph_zp1 = kp.compute_phase_shifts(
+            cu,
+            pot_zp1,
+            e_grid,
+            potential_config=kp.PotentialConfig(
+                emitter_screening="z_plus_one", v0_model="hedin_lundqvist_dynamic"
+            ),
+        )
+        self.assertFalse(
+            np.allclose(ph_neu["delta_l"][0, cu.emitter_index], ph_zp1["delta_l"][0, cu.emitter_index])
+        )
         v0_dyn = np.asarray(ph_zp1["v0_per_energy_eV"], dtype=np.float64)
         self.assertGreater(float(np.ptp(v0_dyn)), 0.01)
 
     def test_10_smooth_dft_barrier_and_snell_limit(self) -> None:
         cu = kp.cu_111(radius=4.2, emitter_depth_layers=1, l_max=5)
         dft = dft_io.build_synthetic_dft_slab(cu, nx=8, ny=8, nz=24, v0_eV=10.5)
-        t_low, r_low = kp.eval_smooth_barrier_1d(12.0, 0.2, 10.5, 0.0, kp.PostConfig(barrier_model="smooth_dft"), dft)
-        t_hi, r_hi = kp.eval_smooth_barrier_1d(500.0, 0.2, 10.5, 0.0, kp.PostConfig(barrier_model="smooth_dft"), dft)
+        t_low, r_low = kp.eval_smooth_barrier_1d(
+            12.0, 0.2, 10.5, 0.0, kp.PostConfig(barrier_model="smooth_dft"), dft
+        )
+        t_hi, r_hi = kp.eval_smooth_barrier_1d(
+            500.0, 0.2, 10.5, 0.0, kp.PostConfig(barrier_model="smooth_dft"), dft
+        )
         self.assertGreater(abs(t_hi), 0.90)
         self.assertLess(abs(r_hi), abs(r_low) + 1e-6)
 
         th = np.linspace(0.0, 60.0, 9)
-        r_dft = kp.Simulation(cu, dft_grid=dft).polar_scan(ke_eV=400.0, theta_deg=th, v0_model="dft_projected", barrier_model="smooth_dft", device="cpu")
-        r_snell = kp.Simulation(cu).polar_scan(ke_eV=400.0, theta_deg=th, barrier_model="sharp_snell", device="cpu")
+        r_dft = kp.Simulation(cu, dft_grid=dft).polar_scan(
+            ke_eV=400.0, theta_deg=th, v0_model="dft_projected", barrier_model="smooth_dft", device="cpu"
+        )
+        r_snell = kp.Simulation(cu).polar_scan(
+            ke_eV=400.0, theta_deg=th, barrier_model="sharp_snell", device="cpu"
+        )
         self.assertLess(metrics.pendry_r_factor(th, r_dft.intensity, r_snell.intensity, vi=10.0), 0.15)
         self.assertLess(metrics.nrmse(r_dft.intensity, r_snell.intensity), 0.15)
 
@@ -703,8 +881,13 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         cu = slab.carve_slab("Cu(111)", kinetic_energy_eV=200.0, radius_A=4.5, l_max=5)
         sim = kp.Simulation(cu, domain_rotations="C3v")
         res = sim.stereographic_scan(
-            ke_eV=200.0, n_theta=6, theta_max_deg=60.0, n_phi=12, phi_max_deg=330.0,
-            store_per_emitter=True, device="cpu",
+            ke_eV=200.0,
+            n_theta=6,
+            theta_max_deg=60.0,
+            n_phi=12,
+            phi_max_deg=330.0,
+            store_per_emitter=True,
+            device="cpu",
         )
         # Rotating by 120 deg (index shift by +4 in n_phi=12 grid) must leave pattern invariant
         np.testing.assert_allclose(res.intensity, np.roll(res.intensity, 4, axis=1), rtol=1e-4, atol=1e-6)
@@ -715,10 +898,22 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_12_energy_warm_start_omp_and_cuda_parity(self) -> None:
         cu = kp.cu_111(radius=4.5, emitter_depth_layers=1, l_max=5)
         e_arr = [120.0, 128.0, 136.0]
-        r_warm = kp.energy_scan(cu, energies_eV=e_arr, theta_deg=20.0, method="fgmres_p3", device="cpu",
-                                solver_config=kp.SolverConfig(method="fgmres_p3", warm_start=True))
-        r_cold = kp.energy_scan(cu, energies_eV=e_arr, theta_deg=20.0, method="fgmres_p3", device="cpu",
-                                solver_config=kp.SolverConfig(method="fgmres_p3", warm_start=False))
+        r_warm = kp.energy_scan(
+            cu,
+            energies_eV=e_arr,
+            theta_deg=20.0,
+            method="fgmres_p3",
+            device="cpu",
+            solver_config=kp.SolverConfig(method="fgmres_p3", warm_start=True),
+        )
+        r_cold = kp.energy_scan(
+            cu,
+            energies_eV=e_arr,
+            theta_deg=20.0,
+            method="fgmres_p3",
+            device="cpu",
+            solver_config=kp.SolverConfig(method="fgmres_p3", warm_start=False),
+        )
         np.testing.assert_allclose(r_warm.intensity, r_cold.intensity, rtol=1e-4, atol=1e-6)
 
         # OpenMP 1T vs 20T bit-level / numerical parity via clean subprocesses
@@ -728,8 +923,20 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             "res = kp.polar_scan(cu, ke_eV=200.0, theta_deg=np.linspace(0, 60, 13), method='fgmres_p3', device='cpu'); "
             "print(json.dumps(res.intensity.tolist()))"
         ) % str(_PY_DIR)
-        r_1t = subprocess.run([sys.executable, "-c", snippet], env={**os.environ, "OMP_NUM_THREADS": "1"}, capture_output=True, text=True, check=True)
-        r_20t = subprocess.run([sys.executable, "-c", snippet], env={**os.environ, "OMP_NUM_THREADS": "20"}, capture_output=True, text=True, check=True)
+        r_1t = subprocess.run(
+            [sys.executable, "-c", snippet],
+            env={**os.environ, "OMP_NUM_THREADS": "1"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        r_20t = subprocess.run(
+            [sys.executable, "-c", snippet],
+            env={**os.environ, "OMP_NUM_THREADS": "20"},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         arr_1t = np.asarray(json.loads(r_1t.stdout), dtype=np.float64)
         arr_20t = np.asarray(json.loads(r_20t.stdout), dtype=np.float64)
         np.testing.assert_allclose(arr_20t, arr_1t, rtol=1e-5, atol=1e-8)
@@ -744,9 +951,14 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_13_edgedp_high_ke_parity(self) -> None:
         cu = kp.cu_111(radius=4.5, emitter_depth_layers=1, l_max=6)
         th = np.linspace(0.0, 60.0, 11)
-        r_rtr = kp.polar_scan(cu, ke_eV=450.0, theta_deg=th, propagator="pair_rtr", method="dense_lu", device="cpu")
+        r_rtr = kp.polar_scan(
+            cu, ke_eV=450.0, theta_deg=th, propagator="pair_rtr", method="dense_lu", device="cpu"
+        )
         r_edp = kp.polar_scan(
-            cu, ke_eV=450.0, theta_deg=th, propagator="edgedp",
+            cu,
+            ke_eV=450.0,
+            theta_deg=th,
+            propagator="edgedp",
             propagator_config=kp.PropagatorConfig(mode="edgedp", ra_nu=3, max_scattering_order=6),
             device="cpu",
         )
@@ -761,13 +973,25 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             out_npz = Path(td) / "out.npz"
             cfg = {
                 "cluster": {"builder": "cu_111", "radius": 4.5, "shape": "paraboloid", "l_max": 5},
-                "scan": {"type": "polar", "energy_eV": 150.0, "theta_min_deg": 0.0, "theta_max_deg": 40.0, "theta_step_deg": 10.0},
+                "scan": {
+                    "type": "polar",
+                    "energy_eV": 150.0,
+                    "theta_min_deg": 0.0,
+                    "theta_max_deg": 40.0,
+                    "theta_step_deg": 10.0,
+                },
                 "solver": {"formulation": "auto", "method": "auto", "device": "cpu"},
                 "output": [str(out_json), str(out_csv), str(out_npz)],
             }
             cfg_p.write_text(json.dumps(cfg))
             env = {**os.environ, "PYTHONPATH": str(_PY_DIR)}
-            proc = subprocess.run([sys.executable, "-m", "korringa", "run", str(cfg_p)], env=env, capture_output=True, text=True, check=False)
+            proc = subprocess.run(
+                [sys.executable, "-m", "korringa", "run", str(cfg_p)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
             loaded = json.loads(out_json.read_text())
             self.assertIn("timings", loaded)
@@ -810,11 +1034,17 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         self.assertIn("CUDA", r_gpu_fmm_fwd.simd_isa_used)
         self.assertIn("CUDA", r_gpu_fmm_rec.simd_isa_used)
         self.assertIn("Fmm", r_gpu_fmm_fwd.propagator_used)
-        self.assertLess(metrics.pendry_r_factor(th, r_gpu_fmm_fwd.intensity, r_cpu_fmm.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_gpu_fmm_fwd.intensity, r_cpu_fmm.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_gpu_fmm_fwd.intensity, r_cpu_fmm.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_gpu_fmm_fwd.intensity, r_rtr_ref.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_gpu_fmm_fwd.intensity, r_rtr_ref.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_gpu_fmm_fwd.intensity, r_rtr_ref.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_gpu_fmm_rec.intensity, r_gpu_fmm_fwd.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_gpu_fmm_rec.intensity, r_gpu_fmm_fwd.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_gpu_fmm_rec.intensity, r_gpu_fmm_fwd.intensity), 1e-4)
 
         # Multi-depth emitter slab: GPU Reciprocity (PairRTR & FMM) vs CPU Reciprocity & Forward
@@ -827,17 +1057,23 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         r_multi_gpu_rec = kp.Simulation(sl_multi, solver_config=solv_fgmres).polar_scan(
             ke_eV=200.0, theta_deg=th, propagator="pair_rtr", formulation="reciprocity", device="gpu"
         )
-        r_multi_gpu_fmm_rec = kp.Simulation(sl_multi, fmm_config=fmm_cfg, solver_config=solv_fgmres).polar_scan(
-            ke_eV=200.0, theta_deg=th, propagator="fmm", formulation="reciprocity", device="gpu"
-        )
+        r_multi_gpu_fmm_rec = kp.Simulation(
+            sl_multi, fmm_config=fmm_cfg, solver_config=solv_fgmres
+        ).polar_scan(ke_eV=200.0, theta_deg=th, propagator="fmm", formulation="reciprocity", device="gpu")
 
         self.assertIn("CUDA", r_multi_gpu_rec.simd_isa_used)
         self.assertIn("CUDA", r_multi_gpu_fmm_rec.simd_isa_used)
-        self.assertLess(metrics.pendry_r_factor(th, r_multi_gpu_rec.intensity, r_multi_cpu_rec.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_multi_gpu_rec.intensity, r_multi_cpu_rec.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_multi_gpu_rec.intensity, r_multi_cpu_rec.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_multi_gpu_rec.intensity, r_multi_fwd.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_multi_gpu_rec.intensity, r_multi_fwd.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_multi_gpu_rec.intensity, r_multi_fwd.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_multi_gpu_fmm_rec.intensity, r_multi_fwd.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_multi_gpu_fmm_rec.intensity, r_multi_fwd.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_multi_gpu_fmm_rec.intensity, r_multi_fwd.intensity), 1e-4)
 
         # Repeated solve VRAM stability check after pool warmup
@@ -857,39 +1093,65 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
     def test_16_imfp_pruned_cell_list_rtr_parity(self) -> None:
         """Verify O(N) SpatialCellGrid K5 IMFP pruning matches exact RTR/ShellGEMM and v0.1.3 CPU Auto N>=150 FMM gate."""
         cu_small = kp.cu_111(radius=8.0, emitter_depth_layers=1, l_max=4)  # 137 atoms (< 150)
-        cu_ext = kp.cu_111(radius=8.4, emitter_depth_layers=1, l_max=4)    # 155 atoms (>= 150)
+        cu_ext = kp.cu_111(radius=8.4, emitter_depth_layers=1, l_max=4)  # 155 atoms (>= 150)
         self.assertLess(cu_small.n_atoms, 150)
         self.assertGreaterEqual(cu_ext.n_atoms, 150)
         self.assertLessEqual(cu_ext.n_atoms, 220)
 
         th = np.linspace(0.0, 60.0, 13)
         r_rtr_pruned = kp.polar_scan(
-            cu_ext, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cu_ext,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             propagator_config=kp.PropagatorConfig(mode="pair_rtr", enable_k5_prune=True, prune_tau=1e-6),
         )
         r_rtr_exact = kp.polar_scan(
-            cu_ext, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cu_ext,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             propagator_config=kp.PropagatorConfig(mode="pair_rtr", enable_k5_prune=False),
         )
         r_shell_exact = kp.polar_scan(
-            cu_ext, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cu_ext,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             propagator_config=kp.PropagatorConfig(mode="shell_gemm", enable_k5_prune=False),
         )
         r_shell_pruned = kp.polar_scan(
-            cu_ext, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cu_ext,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             propagator_config=kp.PropagatorConfig(mode="shell_gemm", enable_k5_prune=True, prune_tau=1e-6),
         )
 
-        self.assertLess(metrics.pendry_r_factor(th, r_rtr_pruned.intensity, r_rtr_exact.intensity, vi=10.0), 1e-5)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_rtr_pruned.intensity, r_rtr_exact.intensity, vi=10.0), 1e-5
+        )
         self.assertLess(metrics.nrmse(r_rtr_pruned.intensity, r_rtr_exact.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_rtr_pruned.intensity, r_shell_exact.intensity, vi=10.0), 1e-5)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_rtr_pruned.intensity, r_shell_exact.intensity, vi=10.0), 1e-5
+        )
         self.assertLess(metrics.nrmse(r_rtr_pruned.intensity, r_shell_exact.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_shell_pruned.intensity, r_rtr_exact.intensity, vi=10.0), 1e-5)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_shell_pruned.intensity, r_rtr_exact.intensity, vi=10.0), 1e-5
+        )
         self.assertLess(metrics.nrmse(r_shell_pruned.intensity, r_rtr_exact.intensity), 1e-4)
 
         # Sprint 1 v0.1.3 §4.3 CPU Auto crossover: n_atoms < 150 -> PairRTR, >= 150 -> FmmOctree
-        r_auto_small = kp.polar_scan(cu_small, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu")
-        r_auto_ext = kp.polar_scan(cu_ext, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu")
+        r_auto_small = kp.polar_scan(
+            cu_small, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu"
+        )
+        r_auto_ext = kp.polar_scan(
+            cu_ext, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu"
+        )
         self.assertEqual(r_auto_small.propagator_used, "PairRTR")
         self.assertEqual(r_auto_ext.propagator_used, "FmmOctree")
 
@@ -910,18 +1172,32 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         th = np.linspace(0.0, 65.0, 14)
 
         r_static_300 = kp.polar_scan(
-            cl_300, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl_300,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="static"),
         )
         r_no_zpm_0 = kp.polar_scan(
-            cl_0, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl_0,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="brouder_debye", include_zpm=False),
         )
-        self.assertLess(metrics.pendry_r_factor(th, r_static_300.intensity, r_no_zpm_0.intensity, vi=10.0), 1e-12)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_static_300.intensity, r_no_zpm_0.intensity, vi=10.0), 1e-12
+        )
         self.assertLess(metrics.nrmse(r_static_300.intensity, r_no_zpm_0.intensity), 1e-12)
 
         r_zpm_0 = kp.polar_scan(
-            cl_0, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl_0,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="brouder_debye", include_zpm=True),
         )
         self.assertGreater(metrics.nrmse(r_zpm_0.intensity, r_static_300.intensity), 1e-4)
@@ -933,17 +1209,23 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             self.assertGreater(hi, lo)
 
         pot_data = kp.compute_potential(cl_300, potential_config=kp.PotentialConfig(l_max=5))
-        phases = kp.compute_phase_shifts(cl_300, pot_data, [150.0], potential_config=kp.PotentialConfig(l_max=5))
+        phases = kp.compute_phase_shifts(
+            cl_300, pot_data, [150.0], potential_config=kp.PotentialConfig(l_max=5)
+        )
         diff_norms = []
-        for _idx, (t_val, mod_name, zpm_flag) in enumerate([
-            (0.0, "static", False),
-            (0.0, "brouder_debye", True),
-            (77.0, "brouder_debye", True),
-            (300.0, "brouder_debye", True),
-            (600.0, "brouder_debye", True),
-        ]):
+        for _idx, (t_val, mod_name, zpm_flag) in enumerate(
+            [
+                (0.0, "static", False),
+                (0.0, "brouder_debye", True),
+                (77.0, "brouder_debye", True),
+                (300.0, "brouder_debye", True),
+                (600.0, "brouder_debye", True),
+            ]
+        ):
             tm = kp.compute_tmatrix(
-                phases, cl_300, temperature_K=t_val,
+                phases,
+                cl_300,
+                temperature_K=t_val,
                 potential_config=kp.PotentialConfig(l_max=5, thermal_model=mod_name, include_zpm=zpm_flag),
             )
             diff_norms.append(float(np.linalg.norm(tm["t_bare"] - tm["t_thermal"])))
@@ -952,17 +1234,25 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
 
         cl_600 = kp.cu_111(radius=4.5, emitter_depth_layers=2, l_max=5, temperature_K=600.0)
         r_600 = kp.polar_scan(
-            cl_600, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl_600,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="brouder_debye", include_zpm=True),
         )
         self.assertLess(float(np.std(r_600.chi)), float(np.std(r_static_300.chi)))
 
         # Depth-dependent SurfaceDebyeBrouder: surface layer has larger <u^2>_3D than deep bulk layer
         tm_surf = kp.compute_tmatrix(
-            phases, cl_300, temperature_K=300.0,
+            phases,
+            cl_300,
+            temperature_K=300.0,
             potential_config=kp.PotentialConfig(
-                l_max=5, thermal_model="surface_debye_brouder",
-                surface_debye_ratio=0.7, surface_decay_length_A=2.5,
+                l_max=5,
+                thermal_model="surface_debye_brouder",
+                surface_debye_ratio=0.7,
+                surface_decay_length_A=2.5,
             ),
         )
         u2_surf_types = np.asarray(tm_surf["u2_3d_A2"], dtype=np.float64)
@@ -976,7 +1266,11 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         for tmodel in ("brouder_einstein", "surface_debye_brouder"):
             pot_cfg = kp.PotentialConfig(l_max=5, thermal_model=tmodel, device="cpu")
             r_cpu = kp.polar_scan(
-                cl_300, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+                cl_300,
+                ke_eV=150.0,
+                theta_deg=th,
+                method="fgmres_p3",
+                device="cpu",
                 potential_config=pot_cfg,
             )
             self.assertTrue(np.all(np.isfinite(r_cpu.intensity)))
@@ -984,7 +1278,11 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
             if kp.gpu_info().get("cuda_available", False):
                 pot_gpu = kp.PotentialConfig(l_max=5, thermal_model=tmodel, device="gpu")
                 r_gpu = kp.polar_scan(
-                    cl_300, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="gpu",
+                    cl_300,
+                    ke_eV=150.0,
+                    theta_deg=th,
+                    method="fgmres_p3",
+                    device="gpu",
                     potential_config=pot_gpu,
                 )
                 self.assertLess(metrics.pendry_r_factor(th, r_gpu.intensity, r_cpu.intensity, vi=10.0), 1e-8)
@@ -1006,26 +1304,44 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         th = np.linspace(0.0, 65.0, 14)
 
         r_static = kp.polar_scan(
-            cl, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="static"),
         )
         r_cdw_rtr = kp.polar_scan(
-            cl, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="correlated_debye_edge"),
             propagator_config=kp.PropagatorConfig(mode="pair_rtr"),
         )
         r_cdw_shell = kp.polar_scan(
-            cl, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="correlated_debye_edge"),
             propagator_config=kp.PropagatorConfig(mode="shell_gemm"),
         )
         self.assertTrue(np.all(np.isfinite(r_cdw_rtr.intensity)) and np.all(r_cdw_rtr.intensity > 0.0))
         self.assertGreater(metrics.nrmse(r_cdw_rtr.intensity, r_static.intensity), 1e-4)
-        self.assertLess(metrics.pendry_r_factor(th, r_cdw_shell.intensity, r_cdw_rtr.intensity, vi=10.0), 1e-6)
+        self.assertLess(
+            metrics.pendry_r_factor(th, r_cdw_shell.intensity, r_cdw_rtr.intensity, vi=10.0), 1e-6
+        )
         self.assertLess(metrics.nrmse(r_cdw_shell.intensity, r_cdw_rtr.intensity), 1e-5)
 
         r_ff_cdw = kp.polar_scan(
-            cl, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="static"),
             post_config=kp.PostConfig(farfield_dw_correlated=True),
         )
@@ -1034,7 +1350,10 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
 
         # Multi-energy scan triggering update_rtr_energy with enable_cdw_edges=True
         r_en = kp.simulate(
-            cl, energies_eV=[120.0, 180.0], theta_deg=th, phi_deg=np.zeros_like(th),
+            cl,
+            energies_eV=[120.0, 180.0],
+            theta_deg=th,
+            phi_deg=np.zeros_like(th),
             solver_config=kp.SolverConfig(method="fgmres_p3", device="cpu"),
             potential_config=kp.PotentialConfig(l_max=5, thermal_model="correlated_debye_edge"),
             propagator_config=kp.PropagatorConfig(mode="pair_rtr"),
@@ -1046,27 +1365,38 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         """Verify Monte Carlo Frozen-Phonon displacement ensembles and convergence toward Brouder."""
         cl = kp.cu_111(radius=4.5, emitter_depth_layers=2, l_max=4, temperature_K=300.0)
         du1, _ = kp.sample_atomic_displacements(
-            cl, kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=512, seed=123, temperature_K=300.0)
+            cl,
+            kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=512, seed=123, temperature_K=300.0),
         )
         du2, _ = kp.sample_atomic_displacements(
-            cl, kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=512, seed=123, temperature_K=300.0)
+            cl,
+            kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=512, seed=123, temperature_K=300.0),
         )
         np.testing.assert_array_equal(du1, du2)
 
         du_zero, _ = kp.sample_atomic_displacements(
-            cl, kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=8, seed=1, temperature_K=0.0, include_zpm=False)
+            cl,
+            kp.MonteCarloThermalConfig(
+                mode="isotropic_debye", n_configs=8, seed=1, temperature_K=0.0, include_zpm=False
+            ),
         )
         np.testing.assert_array_equal(du_zero, np.zeros_like(du_zero))
 
         du_surf, _ = kp.sample_atomic_displacements(
-            cl, kp.MonteCarloThermalConfig(mode="surface_anisotropic", n_configs=512, seed=123, temperature_K=300.0)
+            cl,
+            kp.MonteCarloThermalConfig(
+                mode="surface_anisotropic", n_configs=512, seed=123, temperature_K=300.0
+            ),
         )
         i_top = int(np.argmax(cl.positions[:, 2]))
         i_bot = int(np.argmin(cl.positions[:, 2]))
         self.assertGreater(float(np.var(du_surf[:, i_top, :])), float(np.var(du_surf[:, i_bot, :])))
 
         du_corr, _ = kp.sample_atomic_displacements(
-            cl, kp.MonteCarloThermalConfig(mode="correlated_beni_platzman", n_configs=512, seed=123, temperature_K=300.0)
+            cl,
+            kp.MonteCarloThermalConfig(
+                mode="correlated_beni_platzman", n_configs=512, seed=123, temperature_K=300.0
+            ),
         )
         dists = np.linalg.norm(cl.positions - cl.positions[cl.emitter_index], axis=1)
         dists[cl.emitter_index] = 1e30
@@ -1074,19 +1404,26 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         b_hat = (cl.positions[nn_idx] - cl.positions[cl.emitter_index]) / dists[nn_idx]
         rel_iso = (du1[:, cl.emitter_index, :] - du1[:, nn_idx, :]) @ b_hat
         rel_corr = (du_corr[:, cl.emitter_index, :] - du_corr[:, nn_idx, :]) @ b_hat
-        self.assertLess(float(np.mean(rel_corr ** 2)), float(np.mean(rel_iso ** 2)))
+        self.assertLess(float(np.mean(rel_corr**2)), float(np.mean(rel_iso**2)))
 
         # Small 13-atom Cu(111) Frozen-Phonon vs analytical Brouder Debye
         cl_13 = kp.cu_111(radius=3.0, emitter_depth_layers=1, l_max=4, temperature_K=300.0)
         th = np.linspace(0.0, 65.0, 14)
         ph = np.zeros_like(th)
         mc_res = kp.run_mc_frozen_phonon(
-            cl_13, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
+            cl_13,
+            energies_eV=[150.0],
+            theta_deg=th,
+            phi_deg=ph,
             mc_config=kp.MonteCarloThermalConfig(mode="isotropic_debye", n_configs=16, seed=7),
             solver_config=kp.SolverConfig(method="fgmres_p3", device="cpu"),
         )
         ref_debye = kp.polar_scan(
-            cl_13, ke_eV=150.0, theta_deg=th, method="fgmres_p3", device="cpu",
+            cl_13,
+            ke_eV=150.0,
+            theta_deg=th,
+            method="fgmres_p3",
+            device="cpu",
             potential_config=kp.PotentialConfig(l_max=4, thermal_model="brouder_debye"),
         )
         self.assertTrue(np.all(np.isfinite(mc_res.intensity)) and np.all(mc_res.intensity > 0.0))
@@ -1127,7 +1464,9 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         self.assertIn(f'"{target}"', init_txt)
         mk_txt = (root / "Makefile").read_text(encoding="utf-8")
         has_literal_ver = target in mk_txt
-        has_dynamic_ver = bool(re.search(r"CMakeLists\.txt", mk_txt) and re.search(r"(sed|awk|grep|python)", mk_txt))
+        has_dynamic_ver = bool(
+            re.search(r"CMakeLists\.txt", mk_txt) and re.search(r"(sed|awk|grep|python)", mk_txt)
+        )
         self.assertTrue(
             has_literal_ver or has_dynamic_ver,
             msg=f"Makefile must either specify version {target} or extract it dynamically from CMakeLists.txt",
@@ -1145,16 +1484,27 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         for pol_mode, sign in (("circular_plus", +1.0j), ("circular_minus", -1.0j)):
             manual_vec = tuple((ep_lab + sign * es_lab) / np.sqrt(2.0))
             r_manual = kp.simulate(
-                cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
-                solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
-                post_config=kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=manual_vec, device="cpu"),
-            )
-            r_fc_cpu = kp.simulate(
-                cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[150.0],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
                 post_config=kp.PostConfig(
-                    pol_mode=pol_mode, light_theta_deg=54.7356, light_phi_deg=15.0,
-                    fixed_crystal=True, device="cpu",
+                    pol_mode="fixed_linear", use_pol_vec=True, pol_vec=manual_vec, device="cpu"
+                ),
+            )
+            r_fc_cpu = kp.simulate(
+                cl,
+                energies_eV=[150.0],
+                theta_deg=th,
+                phi_deg=ph,
+                solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
+                post_config=kp.PostConfig(
+                    pol_mode=pol_mode,
+                    light_theta_deg=54.7356,
+                    light_phi_deg=15.0,
+                    fixed_crystal=True,
+                    device="cpu",
                 ),
             )
             np.testing.assert_allclose(r_fc_cpu.intensity, r_manual.intensity, rtol=1e-12, atol=1e-14)
@@ -1162,48 +1512,80 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
 
             # Default fixed_crystal=False applies rot_to_crystal, so theta > 0 points differ
             r_rot = kp.simulate(
-                cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[150.0],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
                 post_config=kp.PostConfig(
-                    pol_mode=pol_mode, light_theta_deg=54.7356, light_phi_deg=15.0,
-                    fixed_crystal=False, device="cpu",
+                    pol_mode=pol_mode,
+                    light_theta_deg=54.7356,
+                    light_phi_deg=15.0,
+                    fixed_crystal=False,
+                    device="cpu",
                 ),
             )
             self.assertAlmostEqual(float(r_rot.intensity[0]), float(r_fc_cpu.intensity[0]), places=12)
-            rel_diff = np.max(np.abs(r_rot.intensity[1:] - r_fc_cpu.intensity[1:])) / np.max(r_fc_cpu.intensity[1:])
+            rel_diff = np.max(np.abs(r_rot.intensity[1:] - r_fc_cpu.intensity[1:])) / np.max(
+                r_fc_cpu.intensity[1:]
+            )
             self.assertGreater(rel_diff, 1e-2)
 
             if kp.gpu_info().get("cuda_available", False):
                 r_fc_gpu = kp.simulate(
-                    cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
+                    cl,
+                    energies_eV=[150.0],
+                    theta_deg=th,
+                    phi_deg=ph,
                     solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
                     post_config=kp.PostConfig(
-                        pol_mode=pol_mode, light_theta_deg=54.7356, light_phi_deg=15.0,
-                        fixed_crystal=True, device="gpu",
+                        pol_mode=pol_mode,
+                        light_theta_deg=54.7356,
+                        light_phi_deg=15.0,
+                        fixed_crystal=True,
+                        device="gpu",
                     ),
                 )
                 np.testing.assert_allclose(r_fc_gpu.intensity, r_fc_cpu.intensity, rtol=1e-12, atol=1e-14)
 
         # Unpolarized fixed_crystal vs 0.5*(ep_lab + es_lab)
         r_p = kp.simulate(
-            cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
-            solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
-            post_config=kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(ep_lab), device="cpu"),
-        )
-        r_s = kp.simulate(
-            cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
-            solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
-            post_config=kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(es_lab), device="cpu"),
-        )
-        r_unp = kp.simulate(
-            cl, energies_eV=[150.0], theta_deg=th, phi_deg=ph,
+            cl,
+            energies_eV=[150.0],
+            theta_deg=th,
+            phi_deg=ph,
             solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
             post_config=kp.PostConfig(
-                pol_mode="unpolarized", light_theta_deg=54.7356, light_phi_deg=15.0,
-                fixed_crystal=True, device="cpu",
+                pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(ep_lab), device="cpu"
             ),
         )
-        np.testing.assert_allclose(r_unp.intensity, 0.5 * (r_p.intensity + r_s.intensity), rtol=1e-12, atol=1e-14)
+        r_s = kp.simulate(
+            cl,
+            energies_eV=[150.0],
+            theta_deg=th,
+            phi_deg=ph,
+            solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
+            post_config=kp.PostConfig(
+                pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(es_lab), device="cpu"
+            ),
+        )
+        r_unp = kp.simulate(
+            cl,
+            energies_eV=[150.0],
+            theta_deg=th,
+            phi_deg=ph,
+            solver_config=kp.SolverConfig(method="dense_lu", device="cpu"),
+            post_config=kp.PostConfig(
+                pol_mode="unpolarized",
+                light_theta_deg=54.7356,
+                light_phi_deg=15.0,
+                fixed_crystal=True,
+                device="cpu",
+            ),
+        )
+        np.testing.assert_allclose(
+            r_unp.intensity, 0.5 * (r_p.intensity + r_s.intensity), rtol=1e-12, atol=1e-14
+        )
 
     def test_23_apply_snell_jacobian_cpu_gpu_and_reciprocity(self) -> None:
         """Verify apply_snell_jacobian=True matches J_Snell(theta_ext) and keeps chi invariant."""
@@ -1217,40 +1599,56 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         th_rad = np.radians(th)
         cos_ext = np.cos(th_rad)
         sin_int = np.sqrt(e_ext / (e_ext + v_snell)) * np.sin(th_rad)
-        cos_int = np.sqrt(1.0 - sin_int ** 2)
+        cos_int = np.sqrt(1.0 - sin_int**2)
         j_expected = (cos_ext / cos_int) * (e_ext / (e_ext + v_snell))
 
         for form in ("forward", "reciprocity"):
             r_raw = kp.simulate(
-                cl, energies_eV=[e_ext], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[e_ext],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(formulation=form, method="dense_lu", device="cpu"),
                 potential_config=kp.PotentialConfig(l_max=5),
                 post_config=kp.PostConfig(apply_snell_jacobian=False, device="cpu"),
             )
             r_jac = kp.simulate(
-                cl, energies_eV=[e_ext], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[e_ext],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(formulation=form, method="dense_lu", device="cpu"),
                 potential_config=kp.PotentialConfig(l_max=5),
                 post_config=kp.PostConfig(apply_snell_jacobian=True, device="cpu"),
             )
             np.testing.assert_allclose(r_jac.intensity / r_raw.intensity, j_expected, rtol=1e-12, atol=1e-13)
-            np.testing.assert_allclose(r_jac.intensity_direct / r_raw.intensity_direct, j_expected, rtol=1e-12, atol=1e-13)
+            np.testing.assert_allclose(
+                r_jac.intensity_direct / r_raw.intensity_direct, j_expected, rtol=1e-12, atol=1e-13
+            )
             np.testing.assert_allclose(r_jac.chi, r_raw.chi, rtol=1e-13, atol=1e-14)
 
         if kp.gpu_info().get("cuda_available", False):
             r_gpu_raw = kp.simulate(
-                cl, energies_eV=[e_ext], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[e_ext],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu"),
                 potential_config=kp.PotentialConfig(l_max=5),
                 post_config=kp.PostConfig(apply_snell_jacobian=False, device="gpu"),
             )
             r_gpu_jac = kp.simulate(
-                cl, energies_eV=[e_ext], theta_deg=th, phi_deg=ph,
+                cl,
+                energies_eV=[e_ext],
+                theta_deg=th,
+                phi_deg=ph,
                 solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu"),
                 potential_config=kp.PotentialConfig(l_max=5),
                 post_config=kp.PostConfig(apply_snell_jacobian=True, device="gpu"),
             )
-            np.testing.assert_allclose(r_gpu_jac.intensity / r_gpu_raw.intensity, j_expected, rtol=1e-12, atol=1e-13)
+            np.testing.assert_allclose(
+                r_gpu_jac.intensity / r_gpu_raw.intensity, j_expected, rtol=1e-12, atol=1e-13
+            )
             np.testing.assert_allclose(r_gpu_jac.chi, r_gpu_raw.chi, rtol=1e-13, atol=1e-14)
 
     def test_24_taris_bridge_mock_and_live(self) -> None:
@@ -1295,8 +1693,12 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         np.testing.assert_allclose(pt["radial_dipole_plus"], np.array([-0.05 - 0.01j]), rtol=1e-13)
 
         th = np.linspace(0.0, 60.0, 7)
-        r_direct = kp.polar_scan(cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=mock_res)
-        r_via_pt = kp.polar_scan(cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=pt)
+        r_direct = kp.polar_scan(
+            cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=mock_res
+        )
+        r_via_pt = kp.polar_scan(
+            cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=pt
+        )
         np.testing.assert_allclose(r_direct.intensity, r_via_pt.intensity, rtol=1e-14, atol=1e-15)
 
         # 2. Live Taris package end-to-end check when configured via TARIS_PYTHON or installed
@@ -1309,18 +1711,26 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         )
         if taris_available:
             import tempfile
-            sys_path_added = bool(taris_py is not None and taris_py.is_dir() and str(taris_py) not in sys.path)
+
+            sys_path_added = bool(
+                taris_py is not None and taris_py.is_dir() and str(taris_py) not in sys.path
+            )
             if sys_path_added:
                 sys.path.insert(0, str(taris_py))
             try:
                 import taris  # type: ignore[import-not-found]
+
                 tc = taris.make_fcc_cluster("Cu", 3.615, 4.0, core_hole_label="2p")
-                calc = taris.Calculator(spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=6)
+                calc = taris.Calculator(
+                    spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=6
+                )
                 t_res = calc.calculate(tc, kinetic_energy=[140.0, 150.0, 160.0], level="2p")
                 k_cl = kp.Cluster.from_taris(tc, l_max=6, V0_eV=10.0)
                 tc_rt = k_cl.to_taris()
                 self.assertEqual(tc_rt.n_atoms, tc.n_atoms)
-                r_live = kp.polar_scan(k_cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=t_res)
+                r_live = kp.polar_scan(
+                    k_cl, ke_eV=150.0, theta_deg=th, method="dense_lu", device="cpu", external_phases=t_res
+                )
                 v0_snell_150 = float(t_res.tmatrix.v0_snell_ev[1])
                 with tempfile.TemporaryDirectory() as tmpd:
                     t_res.export_edac(tmpd, comp="tmatrix")
@@ -1343,7 +1753,12 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
                         atom_to_type=t_res.muffintin.atom_to_proto,
                     )
                     r_edac = kp.polar_scan(
-                        k_cl, ke_eV=e_edac_150, theta_deg=th, method="dense_lu", device="cpu", external_phases=pt_edac_150
+                        k_cl,
+                        ke_eV=e_edac_150,
+                        theta_deg=th,
+                        method="dense_lu",
+                        device="cpu",
+                        external_phases=pt_edac_150,
                     )
                 rp = metrics.pendry_r_factor(th, r_live.intensity, r_edac.intensity, vi=10.0)
                 self.assertLess(rp, 1e-3, msg=f"Taris live vs export_edac R_P={rp}")
@@ -1353,24 +1768,28 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
 
     def test_25_memory_pool_bypass_env_smoke(self) -> None:
         """Verify KORRINGA_USE_MEMORY_POOL=0 runs compiled CPU/GPU solves cleanly without crashes."""
-        snippet = "\n".join([
-            "import json, sys",
-            f"sys.path.insert(0, {str(_PY_DIR)!r})",
-            "import numpy as np, korringa as kp",
-            "cu = kp.cu_111(radius=4.0, emitter_depth_layers=1, l_max=4)",
-            "th = np.linspace(0.0, 60.0, 7)",
-            "r_cpu = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, method='dense_lu', device='cpu')",
-            "assert np.all(np.isfinite(r_cpu.intensity)) and np.all(r_cpu.intensity > 0.0)",
-            "out = {'cpu': r_cpu.intensity.tolist(), 'cuda': False}",
-            "if kp.gpu_info().get('cuda_available', False):",
-            "    r_gpu = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, method='fgmres_p3', device='gpu')",
-            "    assert np.all(np.isfinite(r_gpu.intensity)) and np.all(r_gpu.intensity > 0.0)",
-            "    out['cuda'] = True",
-            "    out['gpu'] = r_gpu.intensity.tolist()",
-            "print(json.dumps(out))",
-        ])
+        snippet = "\n".join(
+            [
+                "import json, sys",
+                f"sys.path.insert(0, {str(_PY_DIR)!r})",
+                "import numpy as np, korringa as kp",
+                "cu = kp.cu_111(radius=4.0, emitter_depth_layers=1, l_max=4)",
+                "th = np.linspace(0.0, 60.0, 7)",
+                "r_cpu = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, method='dense_lu', device='cpu')",
+                "assert np.all(np.isfinite(r_cpu.intensity)) and np.all(r_cpu.intensity > 0.0)",
+                "out = {'cpu': r_cpu.intensity.tolist(), 'cuda': False}",
+                "if kp.gpu_info().get('cuda_available', False):",
+                "    r_gpu = kp.polar_scan(cu, ke_eV=150.0, theta_deg=th, method='fgmres_p3', device='gpu')",
+                "    assert np.all(np.isfinite(r_gpu.intensity)) and np.all(r_gpu.intensity > 0.0)",
+                "    out['cuda'] = True",
+                "    out['gpu'] = r_gpu.intensity.tolist()",
+                "print(json.dumps(out))",
+            ]
+        )
         env = {**os.environ, "KORRINGA_USE_MEMORY_POOL": "0"}
-        proc = subprocess.run([sys.executable, "-c", snippet], env=env, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet], env=env, capture_output=True, text=True, check=False
+        )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
         payload = json.loads(proc.stdout)
         cpu_arr = np.asarray(payload["cpu"], dtype=np.float64)

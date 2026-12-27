@@ -64,7 +64,9 @@ def test_render_cluster_rgb_shading_emitter_and_bonds() -> None:
     assert not np.array_equal(img_full, img_rot)
 
     # Empty cluster edge case returns valid RGB array
-    img_empty = viz.render_cluster_rgb({"positions": [], "symbols": []}, width=32, height=24, background=(10, 20, 30))
+    img_empty = viz.render_cluster_rgb(
+        {"positions": [], "symbols": []}, width=32, height=24, background=(10, 20, 30)
+    )
     assert img_empty.shape == (24, 32, 3)
     assert tuple(img_empty[0, 0]) == (10, 20, 30)
 
@@ -72,6 +74,7 @@ def test_render_cluster_rgb_shading_emitter_and_bonds() -> None:
 def test_render_cluster_vesta_polyhedra_and_panel(tmp_path: Path) -> None:
     import math
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from korringa import viz_studio
@@ -113,7 +116,9 @@ def test_render_cluster_vesta_polyhedra_and_panel(tmp_path: Path) -> None:
     assert not np.array_equal(rgb_vesta, rgb_poly)
 
     # Locked camera framing produces identical frame metadata
-    c, hy, px_a = viz.compute_camera_frame(cl, width=160, height=120, style="vesta", center=[0.0, 0.0, 0.0], half_extent=3.2)
+    c, hy, px_a = viz.compute_camera_frame(
+        cl, width=160, height=120, style="vesta", center=[0.0, 0.0, 0.0], half_extent=3.2
+    )
     assert np.allclose(c, 0.0)
     assert math.isclose(hy, 3.2)
     assert px_a > 0.0
@@ -121,11 +126,20 @@ def test_render_cluster_vesta_polyhedra_and_panel(tmp_path: Path) -> None:
     # VESTA panel helper + shaded 2D ball helper render cleanly without error
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.0, 3.0))
     info = viz_studio.render_vesta_panel(
-        ax1, cl, width=180, height=140, supersample=2, show_polyhedra=True, polyhedra_centers=["Mo"], title="MoS6"
+        ax1,
+        cl,
+        width=180,
+        height=140,
+        supersample=2,
+        show_polyhedra=True,
+        polyhedra_centers=["Mo"],
+        title="MoS6",
     )
     assert info["half_extent"] > 0.0
     viz_studio.draw_vesta_ball_2d(ax2, 0.0, 0.0, 0.4, "Mo", z_atomic=42, is_emitter=True)
-    ax2.set_xlim(-1.0, 1.0); ax2.set_ylim(-1.0, 1.0); ax2.set_aspect("equal")
+    ax2.set_xlim(-1.0, 1.0)
+    ax2.set_ylim(-1.0, 1.0)
+    ax2.set_aspect("equal")
     out_png = tmp_path / "vesta_panel_test.png"
     fig.savefig(out_png, dpi=100)
     plt.close(fig)
@@ -201,7 +215,9 @@ def test_builder_presets_custom_json_vram_and_script(tmp_path: Path) -> None:
     # Verify custom JSON cluster loading
     cu = korringa.cu_111(radius=4.0, depth=3.0, l_max=4)
     json_path = tmp_path / "custom_cluster.json"
-    json_path.write_text(json.dumps(cu.as_dict(), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+    json_path.write_text(
+        json.dumps(cu.as_dict(), default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+    )
     st_custom = builder.TUIState(preset="Custom JSON/Cluster", custom_path=str(json_path))
     cl_custom = builder.build_cluster(st_custom)
     assert cl_custom.n_atoms == cu.n_atoms
@@ -209,11 +225,15 @@ def test_builder_presets_custom_json_vram_and_script(tmp_path: Path) -> None:
 
     # Verify script compiles for all scan types
     for scan in builder.SCAN_TYPES:
-        st_scan = builder.TUIState(scan_type=scan, solver_method="single_scattering", device="cpu", precision="fp64")
+        st_scan = builder.TUIState(
+            scan_type=scan, solver_method="single_scattering", device="cpu", precision="fp64"
+        )
         compile(builder.generate_reproducible_script(st_scan), f"<{scan}>", "exec")
 
     # Huge cluster triggers VRAM warning/exceeds against RTX A500 budget
-    st_big = builder.TUIState(preset="Cu(111)", radius_A=12.0, l_max=16, solver_method="dense_lu", precision="fp64", device="cuda")
+    st_big = builder.TUIState(
+        preset="Cu(111)", radius_A=12.0, l_max=16, solver_method="dense_lu", precision="fp64", device="cuda"
+    )
     est_big = builder.estimate_vram_and_memory(None, st_big)
     assert est_big["vram_total_mib"] > 0.0
     assert est_big["status"] in ("warning", "exceeds")
@@ -285,7 +305,9 @@ def test_renderers_halfblock_and_braille() -> None:
     assert any(0x2800 <= ord(ch) <= 0x28FF for ch in bp_one.plain)
 
 
-def test_missing_textual_graceful_fallback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_missing_textual_graceful_fallback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setitem(sys.modules, "textual", None)
     import korringa.tui.app as app_mod
 

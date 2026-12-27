@@ -44,13 +44,9 @@ def _require_h5py() -> Any:
     try:
         import h5py  # type: ignore[import-not-found]
     except ImportError as exc:
-        raise ImportError(
-            "HDF5 I/O requires the optional `h5py` package (`pip install h5py`)."
-        ) from exc
+        raise ImportError("HDF5 I/O requires the optional `h5py` package (`pip install h5py`).") from exc
     if h5py is None:
-        raise ImportError(
-            "HDF5 I/O requires the optional `h5py` package (`pip install h5py`)."
-        )
+        raise ImportError("HDF5 I/O requires the optional `h5py` package (`pip install h5py`).")
     return h5py
 
 
@@ -155,10 +151,7 @@ def _read_str_dataset(ds: Any) -> str:
 
 def _read_str_list(ds: Any) -> list[str]:
     vals = ds[...]
-    return [
-        v.decode("utf-8") if isinstance(v, (bytes, np.bytes_)) else str(v)
-        for v in vals
-    ]
+    return [v.decode("utf-8") if isinstance(v, (bytes, np.bytes_)) else str(v) for v in vals]
 
 
 def _extract_scalar_attr(value: Any) -> str | int | float | bool | None:
@@ -387,7 +380,11 @@ def save_result_hdf5(
                             inst.attrs[key] = val
             t_conv = merged_meta.get("t_convention")
             if t_conv is None and isinstance(cfg_dict, Mapping):
-                t_conv = cfg_dict.get("metadata", {}).get("t_convention") if isinstance(cfg_dict.get("metadata"), Mapping) else None
+                t_conv = (
+                    cfg_dict.get("metadata", {}).get("t_convention")
+                    if isinstance(cfg_dict.get("metadata"), Mapping)
+                    else None
+                )
             if t_conv is not None:
                 inst.attrs["t_convention"] = str(t_conv)
 
@@ -465,10 +462,22 @@ def save_result_hdf5(
             res_grp.attrs["NX_class"] = "NXdata"
             res_grp.attrs["signal"] = "intensity"
             res_grp.attrs["scan_type"] = scan_type
-            _create_dataset(res_grp, "energies_eV", energies_eV, compression=compression, compression_opts=compression_opts)
-            _create_dataset(res_grp, "theta_deg", theta_deg, compression=compression, compression_opts=compression_opts)
-            _create_dataset(res_grp, "phi_deg", phi_deg, compression=compression, compression_opts=compression_opts)
-            _create_dataset(res_grp, "intensity", intensity, compression=compression, compression_opts=compression_opts)
+            _create_dataset(
+                res_grp,
+                "energies_eV",
+                energies_eV,
+                compression=compression,
+                compression_opts=compression_opts,
+            )
+            _create_dataset(
+                res_grp, "theta_deg", theta_deg, compression=compression, compression_opts=compression_opts
+            )
+            _create_dataset(
+                res_grp, "phi_deg", phi_deg, compression=compression, compression_opts=compression_opts
+            )
+            _create_dataset(
+                res_grp, "intensity", intensity, compression=compression, compression_opts=compression_opts
+            )
             _create_dataset(res_grp, "i0", i0, compression=compression, compression_opts=compression_opts)
             _create_dataset(res_grp, "chi", chi, compression=compression, compression_opts=compression_opts)
             if per_emitter is not None:
@@ -492,7 +501,9 @@ def save_result_hdf5(
             tel_grp = entry.create_group("telemetry")
             tel_grp.attrs["NX_class"] = "NXnote"
             _write_str_dataset(tel_grp, "timings_json", json.dumps(timings, sort_keys=True), str_dtype)
-            _write_str_dataset(tel_grp, "certificates_json", json.dumps(certificates, sort_keys=True), str_dtype)
+            _write_str_dataset(
+                tel_grp, "certificates_json", json.dumps(certificates, sort_keys=True), str_dtype
+            )
             _write_str_dataset(tel_grp, "metadata_json", json.dumps(merged_meta, sort_keys=True), str_dtype)
             for key, val in telemetry_summary.items():
                 if val is not None:
@@ -555,9 +566,7 @@ def load_result_hdf5(path: str | Path) -> dict[str, Any]:
     with h5py.File(p, "r") as f:
         schema_version = str(f.attrs.get("schema_version", ""))
         if not schema_version.startswith("korringa.hdf5/"):
-            raise ValueError(
-                f"Unsupported or missing HDF5 schema_version={schema_version!r} in {p}"
-            )
+            raise ValueError(f"Unsupported or missing HDF5 schema_version={schema_version!r} in {p}")
         if "entry" not in f:
             raise ValueError(f"Missing `/entry` group in korringa HDF5 file {p}")
 
@@ -581,9 +590,7 @@ def load_result_hdf5(path: str | Path) -> dict[str, Any]:
             else None
         )
         detector_amps = (
-            np.asarray(res_grp["detector_amps"], dtype=np.complex128)
-            if "detector_amps" in res_grp
-            else None
+            np.asarray(res_grp["detector_amps"], dtype=np.complex128) if "detector_amps" in res_grp else None
         )
 
         # Config
@@ -617,7 +624,9 @@ def load_result_hdf5(path: str | Path) -> dict[str, Any]:
             if "certificates_json" in tel_grp
             else []
         )
-        metadata = json.loads(_read_str_dataset(tel_grp["metadata_json"])) if "metadata_json" in tel_grp else {}
+        metadata = (
+            json.loads(_read_str_dataset(tel_grp["metadata_json"])) if "metadata_json" in tel_grp else {}
+        )
         telemetry: dict[str, Any] = {}
         for k, v in tel_grp.attrs.items():
             if k == "NX_class":

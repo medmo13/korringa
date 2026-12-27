@@ -140,9 +140,7 @@ class Cluster:
         if n == 0:
             raise ValueError("Cluster must contain at least one atom.")
         if self.positions_angstrom.shape != (n, 3):
-            raise ValueError(
-                f"Expected positions shape ({n}, 3), got {self.positions_angstrom.shape}"
-            )
+            raise ValueError(f"Expected positions shape ({n}, 3), got {self.positions_angstrom.shape}")
         if not np.all(np.isfinite(self.positions_angstrom)):
             raise ValueError("Cluster atomic positions must be finite.")
         if n >= 2 and np.unique(np.round(self.positions_angstrom, 5), axis=0).shape[0] < n:
@@ -214,8 +212,16 @@ class Cluster:
 
         abs_idx = int(info.get("taris_absorber_index", 0)) if absorber_index is None else int(absorber_index)
         hole = info.get("taris_core_hole", None) if core_hole_label is None else core_hole_label
-        crelax_flag = bool(info.get("taris_charge_relaxation", True)) if charge_relaxation is None else bool(charge_relaxation)
-        frac_val = float(info.get("taris_core_hole_fraction", 1.0)) if core_hole_fraction is None else float(core_hole_fraction)
+        crelax_flag = (
+            bool(info.get("taris_charge_relaxation", True))
+            if charge_relaxation is None
+            else bool(charge_relaxation)
+        )
+        frac_val = (
+            float(info.get("taris_core_hole_fraction", 1.0))
+            if core_hole_fraction is None
+            else float(core_hole_fraction)
+        )
 
         holes: list[str | None] | None = None
         if hole is not None:
@@ -226,9 +232,21 @@ class Cluster:
             if "taris_charge_relaxation" in arrays
             else (np.ones(n, dtype=np.int32) if crelax_flag else np.zeros(n, dtype=np.int32))
         )
-        ion = np.ascontiguousarray(arrays["taris_ionicity"], dtype=np.float64) if "taris_ionicity" in arrays else None
-        rmt = np.ascontiguousarray(arrays["taris_r_mt_angstrom"], dtype=np.float64) if "taris_r_mt_angstrom" in arrays else None
-        ov = np.ascontiguousarray(arrays["taris_overlap_override"], dtype=np.float64) if "taris_overlap_override" in arrays else None
+        ion = (
+            np.ascontiguousarray(arrays["taris_ionicity"], dtype=np.float64)
+            if "taris_ionicity" in arrays
+            else None
+        )
+        rmt = (
+            np.ascontiguousarray(arrays["taris_r_mt_angstrom"], dtype=np.float64)
+            if "taris_r_mt_angstrom" in arrays
+            else None
+        )
+        ov = (
+            np.ascontiguousarray(arrays["taris_overlap_override"], dtype=np.float64)
+            if "taris_overlap_override" in arrays
+            else None
+        )
         if core_hole_fraction is not None or (
             "taris_core_hole_fraction" not in arrays and "taris_core_hole_fraction" in info
         ):
@@ -347,7 +365,11 @@ class Cluster:
             if core_hole_label is not None:
                 holes = [None] * n
                 holes[abs_idx] = core_hole_label
-            crelax = np.ones(n, dtype=np.int32) if (charge_relaxation is None or charge_relaxation) else np.zeros(n, dtype=np.int32)
+            crelax = (
+                np.ones(n, dtype=np.int32)
+                if (charge_relaxation is None or charge_relaxation)
+                else np.zeros(n, dtype=np.int32)
+            )
             chf = (
                 np.full(n, float(core_hole_fraction), dtype=np.float64)
                 if core_hole_fraction is not None and float(core_hole_fraction) != 1.0
@@ -381,11 +403,19 @@ class Cluster:
                 "positions_angstrom": self.positions_angstrom.tolist(),
                 "absorber_index": int(self.absorber_index),
                 "ionicity": self.ionicity.tolist() if self.ionicity is not None else None,
-                "charge_relaxation": self.charge_relaxation.tolist() if self.charge_relaxation is not None else None,
-                "core_hole_labels": list(self.core_hole_labels) if self.core_hole_labels is not None else None,
+                "charge_relaxation": self.charge_relaxation.tolist()
+                if self.charge_relaxation is not None
+                else None,
+                "core_hole_labels": list(self.core_hole_labels)
+                if self.core_hole_labels is not None
+                else None,
                 "r_mt_angstrom": self.r_mt_angstrom.tolist() if self.r_mt_angstrom is not None else None,
-                "core_hole_fraction": self.core_hole_fraction.tolist() if self.core_hole_fraction is not None else None,
-                "overlap_override": self.overlap_override.tolist() if self.overlap_override is not None else None,
+                "core_hole_fraction": self.core_hole_fraction.tolist()
+                if self.core_hole_fraction is not None
+                else None,
+                "overlap_override": self.overlap_override.tolist()
+                if self.overlap_override is not None
+                else None,
                 "z_surf_angstrom": self.z_surf_angstrom,
                 "temperature_K": self.temperature_K,
                 "debye_temp_K": self.debye_temp_K,
@@ -421,13 +451,25 @@ class Cluster:
                 symbols=list(data["symbols"]),
                 positions_angstrom=np.asarray(data["positions_angstrom"], dtype=np.float64),
                 absorber_index=abs_idx,
-                ionicity=np.asarray(data["ionicity"], dtype=np.float64) if data.get("ionicity") is not None else None,
-                charge_relaxation=np.asarray(data["charge_relaxation"], dtype=np.int32) if data.get("charge_relaxation") is not None else None,
+                ionicity=np.asarray(data["ionicity"], dtype=np.float64)
+                if data.get("ionicity") is not None
+                else None,
+                charge_relaxation=np.asarray(data["charge_relaxation"], dtype=np.int32)
+                if data.get("charge_relaxation") is not None
+                else None,
                 core_hole_labels=holes,
-                r_mt_angstrom=np.asarray(data["r_mt_angstrom"], dtype=np.float64) if data.get("r_mt_angstrom") is not None else None,
-                core_hole_fraction=np.asarray(data["core_hole_fraction"], dtype=np.float64) if data.get("core_hole_fraction") is not None else None,
-                overlap_override=np.asarray(data["overlap_override"], dtype=np.float64) if data.get("overlap_override") is not None else None,
-                z_surf_angstrom=float(data["z_surf_angstrom"]) if data.get("z_surf_angstrom") is not None else None,
+                r_mt_angstrom=np.asarray(data["r_mt_angstrom"], dtype=np.float64)
+                if data.get("r_mt_angstrom") is not None
+                else None,
+                core_hole_fraction=np.asarray(data["core_hole_fraction"], dtype=np.float64)
+                if data.get("core_hole_fraction") is not None
+                else None,
+                overlap_override=np.asarray(data["overlap_override"], dtype=np.float64)
+                if data.get("overlap_override") is not None
+                else None,
+                z_surf_angstrom=float(data["z_surf_angstrom"])
+                if data.get("z_surf_angstrom") is not None
+                else None,
                 temperature_K=float(data["temperature_K"]) if data.get("temperature_K") is not None else None,
                 debye_temp_K=float(data["debye_temp_K"]) if data.get("debye_temp_K") is not None else None,
                 metadata=dict(data.get("metadata") or {}),
@@ -597,7 +639,9 @@ class PrototypePotential:
     v_coul_ry: np.ndarray
     _parent: "MuffinTinResult" = field(repr=False)
 
-    def eval_potential(self, e_kin_ry: float, gamma_ry: float = 0.0) -> tuple[np.ndarray, np.ndarray, float, float]:
+    def eval_potential(
+        self, e_kin_ry: float, gamma_ry: float = 0.0
+    ) -> tuple[np.ndarray, np.ndarray, float, float]:
         """Evaluate total muffin-tin potential (V_re, |V_im|, V0_re, |V0_im|) at E_kin [Ry]."""
         return self._parent.eval_prototype_potential(self.proto_index, e_kin_ry, gamma_ry)
 
@@ -755,10 +799,15 @@ def build_muffintin(
     r_mt_arr = None
     r_mt_ptr = ctypes.POINTER(ctypes.c_double)()
     if cluster.r_mt_angstrom is not None:
-        r_mt_arr = np.ascontiguousarray(np.asarray(cluster.r_mt_angstrom, dtype=np.float64) * ANGSTROM_TO_BOHR)
+        r_mt_arr = np.ascontiguousarray(
+            np.asarray(cluster.r_mt_angstrom, dtype=np.float64) * ANGSTROM_TO_BOHR
+        )
         r_mt_ptr = r_mt_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
     elif r_mt_overrides:
-        r_mt_arr = np.array([float(r_mt_overrides.get(sym, 0.0)) * ANGSTROM_TO_BOHR for sym in cluster.symbols], dtype=np.float64)
+        r_mt_arr = np.array(
+            [float(r_mt_overrides.get(sym, 0.0)) * ANGSTROM_TO_BOHR for sym in cluster.symbols],
+            dtype=np.float64,
+        )
         r_mt_ptr = r_mt_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
     ov_arr = None
@@ -767,7 +816,9 @@ def build_muffintin(
         ov_arr = np.ascontiguousarray(cluster.overlap_override, dtype=np.float64)
         ov_ptr = ov_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
     elif element_overlaps:
-        ov_arr = np.array([float(element_overlaps.get(sym, -1.0)) for sym in cluster.symbols], dtype=np.float64)
+        ov_arr = np.array(
+            [float(element_overlaps.get(sym, -1.0)) for sym in cluster.symbols], dtype=np.float64
+        )
         ov_ptr = ov_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
     xc_enum = parse_xc_mode(xc)

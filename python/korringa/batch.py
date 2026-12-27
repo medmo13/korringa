@@ -51,13 +51,15 @@ _MIB_BYTES: float = float(1024 * 1024)
 _VALID_DEVICES = frozenset({"auto", "cpu", "gpu", "cuda"})
 _FP32_METHODS = frozenset({"dense_lu", "lu", "fp32", "dense_lu_fp32"})
 _FP64_METHODS = frozenset({"fp64", "dense_lu_fp64"})
-_LIGHT_METHODS = frozenset({
-    "single_scattering",
-    "ss",
-    "edgedp",
-    "cbs",
-    "born",
-})
+_LIGHT_METHODS = frozenset(
+    {
+        "single_scattering",
+        "ss",
+        "edgedp",
+        "cbs",
+        "born",
+    }
+)
 
 
 @dataclass
@@ -246,18 +248,20 @@ def _save_simulation_result_npz_atomic(sim_res: Any, target_path: Path) -> Path:
         "chi": np.asarray(sim_res.chi, dtype=np.float64),
         "metadata_json": np.array(
             json.dumps(
-                _json_safe({
-                    "schema_version": "korringa.result/v1",
-                    "scan_type": getattr(sim_res, "scan_type", "custom"),
-                    "certificates": [asdict(c) for c in getattr(sim_res, "certificates", [])],
-                    "timings": getattr(sim_res, "timings", []),
-                    "method_used": getattr(sim_res, "method_used", "unknown"),
-                    "formulation_used": getattr(sim_res, "formulation_used", "unknown"),
-                    "propagator_used": getattr(sim_res, "propagator_used", "unknown"),
-                    "simd_isa_used": getattr(sim_res, "simd_isa_used", "unknown"),
-                    "device_used": getattr(sim_res, "device_used", "unknown"),
-                    "metadata": getattr(sim_res, "metadata", {}),
-                })
+                _json_safe(
+                    {
+                        "schema_version": "korringa.result/v1",
+                        "scan_type": getattr(sim_res, "scan_type", "custom"),
+                        "certificates": [asdict(c) for c in getattr(sim_res, "certificates", [])],
+                        "timings": getattr(sim_res, "timings", []),
+                        "method_used": getattr(sim_res, "method_used", "unknown"),
+                        "formulation_used": getattr(sim_res, "formulation_used", "unknown"),
+                        "propagator_used": getattr(sim_res, "propagator_used", "unknown"),
+                        "simd_isa_used": getattr(sim_res, "simd_isa_used", "unknown"),
+                        "device_used": getattr(sim_res, "device_used", "unknown"),
+                        "metadata": getattr(sim_res, "metadata", {}),
+                    }
+                )
             )
         ),
     }
@@ -453,17 +457,19 @@ def _execute_single_job(
         if result_path_str is not None:
             saved_path = str(_save_simulation_result_npz_atomic(sim_res, Path(result_path_str)))
 
-        telemetry.update({
-            "n_atoms": int(getattr(job.cluster, "n_atoms", 0)),
-            "l_max": int(getattr(job.cluster, "l_max", 0)),
-            "n_energies": int(energies.size),
-            "method_used": str(getattr(sim_res, "method_used", "unknown")),
-            "formulation_used": str(getattr(sim_res, "formulation_used", "unknown")),
-            "solve_ms": float(getattr(sim_res, "solve_ms", 0.0)),
-            "iterations": int(getattr(sim_res, "iterations", 0)),
-            "gpu_vram_mib": float(getattr(sim_res, "gpu_vram_mib", 0.0)),
-            "host_rss_mib": float(getattr(sim_res, "host_rss_mib", 0.0)),
-        })
+        telemetry.update(
+            {
+                "n_atoms": int(getattr(job.cluster, "n_atoms", 0)),
+                "l_max": int(getattr(job.cluster, "l_max", 0)),
+                "n_energies": int(energies.size),
+                "method_used": str(getattr(sim_res, "method_used", "unknown")),
+                "formulation_used": str(getattr(sim_res, "formulation_used", "unknown")),
+                "solve_ms": float(getattr(sim_res, "solve_ms", 0.0)),
+                "iterations": int(getattr(sim_res, "iterations", 0)),
+                "gpu_vram_mib": float(getattr(sim_res, "gpu_vram_mib", 0.0)),
+                "host_rss_mib": float(getattr(sim_res, "host_rss_mib", 0.0)),
+            }
+        )
         if job.metadata:
             telemetry["job_metadata"] = _json_safe(dict(job.metadata))
 
@@ -715,7 +721,9 @@ def run_batch(
             manifest_jobs[job_key] = res.to_dict()
             if cache is not None and res.status == "ok" and res.result_path is not None:
                 try:
-                    loaded = mem_obj if mem_obj is not None else _load_simulation_result_npz(Path(res.result_path))
+                    loaded = (
+                        mem_obj if mem_obj is not None else _load_simulation_result_npz(Path(res.result_path))
+                    )
                     cache.put(
                         job_key,
                         {
@@ -746,7 +754,9 @@ def run_batch(
                 },
             )
 
-    def _prepare_pending(job: BatchJob) -> Tuple[Optional[str], Optional[str], Optional[BatchResult], Any, float, Dict[str, Any]]:
+    def _prepare_pending(
+        job: BatchJob,
+    ) -> Tuple[Optional[str], Optional[str], Optional[BatchResult], Any, float, Dict[str, Any]]:
         """Validate/hash/check-resume for one job before scheduling."""
         try:
             job_key = _compute_job_key(job, dev_norm)
@@ -783,30 +793,44 @@ def run_batch(
                     tel = dict(entry.get("telemetry") or {})
                     tel["cache_source"] = "manifest_disk"
                     tel["job_key"] = job_key
-                    return job_key, str(prev_path_str), BatchResult(
-                        job_id=str(job.job_id),
-                        status="cached",
-                        wall_ms=0.0,
-                        device_used=str(entry.get("device_used", "unknown")),
-                        result_path=str(prev_path_str),
-                        error=None,
-                        telemetry=tel,
-                    ), mem_obj, 0.0, tel
+                    return (
+                        job_key,
+                        str(prev_path_str),
+                        BatchResult(
+                            job_id=str(job.job_id),
+                            status="cached",
+                            wall_ms=0.0,
+                            device_used=str(entry.get("device_used", "unknown")),
+                            result_path=str(prev_path_str),
+                            error=None,
+                            telemetry=tel,
+                        ),
+                        mem_obj,
+                        0.0,
+                        tel,
+                    )
 
         # 2. Check direct .npz artifact presence on disk
         if resume and res_path is not None and res_path.is_file():
             try:
                 loaded = _load_simulation_result_npz(res_path)
                 tel = {"cache_source": "npz_disk", "job_key": job_key}
-                return job_key, str(res_path), BatchResult(
-                    job_id=str(job.job_id),
-                    status="cached",
-                    wall_ms=0.0,
-                    device_used=str(getattr(loaded, "device_used", "unknown")),
-                    result_path=str(res_path),
-                    error=None,
-                    telemetry=tel,
-                ), (loaded if keep_results_in_memory else None), 0.0, tel
+                return (
+                    job_key,
+                    str(res_path),
+                    BatchResult(
+                        job_id=str(job.job_id),
+                        status="cached",
+                        wall_ms=0.0,
+                        device_used=str(getattr(loaded, "device_used", "unknown")),
+                        result_path=str(res_path),
+                        error=None,
+                        telemetry=tel,
+                    ),
+                    (loaded if keep_results_in_memory else None),
+                    0.0,
+                    tel,
+                )
             except Exception:
                 pass
 
@@ -835,15 +859,22 @@ def run_batch(
                     tel = dict(cached_entry.get("telemetry") or {})
                     tel["cache_source"] = "korringa_cache"
                     tel["job_key"] = job_key
-                    return job_key, (None if c_path is None else str(c_path)), BatchResult(
-                        job_id=str(job.job_id),
-                        status="cached",
-                        wall_ms=0.0,
-                        device_used=str(cached_entry.get("device_used", "unknown")),
-                        result_path=None if c_path is None else str(c_path),
-                        error=None,
-                        telemetry=tel,
-                    ), mem_obj, 0.0, tel
+                    return (
+                        job_key,
+                        (None if c_path is None else str(c_path)),
+                        BatchResult(
+                            job_id=str(job.job_id),
+                            status="cached",
+                            wall_ms=0.0,
+                            device_used=str(cached_entry.get("device_used", "unknown")),
+                            result_path=None if c_path is None else str(c_path),
+                            error=None,
+                            telemetry=tel,
+                        ),
+                        mem_obj,
+                        0.0,
+                        tel,
+                    )
             except Exception:
                 pass
 
@@ -904,9 +935,7 @@ def run_batch(
         # In-process serial execution (avoids spawn overhead for small batches)
         while pending_queue:
             job, job_key, res_path_str, need_mib, extra_tel = pending_queue.pop(0)
-            assigned_dev, reserved, note = _admit_device(
-                dev_norm, cuda_avail, need_mib, b_vram_mib, 0.0, 0
-            )
+            assigned_dev, reserved, note = _admit_device(dev_norm, cuda_avail, need_mib, b_vram_mib, 0.0, 0)
             if assigned_dev is None:
                 assigned_dev = "cpu"
                 reserved = 0.0

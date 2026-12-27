@@ -23,15 +23,17 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 
-_VALID_BACKENDS = frozenset({
-    "mace_mp",
-    "chgnet",
-    "mattersim",
-    "sevennet",
-    "orb",
-    "ase",
-    "callable",
-})
+_VALID_BACKENDS = frozenset(
+    {
+        "mace_mp",
+        "chgnet",
+        "mattersim",
+        "sevennet",
+        "orb",
+        "ase",
+        "callable",
+    }
+)
 
 
 @dataclass
@@ -129,7 +131,11 @@ def _extract_structure(obj: Any) -> Tuple[np.ndarray, List[str], int]:
     elif hasattr(obj, "get_positions") and hasattr(obj, "get_chemical_symbols"):
         pos = np.asarray(obj.get_positions(), dtype=np.float64)
         syms = [str(s).strip() for s in obj.get_chemical_symbols()]
-        z_arr = np.asarray(obj.get_atomic_numbers(), dtype=np.int32) if hasattr(obj, "get_atomic_numbers") else None
+        z_arr = (
+            np.asarray(obj.get_atomic_numbers(), dtype=np.int32)
+            if hasattr(obj, "get_atomic_numbers")
+            else None
+        )
         em_idx = int(getattr(obj, "emitter_index", 0))
     elif hasattr(obj, "positions") and hasattr(obj, "symbols"):
         pos = np.asarray(obj.positions, dtype=np.float64)
@@ -168,7 +174,11 @@ def _to_ase_atoms(cluster_or_atoms: Any, config: MLIPConfig) -> Tuple[Any, int]:
             "ase is required for ASE/MLIP calculator evaluation; install with `pip install ase`."
         ) from exc
 
-    is_atoms = hasattr(cluster_or_atoms, "copy") and hasattr(cluster_or_atoms, "get_chemical_symbols") and hasattr(cluster_or_atoms, "set_cell")
+    is_atoms = (
+        hasattr(cluster_or_atoms, "copy")
+        and hasattr(cluster_or_atoms, "get_chemical_symbols")
+        and hasattr(cluster_or_atoms, "set_cell")
+    )
     if is_atoms:
         atoms = cluster_or_atoms.copy()
         em_idx = int(getattr(cluster_or_atoms, "emitter_index", 0))
@@ -188,7 +198,9 @@ def load_mlip_calculator(config: MLIPConfig, calculator: Any = None) -> Any:
     backend = config.backend
     if backend == "callable":
         if not callable(calculator):
-            raise ValueError("backend='callable' requires passing a callable(positions, symbols) -> (energy, forces)")
+            raise ValueError(
+                "backend='callable' requires passing a callable(positions, symbols) -> (energy, forces)"
+            )
         return calculator
     if backend == "ase":
         if calculator is None:
@@ -364,7 +376,7 @@ class MLIPPrior:
             f_norms = np.linalg.norm(f_core, axis=1)
             n_core = int(np.sum(mask))
             fmax = float(np.max(f_norms)) if f_norms.size else 0.0
-            frms = float(np.sqrt(np.mean(f_norms ** 2))) if f_norms.size else 0.0
+            frms = float(np.sqrt(np.mean(f_norms**2))) if f_norms.size else 0.0
         else:
             n_core = n_atoms
             fmax = 0.0
@@ -408,7 +420,9 @@ class MLIPPrior:
             from ase.constraints import FixAtoms  # type: ignore[import-not-found]
             from ase.optimize import LBFGS  # type: ignore[import-not-found]
         except ImportError as exc:
-            raise ImportError("ase is required for MLIPPrior.relax(); install with `pip install ase`.") from exc
+            raise ImportError(
+                "ase is required for MLIPPrior.relax(); install with `pip install ase`."
+            ) from exc
 
         atoms, _ = _to_ase_atoms(cluster_or_atoms, self.config)
         if fix_symbols:

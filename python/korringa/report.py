@@ -127,9 +127,7 @@ class KorringaReport:
         rec_str = f"{p.reciprocity_asymmetry:.2e}" if p.reciprocity_asymmetry is not None else "n/a"
         rho_str = f"{p.estimated_rho:.3f}" if p.estimated_rho is not None else "n/a"
         opt_str = (
-            f"{s.optical_theorem_max_violation:.2e}"
-            if s.optical_theorem_max_violation is not None
-            else "n/a"
+            f"{s.optical_theorem_max_violation:.2e}" if s.optical_theorem_max_violation is not None else "n/a"
         )
         v0_str = f"{s.v0_ev:.3f} eV" if s.v0_ev is not None else "n/a"
         imfp_str = f"{s.imfp_angstrom:.3f} A" if s.imfp_angstrom is not None else "n/a"
@@ -162,9 +160,13 @@ class KorringaReport:
             f"  Memory / ISA      : RSS={t.host_rss_mib:.1f} MiB  |  VRAM={t.gpu_peak_vram_mib:.1f} MiB  |  ISA={t.simd_isa or 'generic'}",
         ]
         if t.captured_arrays:
-            lines.append("  Captured Arrays   : " + ", ".join(f"{k}:{v}" for k, v in t.captured_arrays.items()))
+            lines.append(
+                "  Captured Arrays   : " + ", ".join(f"{k}:{v}" for k, v in t.captured_arrays.items())
+            )
         if t.exported_files:
-            lines.append("  Exported Files    : " + ", ".join(f"{k}={v}" for k, v in t.exported_files.items()))
+            lines.append(
+                "  Exported Files    : " + ", ".join(f"{k}={v}" for k, v in t.exported_files.items())
+            )
         return "\n".join(lines)
 
     def __str__(self) -> str:

@@ -93,8 +93,7 @@ class KorringaPEDFunction(torch.autograd.Function):
             raise TypeError(f"positions_A must be a torch.Tensor, got {type(positions_A).__name__}")
         if positions_A.ndim != 2 or positions_A.shape != (cluster_template.n_atoms, 3):
             raise ValueError(
-                f"positions_A must have shape ({cluster_template.n_atoms}, 3), "
-                f"got {tuple(positions_A.shape)}"
+                f"positions_A must have shape ({cluster_template.n_atoms}, 3), got {tuple(positions_A.shape)}"
             )
 
         opts = dict(options or {})

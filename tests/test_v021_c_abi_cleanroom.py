@@ -274,8 +274,14 @@ class TestCleanroomDagAndBindingMetadataV021(unittest.TestCase):
         cmake_ver = m_ver.group(1)
         self.assertEqual(kp.__version__, cmake_ver)
         self.assertEqual(KORRINGA_CONFIG_SCHEMA, f"korringa.config/v{cmake_ver}")
-        self.assertEqual(KorringaConfig.from_dict({"schema_version": "korringa.config/v0.2.0"}).schema_version, "korringa.config/v0.2.0")
-        self.assertEqual(KorringaConfig.from_dict({"schema_version": "korringa.config/v0.2.1"}).schema_version, "korringa.config/v0.2.1")
+        self.assertEqual(
+            KorringaConfig.from_dict({"schema_version": "korringa.config/v0.2.0"}).schema_version,
+            "korringa.config/v0.2.0",
+        )
+        self.assertEqual(
+            KorringaConfig.from_dict({"schema_version": "korringa.config/v0.2.1"}).schema_version,
+            "korringa.config/v0.2.1",
+        )
 
         scan_globs = (
             list((_REPO_ROOT / "python").rglob("*.py"))
@@ -369,10 +375,10 @@ class TestCAbiCtypesV021(unittest.TestCase):
 
             opts = KorringaSolverOptions()
             opts.struct_size = ctypes.sizeof(KorringaSolverOptions)
-            opts.method_id = 0      # Auto
-            opts.formulation_id = 0 # Auto
-            opts.precision_id = 0   # FP64
-            opts.device_id = 1      # CPU
+            opts.method_id = 0  # Auto
+            opts.formulation_id = 0  # Auto
+            opts.precision_id = 0  # FP64
+            opts.device_id = 1  # CPU
             opts.max_iters = 200
             opts.tol = 1e-6
 
@@ -518,7 +524,7 @@ class TestCAbiCtypesV021(unittest.TestCase):
                 opts.method_id = 0
                 opts.formulation_id = 0
                 opts.precision_id = 0  # FP64
-                opts.device_id = 2     # GPU
+                opts.device_id = 2  # GPU
                 opts.max_iters = 200
                 opts.tol = 1e-8
 

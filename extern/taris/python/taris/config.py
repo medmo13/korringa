@@ -178,10 +178,16 @@ class TarisConfig:
         return cls(
             spectroscopy=str(data.get("spectroscopy", "PED")),
             core_hole=CoreHole(**data["core_hole"]) if data.get("core_hole") is not None else CoreHole(),
-            potential=PotentialConfig(**data["potential"]) if data.get("potential") is not None else PotentialConfig(),
+            potential=PotentialConfig(**data["potential"])
+            if data.get("potential") is not None
+            else PotentialConfig(),
             optical=OpticalConfig(**data["optical"]) if data.get("optical") is not None else OpticalConfig(),
-            continuum=ContinuumConfig(**data["continuum"]) if data.get("continuum") is not None else ContinuumConfig(),
-            execution=ExecutionConfig(**data["execution"]) if data.get("execution") is not None else ExecutionConfig(),
+            continuum=ContinuumConfig(**data["continuum"])
+            if data.get("continuum") is not None
+            else ContinuumConfig(),
+            execution=ExecutionConfig(**data["execution"])
+            if data.get("execution") is not None
+            else ExecutionConfig(),
             cache=CacheConfig(**data["cache"]) if data.get("cache") is not None else CacheConfig(),
             schema_version=str(data.get("schema_version", "taris.config/v0.2.0")),
         )

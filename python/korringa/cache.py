@@ -24,32 +24,38 @@ import numpy as np
 
 
 _ALLOWED_WAVE_CONVENTIONS = frozenset({"exp(+i*k*r)", "exp(-i*k*r)"})
-_ALLOWED_T_CONVENTIONS = frozenset({
-    "korringa",
-    "kkr",
-    "edac",
-    "msspec",
-    "phagen",
-    "phagen_conj",
-    "taris_kkr",
-})
+_ALLOWED_T_CONVENTIONS = frozenset(
+    {
+        "korringa",
+        "kkr",
+        "edac",
+        "msspec",
+        "phagen",
+        "phagen_conj",
+        "taris_kkr",
+    }
+)
 _ALLOWED_T_UNITS = frozenset({"dimensionless", "angstrom", "bohr", "au", "a.u."})
-_ALLOWED_ANGULAR_ORDERINGS = frozenset({
-    "l=l*(l+1)+m",
-    "l*(l+1)+m",
-    "l=l^2+l+m",
-    "(l,m)",
-    "kappa_mu",
-})
-_ALLOWED_RELATIVISTIC_MODES = frozenset({
-    "nr",
-    "sr",
-    "so",
-    "dirac",
-    "non_relativistic",
-    "scalar_relativistic",
-    "spin_orbit",
-})
+_ALLOWED_ANGULAR_ORDERINGS = frozenset(
+    {
+        "l=l*(l+1)+m",
+        "l*(l+1)+m",
+        "l=l^2+l+m",
+        "(l,m)",
+        "kappa_mu",
+    }
+)
+_ALLOWED_RELATIVISTIC_MODES = frozenset(
+    {
+        "nr",
+        "sr",
+        "so",
+        "dirac",
+        "non_relativistic",
+        "scalar_relativistic",
+        "spin_orbit",
+    }
+)
 _HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -124,14 +130,18 @@ class BasisMeta:
 
     def __post_init__(self) -> None:
         if not _is_strict_int(self.l_max):
-            raise ValueError(f"BasisMeta.l_max must be an int, got {type(self.l_max).__name__} ({self.l_max!r})")
+            raise ValueError(
+                f"BasisMeta.l_max must be an int, got {type(self.l_max).__name__} ({self.l_max!r})"
+            )
         self.l_max = int(self.l_max)
         if self.l_max < 0:
             raise ValueError(f"BasisMeta.l_max must be >= 0, got {self.l_max}")
 
         if self.l_max_per_atom is not None:
             if isinstance(self.l_max_per_atom, (str, bytes)):
-                raise ValueError(f"BasisMeta.l_max_per_atom must be a sequence of ints, got {self.l_max_per_atom!r}")
+                raise ValueError(
+                    f"BasisMeta.l_max_per_atom must be a sequence of ints, got {self.l_max_per_atom!r}"
+                )
             raw_seq = list(self.l_max_per_atom)
             if not raw_seq:
                 raise ValueError("BasisMeta.l_max_per_atom cannot be empty when provided")
@@ -168,8 +178,7 @@ class BasisMeta:
         t_units_norm = self.t_units.lower()
         if t_units_norm not in _ALLOWED_T_UNITS:
             raise ValueError(
-                f"Unsupported BasisMeta.t_units={self.t_units!r}; "
-                f"expected one of {sorted(_ALLOWED_T_UNITS)}"
+                f"Unsupported BasisMeta.t_units={self.t_units!r}; expected one of {sorted(_ALLOWED_T_UNITS)}"
             )
 
         if t_conv_norm == "taris_kkr" and t_units_norm == "dimensionless":
@@ -366,7 +375,9 @@ class SingleSiteT:
         if isinstance(self.basis_meta, Mapping):
             self.basis_meta = BasisMeta.from_dict(self.basis_meta)
         elif not isinstance(self.basis_meta, BasisMeta):
-            raise ValueError(f"SingleSiteT.basis_meta must be BasisMeta, got {type(self.basis_meta).__name__}")
+            raise ValueError(
+                f"SingleSiteT.basis_meta must be BasisMeta, got {type(self.basis_meta).__name__}"
+            )
 
         self.energies_ext_eV = np.ascontiguousarray(self.energies_ext_eV, dtype=np.float64).ravel()
         if self.energies_ext_eV.size == 0 or not np.all(np.isfinite(self.energies_ext_eV)):
@@ -401,9 +412,7 @@ class SingleSiteT:
         if tm.ndim == 2:
             tm = np.ascontiguousarray(tm[:, None, :], dtype=np.complex128)
         if tm.shape != dl.shape or not np.all(np.isfinite(tm)):
-            raise ValueError(
-                f"SingleSiteT.t_matrix must be finite with shape {dl.shape}, got {tm.shape}"
-            )
+            raise ValueError(f"SingleSiteT.t_matrix must be finite with shape {dl.shape}, got {tm.shape}")
         self.t_matrix = tm
 
         a2t = np.ascontiguousarray(self.atom_to_type, dtype=np.int32).ravel()
@@ -615,9 +624,7 @@ class SingleSiteT:
         else:
             rad_m = np.zeros(n_e, dtype=np.complex128)
             rad_p = (
-                np.ones(n_e, dtype=np.complex128)
-                if self.has_radial
-                else np.zeros(n_e, dtype=np.complex128)
+                np.ones(n_e, dtype=np.complex128) if self.has_radial else np.zeros(n_e, dtype=np.complex128)
             )
 
         out: Dict[str, Any] = {
@@ -821,7 +828,9 @@ def _unpack_payload(node: Any, arrays: Mapping[str, np.ndarray]) -> Any:
                     None if node.get("radial_e1") is None else _unpack_payload(node["radial_e1"], arrays)
                 ),
                 radial_e1_so=(
-                    None if node.get("radial_e1_so") is None else _unpack_payload(node["radial_e1_so"], arrays)
+                    None
+                    if node.get("radial_e1_so") is None
+                    else _unpack_payload(node["radial_e1_so"], arrays)
                 ),
                 has_radial=bool(node.get("has_radial", True)),
                 device_id=int(node.get("device_id", -1)),
@@ -933,7 +942,9 @@ class KorringaCache:
         _atomic_write_bytes(npz_path, lambda fh: np.savez(fh, **payload))  # type: ignore[arg-type]
 
     def _write_disk_json(self, json_path: Path, tree: Any) -> None:
-        text = json.dumps({"schema": "korringa.cache/v1", "tree": tree}, separators=(",", ":")).encode("utf-8")
+        text = json.dumps({"schema": "korringa.cache/v1", "tree": tree}, separators=(",", ":")).encode(
+            "utf-8"
+        )
         _atomic_write_bytes(json_path, lambda fh: fh.write(text))
 
     def _read_disk_npz(self, npz_path: Path) -> Any:

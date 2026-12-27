@@ -194,12 +194,12 @@ def _normalize_xc_for_engine(xc: str) -> str:
 class PotentialSpec:
     """Unified ``Taris`` / built-in muffin-tin potential configuration."""
 
-    backend: str = "taris"           # "taris" | "builtin"
+    backend: str = "taris"  # "taris" | "builtin"
     xc: str = "hedin_lundqvist_complex"
-    relativity: str = "scalar"       # "scalar" | "nonrel"
-    mt_rule: str = "norman"          # "norman" | "mattheiss" | "touching"
-    imfp_model: str = "tpp2m"        # "tpp2m" | "hedin_lundqvist" | "seah_dench"
-    core_hole: str = "neutral"       # "neutral" | "zplus1" | "slater_transition"
+    relativity: str = "scalar"  # "scalar" | "nonrel"
+    mt_rule: str = "norman"  # "norman" | "mattheiss" | "touching"
+    imfp_model: str = "tpp2m"  # "tpp2m" | "hedin_lundqvist" | "seah_dench"
+    core_hole: str = "neutral"  # "neutral" | "zplus1" | "slater_transition"
     v0_ev: float = 10.5
     debye_k: float = 300.0
     empty_spheres: bool = False
@@ -484,7 +484,9 @@ class StructureSpec:
         """Append a vacancy ``ModOp``."""
         return self.add_op("vacancy", target=target, shell=int(shell))
 
-    def relax_layer(self, *, layer: int = 1, dz_angstrom: float = -0.05, dr_radial_angstrom: float = 0.0) -> "StructureSpec":
+    def relax_layer(
+        self, *, layer: int = 1, dz_angstrom: float = -0.05, dr_radial_angstrom: float = 0.0
+    ) -> "StructureSpec":
         """Append a surface-layer relaxation ``ModOp``."""
         return self.add_op(
             "relax_layer",
@@ -504,9 +506,7 @@ class StructureSpec:
             try:
                 from taris.tui.builder import BuilderSpec, ModOp, build_structure
             except ImportError as exc:
-                raise ImportError(
-                    "Taris builder requires 'taris' (extern/taris/python) and ASE."
-                ) from exc
+                raise ImportError("Taris builder requires 'taris' (extern/taris/python) and ASE.") from exc
             bs = BuilderSpec(
                 source_mode=self.source_mode,
                 formula_or_path=self.formula,
@@ -989,7 +989,9 @@ class Job:
 
     def citations_bibtex(self) -> str:
         """Emit accurate combined ``Korringa`` + ``Taris`` BibTeX entries for this job."""
-        cs = CitationSet(["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "wiscombe1980"])
+        cs = CitationSet(
+            ["korringa1947", "kohn1954", "pendry1976", "barton1985", "risbo1996", "wiscombe1980"]
+        )
         xc_low = str(self.potential.xc).lower()
         if "hedin" in xc_low or xc_low.startswith("hl"):
             cs.add("hedin1971")

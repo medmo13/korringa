@@ -92,7 +92,9 @@ def test_fit_structure_with_mlip_prior() -> None:
     ek = 120.0
     solv = korringa.SolverConfig(method="single_scattering", device="cpu")
     pot = korringa.PotentialConfig(l_max=3, device="cpu")
-    y_exp = korringa.Simulation(cl, potential_config=pot, solver_config=solv).run([ek], thetas, phis).intensity
+    y_exp = (
+        korringa.Simulation(cl, potential_config=pot, solver_config=solv).run([ek], thetas, phis).intensity
+    )
 
     def _spring_pot(pos: np.ndarray, syms: list[str]) -> tuple[float, np.ndarray]:
         return float(0.05 * np.sum(pos[:, 2] ** 2)), np.zeros_like(pos)
@@ -134,7 +136,9 @@ def test_mlip_mace_mp_small_smoke() -> None:
     pytest.importorskip("mace")
     pytest.importorskip("ase")
     cl = korringa.cu_111(radius=3.2, depth=2.4, l_max=3)
-    cfg = mlip.MLIPConfig(backend="mace_mp", model="small", dispersion=False, default_dtype="float32", device="auto")
+    cfg = mlip.MLIPConfig(
+        backend="mace_mp", model="small", dispersion=False, default_dtype="float32", device="auto"
+    )
     prior = mlip.MLIPPrior(cfg)
     ev = prior.evaluate(cl)
     assert np.isfinite(ev.energy_eV)

@@ -45,6 +45,7 @@ pytestmark = pytest.mark.skipif(not kp.is_compiled(), reason="Requires compiled 
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _euler_so3(alpha_deg: float, beta_deg: float, gamma_deg: float) -> np.ndarray:
     ca, sa = math.cos(math.radians(alpha_deg)), math.sin(math.radians(alpha_deg))
     cb, sb = math.cos(math.radians(beta_deg)), math.sin(math.radians(beta_deg))
@@ -96,7 +97,9 @@ def _asym_cu4_positions() -> np.ndarray:
     )
 
 
-def _make_mock_so_bundle_npz(tmp_dir: Path, filename: str = "so_bundle.npz") -> tuple[Path, np.ndarray, np.ndarray]:
+def _make_mock_so_bundle_npz(
+    tmp_dir: Path, filename: str = "so_bundle.npz"
+) -> tuple[Path, np.ndarray, np.ndarray]:
     energies = np.array([150.0, 200.0], dtype=np.float64)
     k_tilde = np.array([6.54 + 0.09j, 7.43 + 0.08j], dtype=np.complex128)
     base = np.array([0.52 + 0.01j, -0.31 + 0.02j, 0.14 + 0.005j, 0.04], dtype=np.complex128)
@@ -158,6 +161,7 @@ def _make_mock_so_bundle_npz(tmp_dir: Path, filename: str = "so_bundle.npz") -> 
 # 1. Rigid 3D SO(3) rotation invariance
 # ---------------------------------------------------------------------------
 
+
 class TestRotationInvariance:
     @pytest.mark.parametrize(
         "euler_angles",
@@ -180,8 +184,12 @@ class TestRotationInvariance:
 
         pot = kp.PotentialConfig(l_max=4, v0_model="constant", imfp_model="fixed", imfp_override_A=1e30)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64", thermal_tmatrix=False)
-        post0 = kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(eps0), barrier_model="sharp_snell")
-        cl0 = kp.Cluster(pos0, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p")
+        post0 = kp.PostConfig(
+            pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(eps0), barrier_model="sharp_snell"
+        )
+        cl0 = kp.Cluster(
+            pos0, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p"
+        )
         r0 = kp.simulate(cl0, [150.0], th0, ph0, potential_config=pot, solver_config=solv, post_config=post0)
 
         rot = _euler_so3(*euler_angles)
@@ -190,12 +198,27 @@ class TestRotationInvariance:
         assert np.all(k_r[:, 2] > 0.15)
         th_r, ph_r = zip(*(_vec_to_theta_phi(v) for v in k_r))
 
-        post_r = kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(rot @ eps0), barrier_model="sharp_snell")
-        cl_r = kp.Cluster(pos0 @ rot.T, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p")
-        rr = kp.simulate(cl_r, [150.0], th_r, ph_r, potential_config=pot, solver_config=solv, post_config=post_r)
+        post_r = kp.PostConfig(
+            pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(rot @ eps0), barrier_model="sharp_snell"
+        )
+        cl_r = kp.Cluster(
+            pos0 @ rot.T,
+            syms,
+            emitter_index=0,
+            l_max=4,
+            z_surf=100.0,
+            V0_eV=0.0,
+            temperature_K=0.0,
+            core_level="2p",
+        )
+        rr = kp.simulate(
+            cl_r, [150.0], th_r, ph_r, potential_config=pot, solver_config=solv, post_config=post_r
+        )
 
         rel = _max_rel_diff(rr.intensity, r0.intensity)
-        rp = metrics.pendry_rp(np.arange(th0.size, dtype=np.float64), rr.intensity, r0.intensity, axis="angle", grid="native")
+        rp = metrics.pendry_rp(
+            np.arange(th0.size, dtype=np.float64), rr.intensity, r0.intensity, axis="angle", grid="native"
+        )
         assert np.all(np.isfinite(rr.intensity))
         assert rel < 1e-6, f"SO(3) Euler {euler_angles} max_rel_diff={rel:.3e}"
         assert rp < 1e-9, f"SO(3) Euler {euler_angles} pendry_rp={rp:.3e}"
@@ -235,16 +258,51 @@ class TestRotationInvariance:
         eps0 /= np.linalg.norm(eps0)
         pot = kp.PotentialConfig(l_max=4, v0_model="constant", imfp_model="fixed", imfp_override_A=1e30)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64", thermal_tmatrix=False)
-        post0 = kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(eps0), barrier_model="sharp_snell")
-        postq = kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(q @ eps0), barrier_model="sharp_snell")
+        post0 = kp.PostConfig(
+            pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(eps0), barrier_model="sharp_snell"
+        )
+        postq = kp.PostConfig(
+            pol_mode="fixed_linear", use_pol_vec=True, pol_vec=tuple(q @ eps0), barrier_model="sharp_snell"
+        )
 
-        cl0 = kp.Cluster(pos0, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p")
-        clq = kp.Cluster(pos0 @ q.T, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p")
-        rb = kp.simulate(cl0, [150.0], thb, phb, potential_config=pot, solver_config=solv, post_config=post0, external_phases=ext)
-        rq = kp.simulate(clq, [150.0], thr, phr, potential_config=pot, solver_config=solv, post_config=postq, external_phases=ext)
+        cl0 = kp.Cluster(
+            pos0, syms, emitter_index=0, l_max=4, z_surf=100.0, V0_eV=0.0, temperature_K=0.0, core_level="2p"
+        )
+        clq = kp.Cluster(
+            pos0 @ q.T,
+            syms,
+            emitter_index=0,
+            l_max=4,
+            z_surf=100.0,
+            V0_eV=0.0,
+            temperature_K=0.0,
+            core_level="2p",
+        )
+        rb = kp.simulate(
+            cl0,
+            [150.0],
+            thb,
+            phb,
+            potential_config=pot,
+            solver_config=solv,
+            post_config=post0,
+            external_phases=ext,
+        )
+        rq = kp.simulate(
+            clq,
+            [150.0],
+            thr,
+            phr,
+            potential_config=pot,
+            solver_config=solv,
+            post_config=postq,
+            external_phases=ext,
+        )
 
         rel = _max_rel_diff(rq.intensity, rb.intensity)
-        rp = metrics.pendry_rp(np.arange(len(thb), dtype=np.float64), rq.intensity, rb.intensity, axis="angle", grid="native")
+        rp = metrics.pendry_rp(
+            np.arange(len(thb), dtype=np.float64), rq.intensity, rb.intensity, axis="angle", grid="native"
+        )
         assert rel < 1e-6, f"SO(3) QR seed={seed} max_rel_diff={rel:.3e}"
         assert rp < 1e-9, f"SO(3) QR seed={seed} pendry_rp={rp:.3e}"
 
@@ -252,6 +310,7 @@ class TestRotationInvariance:
 # ---------------------------------------------------------------------------
 # 2. Rigid 3D translation invariance
 # ---------------------------------------------------------------------------
+
 
 class TestTranslationInvariance:
     def test_rigid_translation_with_finite_imfp_and_v0(self) -> None:
@@ -262,8 +321,26 @@ class TestTranslationInvariance:
         pot = kp.PotentialConfig(l_max=4)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64")
 
-        cl0 = kp.Cluster(pos0, ["Cu"] * 4, emitter_index=0, l_max=4, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
-        cl1 = kp.Cluster(pos0 + shift, ["Cu"] * 4, emitter_index=0, l_max=4, z_surf=3.0 + shift[2], V0_eV=10.5, temperature_K=300.0, core_level="2p")
+        cl0 = kp.Cluster(
+            pos0,
+            ["Cu"] * 4,
+            emitter_index=0,
+            l_max=4,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
+        cl1 = kp.Cluster(
+            pos0 + shift,
+            ["Cu"] * 4,
+            emitter_index=0,
+            l_max=4,
+            z_surf=3.0 + shift[2],
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
 
         r0 = kp.simulate(cl0, [150.0], th, ph, potential_config=pot, solver_config=solv)
         r1 = kp.simulate(cl1, [150.0], th, ph, potential_config=pot, solver_config=solv)
@@ -277,6 +354,7 @@ class TestTranslationInvariance:
 # ---------------------------------------------------------------------------
 # 3. Atom-permutation invariance
 # ---------------------------------------------------------------------------
+
 
 class TestPermutationInvariance:
     def test_scatterer_and_emitter_permutation_5_seeds_homonuclear(self) -> None:
@@ -296,7 +374,16 @@ class TestPermutationInvariance:
         pot = kp.PotentialConfig(l_max=4)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64")
 
-        cl_ref = kp.Cluster(pos0, syms0, emitter_index=0, l_max=4, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+        cl_ref = kp.Cluster(
+            pos0,
+            syms0,
+            emitter_index=0,
+            l_max=4,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
         r_ref = kp.simulate(cl_ref, [150.0], th, ph, potential_config=pot, solver_config=solv)
 
         for seed in (11, 22, 33, 44, 55):
@@ -334,7 +421,16 @@ class TestPermutationInvariance:
         pot = kp.PotentialConfig(l_max=4)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64")
 
-        cl_ref = kp.Cluster(pos0, syms0, emitter_index=0, l_max=4, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+        cl_ref = kp.Cluster(
+            pos0,
+            syms0,
+            emitter_index=0,
+            l_max=4,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
         r_ref = kp.simulate(cl_ref, [150.0], th, ph, potential_config=pot, solver_config=solv)
 
         for seed in (11, 22, 33, 44, 55):
@@ -354,7 +450,9 @@ class TestPermutationInvariance:
             )
             r_p = kp.simulate(cl_p, [150.0], th, ph, potential_config=pot, solver_config=solv)
             rel = _max_rel_diff(r_p.intensity, r_ref.intensity)
-            assert rel < 1e-10, f"Heterogeneous (fixed species) permutation seed={seed} max_rel_diff={rel:.3e}"
+            assert rel < 1e-10, (
+                f"Heterogeneous (fixed species) permutation seed={seed} max_rel_diff={rel:.3e}"
+            )
 
     def test_heterogeneous_permutation_reordered_species_invariant(self) -> None:
         pos0 = np.array(
@@ -373,7 +471,16 @@ class TestPermutationInvariance:
         pot = kp.PotentialConfig(l_max=4)
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64")
 
-        cl_ref = kp.Cluster(pos0, syms0, emitter_index=0, l_max=4, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+        cl_ref = kp.Cluster(
+            pos0,
+            syms0,
+            emitter_index=0,
+            l_max=4,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
         r_ref = kp.simulate(cl_ref, [150.0], th, ph, potential_config=pot, solver_config=solv)
 
         for seed in (11, 22, 33, 44, 55):
@@ -398,6 +505,7 @@ class TestPermutationInvariance:
 # 4. OpenMP thread-count determinism
 # ---------------------------------------------------------------------------
 
+
 class TestOpenMPDeterminism:
     def test_thread_count_determinism_1_2_4_6(self) -> None:
         script = "\n".join(
@@ -415,8 +523,20 @@ class TestOpenMPDeterminism:
         )
         outputs: dict[int, dict[str, np.ndarray]] = {}
         for nt in (1, 2, 4, 6):
-            env = {**os.environ, "OMP_NUM_THREADS": str(nt), "OPENBLAS_NUM_THREADS": "1", "PYTHONPATH": str(_PY_DIR)}
-            proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=15, check=False)
+            env = {
+                **os.environ,
+                "OMP_NUM_THREADS": str(nt),
+                "OPENBLAS_NUM_THREADS": "1",
+                "PYTHONPATH": str(_PY_DIR),
+            }
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
             assert proc.returncode == 0, f"OMP_NUM_THREADS={nt} failed: {proc.stderr or proc.stdout}"
             data = json.loads(proc.stdout.strip().splitlines()[-1])
             outputs[nt] = {k: np.asarray(v, dtype=np.float64) for k, v in data.items()}
@@ -435,6 +555,7 @@ class TestOpenMPDeterminism:
 # ---------------------------------------------------------------------------
 # 5. Repeated-call RSS memory stability
 # ---------------------------------------------------------------------------
+
 
 class TestMemoryStability:
     def test_25_consecutive_simulate_calls_no_rss_leak(self) -> None:
@@ -460,10 +581,20 @@ class TestMemoryStability:
 # 6. Extreme physical energy & boundary regimes
 # ---------------------------------------------------------------------------
 
+
 class TestExtremePhysicalRegimes:
     @pytest.mark.parametrize("ke_eV,l_max", [(20.0, 4), (150.0, 4), (1000.0, 8), (2000.0, 10)])
     def test_energy_regimes_20_to_2000_eV(self, ke_eV: float, l_max: int) -> None:
-        cl = kp.Cluster(_asym_cu4_positions(), ["Cu"] * 4, emitter_index=0, l_max=l_max, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
+        cl = kp.Cluster(
+            _asym_cu4_positions(),
+            ["Cu"] * 4,
+            emitter_index=0,
+            l_max=l_max,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
         res = kp.simulate(
             cl,
             [ke_eV],
@@ -481,7 +612,16 @@ class TestExtremePhysicalRegimes:
         th = np.array([0.0, 20.0, 45.0, 60.0])
         ph = np.zeros_like(th)
 
-        cl_1s = kp.Cluster([[0.0, 0.0, 0.0]], ["Cu"], emitter_index=0, l_max=3, z_surf=0.0, V0_eV=0.0, temperature_K=0.0, core_level="1s")
+        cl_1s = kp.Cluster(
+            [[0.0, 0.0, 0.0]],
+            ["Cu"],
+            emitter_index=0,
+            l_max=3,
+            z_surf=0.0,
+            V0_eV=0.0,
+            temperature_K=0.0,
+            core_level="1s",
+        )
         r_1s = kp.simulate(
             cl_1s,
             [150.0],
@@ -491,10 +631,21 @@ class TestExtremePhysicalRegimes:
             solver_config=solv,
             post_config=kp.PostConfig(pol_mode="fixed_linear", use_pol_vec=True, pol_vec=(0.0, 0.0, 1.0)),
         )
-        np.testing.assert_allclose(r_1s.intensity / r_1s.intensity[0], np.cos(np.radians(th)) ** 2, atol=1e-12)
+        np.testing.assert_allclose(
+            r_1s.intensity / r_1s.intensity[0], np.cos(np.radians(th)) ** 2, atol=1e-12
+        )
         np.testing.assert_allclose(r_1s.chi, 0.0, atol=1e-12)
 
-        cl_2p = kp.Cluster([[0.0, 0.0, 0.0]], ["Cu"], emitter_index=0, l_max=3, z_surf=0.0, V0_eV=0.0, temperature_K=0.0, core_level="2p")
+        cl_2p = kp.Cluster(
+            [[0.0, 0.0, 0.0]],
+            ["Cu"],
+            emitter_index=0,
+            l_max=3,
+            z_surf=0.0,
+            V0_eV=0.0,
+            temperature_K=0.0,
+            core_level="2p",
+        )
         r_2p = kp.simulate(cl_2p, [150.0], th, ph, potential_config=pot, solver_config=solv)
         np.testing.assert_allclose(r_2p.intensity, r_2p.intensity_direct, rtol=1e-12, atol=1e-20)
         np.testing.assert_allclose(r_2p.chi, 0.0, atol=1e-12)
@@ -504,24 +655,61 @@ class TestExtremePhysicalRegimes:
         solv = kp.SolverConfig(device="cpu", method="dense_lu", precision="fp64")
 
         # Homonuclear dimer forward scattering modulation
-        cl_d = kp.Cluster(pos, ["Cu", "Cu"], emitter_index=0, l_max=6, z_surf=3.0, V0_eV=10.5, temperature_K=300.0, core_level="2p")
-        r_d = kp.simulate(cl_d, [150.0], [0.0, 20.0, 40.0], [0.0, 0.0, 0.0], potential_config=kp.PotentialConfig(l_max=6), solver_config=solv)
+        cl_d = kp.Cluster(
+            pos,
+            ["Cu", "Cu"],
+            emitter_index=0,
+            l_max=6,
+            z_surf=3.0,
+            V0_eV=10.5,
+            temperature_K=300.0,
+            core_level="2p",
+        )
+        r_d = kp.simulate(
+            cl_d,
+            [150.0],
+            [0.0, 20.0, 40.0],
+            [0.0, 0.0, 0.0],
+            potential_config=kp.PotentialConfig(l_max=6),
+            solver_config=solv,
+        )
         assert np.all(np.isfinite(r_d.intensity))
         assert float(np.max(np.abs(r_d.chi))) > 1e-2
 
         # l_max = 0: 1s -> p is truncated (exact 0); 2p -> s remains nonzero
         cl_l0_1s = kp.Cluster(pos, ["Cu", "Cu"], emitter_index=0, l_max=0, core_level="1s")
-        r_l0_1s = kp.simulate(cl_l0_1s, [150.0], [0.0, 30.0], [0.0, 0.0], potential_config=kp.PotentialConfig(l_max=0), solver_config=solv)
+        r_l0_1s = kp.simulate(
+            cl_l0_1s,
+            [150.0],
+            [0.0, 30.0],
+            [0.0, 0.0],
+            potential_config=kp.PotentialConfig(l_max=0),
+            solver_config=solv,
+        )
         np.testing.assert_array_equal(r_l0_1s.intensity, 0.0)
 
         cl_l0_2p = kp.Cluster(pos, ["Cu", "Cu"], emitter_index=0, l_max=0, core_level="2p")
-        r_l0_2p = kp.simulate(cl_l0_2p, [150.0], [0.0, 30.0], [0.0, 0.0], potential_config=kp.PotentialConfig(l_max=0), solver_config=solv)
+        r_l0_2p = kp.simulate(
+            cl_l0_2p,
+            [150.0],
+            [0.0, 30.0],
+            [0.0, 0.0],
+            potential_config=kp.PotentialConfig(l_max=0),
+            solver_config=solv,
+        )
         assert np.all(np.isfinite(r_l0_2p.intensity))
         assert np.all(r_l0_2p.intensity > 0.0)
 
         # l_max = 1: 1s -> p is allowed and strictly positive
         cl_l1_1s = kp.Cluster(pos, ["Cu", "Cu"], emitter_index=0, l_max=1, core_level="1s")
-        r_l1_1s = kp.simulate(cl_l1_1s, [150.0], [0.0, 30.0], [0.0, 0.0], potential_config=kp.PotentialConfig(l_max=1), solver_config=solv)
+        r_l1_1s = kp.simulate(
+            cl_l1_1s,
+            [150.0],
+            [0.0, 30.0],
+            [0.0, 0.0],
+            potential_config=kp.PotentialConfig(l_max=1),
+            solver_config=solv,
+        )
         assert np.all(np.isfinite(r_l1_1s.intensity))
         assert np.all(r_l1_1s.intensity > 0.0)
 
@@ -533,7 +721,16 @@ class TestExtremePhysicalRegimes:
         chi_rms: dict[float, float] = {}
         chi_max: dict[float, float] = {}
         for temp in (0.0, 150.0, 300.0):
-            cl = kp.Cluster(pos_dim, ["Cu", "Cu"], emitter_index=0, l_max=6, z_surf=0.0, V0_eV=10.5, temperature_K=temp, core_level="2p")
+            cl = kp.Cluster(
+                pos_dim,
+                ["Cu", "Cu"],
+                emitter_index=0,
+                l_max=6,
+                z_surf=0.0,
+                V0_eV=10.5,
+                temperature_K=temp,
+                core_level="2p",
+            )
             r = kp.simulate(cl, e_grid, [0.0], [0.0], potential_config=pot, solver_config=solv)
             assert np.all(np.isfinite(r.chi))
             chi_rms[temp] = float(np.std(r.chi))
@@ -546,19 +743,32 @@ class TestExtremePhysicalRegimes:
 # 7. Adversarial Python API boundary fuzzing
 # ---------------------------------------------------------------------------
 
+
 class TestAdversarialBoundaryFuzzing:
     @pytest.mark.parametrize("method", ["dense_lu", "fgmres_p3_ord2", "single_scattering", "edgedp"])
     def test_nan_and_inf_positions_raise(self, method: str) -> None:
         for bad in (float("nan"), float("inf")):
             cl = kp.Cluster([[0.0, 0.0, 0.0], [bad, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
             with pytest.raises((ValueError, RuntimeError)):
-                kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], solver_config=kp.SolverConfig(device="cpu", method=method))
+                kp.simulate(
+                    cl,
+                    [150.0],
+                    [0.0, 30.0],
+                    [0.0, 0.0],
+                    solver_config=kp.SolverConfig(device="cpu", method=method),
+                )
 
     @pytest.mark.parametrize("method", ["dense_lu", "single_scattering", "edgedp"])
     def test_duplicate_coincident_atoms_raise(self, method: str) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], ["Cu", "Cu"], emitter_index=0, l_max=2)
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], solver_config=kp.SolverConfig(device="cpu", method=method))
+            kp.simulate(
+                cl,
+                [150.0],
+                [0.0, 30.0],
+                [0.0, 0.0],
+                solver_config=kp.SolverConfig(device="cpu", method=method),
+            )
 
     def test_empty_angles_and_energies_raise(self) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
@@ -587,7 +797,14 @@ class TestAdversarialBoundaryFuzzing:
         dl[0, 0, 0] = 0.4 + 0.01j
         ext = {"energies_ext_eV": [150.0], "delta_l": dl, "has_radial": False}
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], external_phases=ext, solver_config=kp.SolverConfig(device="cpu", method=method))
+            kp.simulate(
+                cl,
+                [150.0],
+                [0.0, 30.0],
+                [0.0, 0.0],
+                external_phases=ext,
+                solver_config=kp.SolverConfig(device="cpu", method=method),
+            )
 
     def test_bare_kkr_and_invalid_t_convention_rejected(self) -> None:
         t_dummy = np.array([[[0.1 + 0.2j, -0.05 + 0.01j]]], dtype=np.complex128)
@@ -615,8 +832,12 @@ class TestAdversarialBoundaryFuzzing:
             )
 
     def test_grazing_theta_90_finite_no_crash(self) -> None:
-        cl_v10 = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2, V0_eV=10.5)
-        r_v10 = kp.simulate(cl_v10, [150.0], [90.0], [0.0], solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+        cl_v10 = kp.Cluster(
+            [[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2, V0_eV=10.5
+        )
+        r_v10 = kp.simulate(
+            cl_v10, [150.0], [90.0], [0.0], solver_config=kp.SolverConfig(device="cpu", method="dense_lu")
+        )
         assert np.all(np.isfinite(r_v10.intensity))
         assert float(r_v10.intensity[0]) > 0.0
 
@@ -633,8 +854,18 @@ class TestAdversarialBoundaryFuzzing:
             "radial_dipole_minus": [0.1],
             "radial_dipole_plus": [0.5],
         }
-        cl_v0 = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2, V0_eV=0.0)
-        r_v0 = kp.simulate(cl_v0, [150.0], [90.0], [0.0], external_phases=ext, potential_config=kp.PotentialConfig(l_max=2, v0_model="constant"), solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+        cl_v0 = kp.Cluster(
+            [[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2, V0_eV=0.0
+        )
+        r_v0 = kp.simulate(
+            cl_v0,
+            [150.0],
+            [90.0],
+            [0.0],
+            external_phases=ext,
+            potential_config=kp.PotentialConfig(l_max=2, v0_model="constant"),
+            solver_config=kp.SolverConfig(device="cpu", method="dense_lu"),
+        )
         assert np.all(np.isfinite(r_v0.intensity))
         assert float(r_v0.intensity[0]) == 0.0
 
@@ -644,7 +875,13 @@ class TestAdversarialBoundaryFuzzing:
     def test_negative_or_zero_energy_raises(self, bad_ke: float) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [bad_ke], [0.0, 30.0], [0.0, 0.0], solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+            kp.simulate(
+                cl,
+                [bad_ke],
+                [0.0, 30.0],
+                [0.0, 0.0],
+                solver_config=kp.SolverConfig(device="cpu", method="dense_lu"),
+            )
 
     def test_negative_imfp_override_raises(self) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
@@ -664,24 +901,45 @@ class TestAdversarialBoundaryFuzzing:
         dl[0, 0, 0] = 0.4
         ext = {"energies_ext_eV": [150.0], "delta_l": dl, "imfp_A": [-5.0]}
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [150.0], [0.0, 30.0], [0.0, 0.0], external_phases=ext, solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+            kp.simulate(
+                cl,
+                [150.0],
+                [0.0, 30.0],
+                [0.0, 0.0],
+                external_phases=ext,
+                solver_config=kp.SolverConfig(device="cpu", method="dense_lu"),
+            )
 
     @pytest.mark.parametrize("bad_theta", [-10.0, 120.0])
     def test_polar_theta_out_of_range_raises(self, bad_theta: float) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [150.0], [bad_theta], [0.0], solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+            kp.simulate(
+                cl,
+                [150.0],
+                [bad_theta],
+                [0.0],
+                solver_config=kp.SolverConfig(device="cpu", method="dense_lu"),
+            )
 
     def test_nan_pol_vec_raises_in_simulate(self) -> None:
         cl = kp.Cluster([[0.0, 0.0, 0.0], [0.0, 0.0, 2.5]], ["Cu", "Cu"], emitter_index=0, l_max=2)
         post = kp.PostConfig(use_pol_vec=True, pol_vec=(float("nan"), 0.0, 1.0))
         with pytest.raises((ValueError, RuntimeError)):
-            kp.simulate(cl, [150.0], [20.0], [0.0], post_config=post, solver_config=kp.SolverConfig(device="cpu", method="dense_lu"))
+            kp.simulate(
+                cl,
+                [150.0],
+                [20.0],
+                [0.0],
+                post_config=post,
+                solver_config=kp.SolverConfig(device="cpu", method="dense_lu"),
+            )
 
 
 # ---------------------------------------------------------------------------
 # 8. Bug-hunt regression locks
 # ---------------------------------------------------------------------------
+
 
 class TestBugHuntRegressionLocks:
     def test_codata2018_hbar2_2me(self) -> None:
@@ -700,8 +958,12 @@ class TestBugHuntRegressionLocks:
             ke_eV=150.0,
             theta_deg=np.linspace(0.0, 60.0, 13),
             phi_deg=0.0,
-            propagator_config=kp.PropagatorConfig(mode="edgedp", ra_nu=nu, max_scattering_order=6, edgedp_extrap_mode=2),
-            solver_config=kp.SolverConfig(formulation="forward", method="edgedp_dag", device="cpu", dag_ordering=1),
+            propagator_config=kp.PropagatorConfig(
+                mode="edgedp", ra_nu=nu, max_scattering_order=6, edgedp_extrap_mode=2
+            ),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="edgedp_dag", device="cpu", dag_ordering=1
+            ),
         )
         assert np.all(np.isfinite(res.intensity))
         assert float(np.max(res.intensity)) > 0.0
@@ -714,7 +976,9 @@ class TestBugHuntRegressionLocks:
             ke_eV=150.0,
             theta_deg=th,
             phi_deg=0.0,
-            solver_config=kp.SolverConfig(formulation="forward", method="fgmres_sweep", device="cpu", tol=1e-7),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="fgmres_sweep", device="cpu", tol=1e-7
+            ),
         )
         assert np.all(np.isfinite(res_sw.intensity))
         assert 1 <= int(res_sw.iterations) <= 15, f"FGMRES_Sweep iterations={res_sw.iterations} looks summed"
@@ -724,7 +988,9 @@ class TestBugHuntRegressionLocks:
             ke_eV=150.0,
             theta_deg=th,
             phi_deg=0.0,
-            solver_config=kp.SolverConfig(formulation="forward", method="fgmres_p3_ord2", device="cpu", tol=1e-7),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="fgmres_p3_ord2", device="cpu", tol=1e-7
+            ),
         )
         assert float(res_p3.total_ms) + 1e-6 >= float(res_p3.preconditioner_ms)
 
@@ -759,14 +1025,18 @@ class TestBugHuntRegressionLocks:
             energies_eV=energies,
             theta_deg=20.0,
             phi_deg=0.0,
-            solver_config=kp.SolverConfig(formulation="forward", method="cocg", device="cpu", tol=1e-7, warm_start=True),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="cocg", device="cpu", tol=1e-7, warm_start=True
+            ),
         )
         res_ref = kp.energy_scan(
             cl,
             energies_eV=energies,
             theta_deg=20.0,
             phi_deg=0.0,
-            solver_config=kp.SolverConfig(formulation="forward", method="dense_lu", device="cpu", precision="fp64"),
+            solver_config=kp.SolverConfig(
+                formulation="forward", method="dense_lu", device="cpu", precision="fp64"
+            ),
         )
         assert np.all(np.isfinite(res_cocg.intensity))
         rp = metrics.pendry_rp(energies, res_cocg.intensity, res_ref.intensity, axis="energy", grid="native")
@@ -798,5 +1068,7 @@ class TestBugHuntRegressionLocks:
             "'torch', 'jax', 'lmfit', 'cma', 'pymatgen', 'taris') if m in sys.modules]; "
             "assert not bad, f'Forbidden modules imported: {bad}'"
         )
-        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10, check=False)
+        proc = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, timeout=10, check=False
+        )
         assert proc.returncode == 0, proc.stderr or proc.stdout

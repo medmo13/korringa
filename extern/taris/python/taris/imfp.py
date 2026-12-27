@@ -54,7 +54,7 @@ def tpp2m_imfp_angstrom(
     ep = 28.816 * math.sqrt(nv * rho / mol_wt)
     if rho <= 0.0:
         raise ValueError(f"TPP-2M density rho_g_cm3 must be positive, got {rho}")
-    beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho ** 0.1)
+    beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho**0.1)
     gamma = 0.191 / math.sqrt(rho)
     u = (ep * ep) / 829.4
     c = 1.97 - 0.91 * u

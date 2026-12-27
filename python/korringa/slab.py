@@ -119,8 +119,8 @@ def tpp2m_imfp_A(
 
     U = Nv * rho / max(M, 1e-6)
     Ep = 28.816 * math.sqrt(max(U, 1e-6))
-    beta = -0.10 + 0.944 / math.sqrt(Ep * Ep + Eg * Eg) + 0.069 * (rho ** 0.1)
-    gamma = 0.191 * (rho ** -0.50)
+    beta = -0.10 + 0.944 / math.sqrt(Ep * Ep + Eg * Eg) + 0.069 * (rho**0.1)
+    gamma = 0.191 * (rho**-0.50)
     C = 1.97 - 0.91 * U
     D = 53.4 - 20.8 * U
 
@@ -195,17 +195,27 @@ _PRESET_REGEX = re.compile(r"^([A-Za-z0-9]+)\((\d),(\d),(\d)\)$|^([A-Za-z0-9]+)\
 
 
 def _load_structure_or_dft(
-    source: Union[Structure, DftGrid, Cluster, str, Path, Tuple[str, Union[str, Sequence[str]], Tuple[int, int, int]]],
+    source: Union[
+        Structure, DftGrid, Cluster, str, Path, Tuple[str, Union[str, Sequence[str]], Tuple[int, int, int]]
+    ],
     dft: Optional[DftGrid] = None,
 ) -> Tuple[Structure, Optional[DftGrid], Dict[str, Any]]:
     """Normalize arbitrary slab input (Structure, DftGrid, POSCAR/CONTCAR/CIF/XYZ/.cube, preset) into Structure."""
     meta: Dict[str, Any] = {}
     if isinstance(source, DftGrid):
         if source.positions_A is None or source.z_atomic is None:
-            raise ValueError("DftGrid has no embedded atomic coordinates; pass `Structure` or load via read_cube/read_vasp_locpot")
+            raise ValueError(
+                "DftGrid has no embedded atomic coordinates; pass `Structure` or load via read_cube/read_vasp_locpot"
+            )
         syms = [element_info(int(z))[1] for z in source.z_atomic]
         pbc = (True, True, False)
-        st = Structure(source.positions_A, syms, cell=source.cell_A, pbc=pbc, metadata={"V0_eV": float(source.v0_eV or 10.0)})
+        st = Structure(
+            source.positions_A,
+            syms,
+            cell=source.cell_A,
+            pbc=pbc,
+            metadata={"V0_eV": float(source.v0_eV or 10.0)},
+        )
         return st, source, meta
 
     if isinstance(source, Cluster):
@@ -321,10 +331,10 @@ def discover_depth_emitters(
         Populated `Emitter` with `emitter_indices` & normalized `emitter_weights` ready for
         single-pass Lorentz-reciprocity (`Formulation.Reciprocity`), plus grouped layer metadata.
     """
-    sym = cluster.symbols[cluster.emitter_index] if emitter_symbol is None else element_info(emitter_symbol)[1]
-    lam = float(
-        tpp2m_imfp_A(kinetic_energy_eV, material=sym) if imfp_A is None else imfp_A
+    sym = (
+        cluster.symbols[cluster.emitter_index] if emitter_symbol is None else element_info(emitter_symbol)[1]
     )
+    lam = float(tpp2m_imfp_A(kinetic_energy_eV, material=sym) if imfp_A is None else imfp_A)
     max_depth_A = max(0.5, float(max_depth_imfp) * lam)
     lam_eff = lam * max(math.cos(math.radians(float(theta_attenuation_deg))), 0.15)
 
@@ -388,7 +398,12 @@ def discover_depth_emitters(
                         z_A=g.z_A,
                         representative_index=g_indices[0],
                         atom_indices=np.asarray(g_indices, dtype=np.int32),
-                        weight=float(sum(math.exp(-max(0.0, z_surf - cluster.positions[i, 2]) / max(lam_eff, 1e-6)) for i in g_indices)),
+                        weight=float(
+                            sum(
+                                math.exp(-max(0.0, z_surf - cluster.positions[i, 2]) / max(lam_eff, 1e-6))
+                                for i in g_indices
+                            )
+                        ),
                         symbol=g.symbol,
                     )
                 )
@@ -503,7 +518,11 @@ class SlabCarver:
             v0_use = (
                 float(V0_eV)
                 if V0_eV is not None
-                else float(dft_loaded.v0_eV if (dft_loaded is not None and dft_loaded.v0_eV is not None) else struct.metadata.get("V0_eV", 10.0))
+                else float(
+                    dft_loaded.v0_eV
+                    if (dft_loaded is not None and dft_loaded.v0_eV is not None)
+                    else struct.metadata.get("V0_eV", 10.0)
+                )
             )
             cluster = struct.carve_cluster(
                 emitter_symbol=emitter_symbol,
@@ -597,6 +616,7 @@ def carve_slab(
 # 3x3 Orthogonal Surface-Symmetry Domain Matrix Generators (matching C++ post.hpp)
 # ---------------------------------------------------------------------------
 
+
 def _rot_z_3x3(deg: float) -> np.ndarray:
     c = math.cos(math.radians(deg))
     s = math.sin(math.radians(deg))
@@ -621,7 +641,7 @@ def symmetry_rotations_from_rotations_mirrors(
         mats.append(_rot_z_3x3(float(rot)))
     for m_phi in mirrors_deg:
         mir = _mirror_azimuth_3x3(float(m_phi))
-        for rot in (rotations_deg or (0.0,)):
+        for rot in rotations_deg or (0.0,):
             mats.append(mir @ _rot_z_3x3(-float(rot)))
     return np.ascontiguousarray(np.stack(mats, axis=0), dtype=np.float64)
 
@@ -713,7 +733,11 @@ def apply_domain_average_python(
     if mats.shape[0] == 0:
         return inten.copy()
 
-    w = np.full(mats.shape[0], 1.0 / mats.shape[0], dtype=np.float64) if weights is None else np.asarray(weights, dtype=np.float64)
+    w = (
+        np.full(mats.shape[0], 1.0 / mats.shape[0], dtype=np.float64)
+        if weights is None
+        else np.asarray(weights, dtype=np.float64)
+    )
     w = w / np.sum(w)
 
     # Validate orthogonality strictly so invalid matrices fail loudly
@@ -963,7 +987,8 @@ def _call_surface_builder(
         cl = builder(**kw)
     else:
         pos_params = [
-            p for p in params.values()
+            p
+            for p in params.values()
             if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
         ]
         if len(pos_params) >= 3:
@@ -1049,7 +1074,9 @@ def _carve_from_cluster_fixed_z(
         species=base_cluster.species,
         species_ids=base_cluster.species_ids[kept_idx].copy(),
         emitter=emitter_obj,
-        atom_u2_3d_A2=None if base_cluster.atom_u2_3d_A2 is None else base_cluster.atom_u2_3d_A2[kept_idx].copy(),
+        atom_u2_3d_A2=None
+        if base_cluster.atom_u2_3d_A2 is None
+        else base_cluster.atom_u2_3d_A2[kept_idx].copy(),
         atom_r_mt_A=None if base_cluster.atom_r_mt_A is None else base_cluster.atom_r_mt_A[kept_idx].copy(),
         metadata={
             **base_cluster.metadata,
@@ -1461,8 +1488,12 @@ def check_slab_convergence(
     for idx, (r_val, d_val, l_val, cl, res) in enumerate(raw_runs):
         inten = np.asarray(res.intensity, dtype=np.float64)
         chi_arr = np.asarray(res.chi, dtype=np.float64)
-        is_ref = (r_val == ref_r and d_val == ref_d and l_val == ref_l)
-        rp_ref = 0.0 if is_ref else _eval_pendry_rp(th_arr, ph_arr, is_polar_1d, is_2d_grid, inten, ref_inten, vi_val)
+        is_ref = r_val == ref_r and d_val == ref_d and l_val == ref_l
+        rp_ref = (
+            0.0
+            if is_ref
+            else _eval_pendry_rp(th_arr, ph_arr, is_polar_1d, is_2d_grid, inten, ref_inten, vi_val)
+        )
         mrd_ref = 0.0 if is_ref else _max_rel_diff(inten, ref_inten)
 
         if idx == 0:
