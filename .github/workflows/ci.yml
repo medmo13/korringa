@@ -53,10 +53,7 @@ jobs:
       - run: pyright
       - name: Build CPU extension, bundled libtaris, and install korringa
         run: |
-          cmake --preset cpu-release
-          cmake --build --preset cpu-release -j$(nproc)
-          cp build/cpu-release/_korringa.so python/korringa/_korringa.so
-          pip install --no-build-isolation --no-deps -Cbuild-dir=build/cpu-release -Ccmake.define.ENABLE_CUDA=OFF -Ccmake.define.KORRINGA_BUNDLE_TARIS=ON -e .
+          pip install --no-build-isolation --no-deps -Ccmake.define.ENABLE_CUDA=OFF -Ccmake.define.KORRINGA_BUNDLE_TARIS=ON -e .
       - name: Run full pytest suite (default env, OPENBLAS_NUM_THREADS unset)
         run: PYTHONPATH=python:extern/taris/python pytest -q tests/
 
