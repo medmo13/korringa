@@ -550,13 +550,13 @@ class KorringaASECalculator:
             def calculate(
                 self,
                 atoms: Optional[Any] = None,
-                properties: Sequence[str] = ("energy",),
-                system_changes: Sequence[str] = _all_changes,
+                properties: Optional[Sequence[str]] = None,
+                system_changes: Optional[Sequence[str]] = None,
             ) -> None:
                 self._inner.calculate(
                     atoms=atoms,
-                    properties=properties,
-                    system_changes=system_changes,
+                    properties=("energy",) if properties is None else properties,
+                    system_changes=_all_changes if system_changes is None else system_changes,
                 )
                 self.results = self._inner.results
                 self.atoms = self._inner.atoms
