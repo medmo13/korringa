@@ -986,7 +986,7 @@ def _cmd_doctor(*, as_json: bool = False) -> int:
     import os
     import time as _time
     import korringa as kg
-    from . import dsl, verify, workflow
+    from . import dsl, workflow
 
     checks: list[dict[str, Any]] = []
 

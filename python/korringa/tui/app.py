@@ -38,7 +38,6 @@ from korringa.tui.builder import (
     SOLVER_METHODS,
     TARIS_CRYSTALS,
     TUIState,
-    XC_MODELS,
     build_cluster,
     compute_mpse_pole_diagnostics,
     compute_taris_phase_preview,
@@ -971,7 +970,7 @@ if _TEXTUAL_AVAILABLE:
                 if timings:
                     for idx, t in enumerate(timings):
                         ev = float(energies[idx]) if idx < len(energies) else 0.0
-                        get = (lambda k, d=0: t.get(k, d)) if isinstance(t, dict) else (lambda k, d=0: getattr(t, k, d))
+                        get = (lambda k, d=0, _t=t: _t.get(k, d)) if isinstance(t, dict) else (lambda k, d=0, _t=t: getattr(_t, k, d))
                         tbl.add_row(
                             f"{ev:.1f}",
                             str(get("method_used", method)),

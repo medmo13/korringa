@@ -935,7 +935,7 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         pot_data = kp.compute_potential(cl_300, potential_config=kp.PotentialConfig(l_max=5))
         phases = kp.compute_phase_shifts(cl_300, pot_data, [150.0], potential_config=kp.PotentialConfig(l_max=5))
         diff_norms = []
-        for idx, (t_val, mod_name, zpm_flag) in enumerate([
+        for _idx, (t_val, mod_name, zpm_flag) in enumerate([
             (0.0, "static", False),
             (0.0, "brouder_debye", True),
             (77.0, "brouder_debye", True),

@@ -31,9 +31,7 @@ if str(_PY_DIR) not in sys.path:
 
 import korringa as kp
 
-DEFAULT_SBAG111_CSV = Path(
-    str(Path(__file__).resolve().parent / "grounded/data/research_differentiable_ms/experiments/data/sbag111_sb4d_azimuthal_cruguel1997.txt")
-)
+DEFAULT_SBAG111_CSV = Path(__file__).resolve().parent / "grounded/data/sbag111_80_90eV.csv"
 DEFAULT_HBNNI_ZIP = Path(__file__).resolve().parent / "grounded/data/hbnni-data.zip"
 
 

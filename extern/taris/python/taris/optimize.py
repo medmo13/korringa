@@ -13,8 +13,8 @@ from scipy.special import erf
 from .atomic import solve_atom
 from .cache import TarisCache
 from .calculator import Calculator
-from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
-from .muffintin import Cluster, MuffinTinResult, build_muffintin, eval_exchange_correlation
+from .constants import RY_TO_EV
+from .muffintin import Cluster, MuffinTinResult, build_muffintin
 from .surface import add_empty_spheres, find_void_candidates
 
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 import json
 import pathlib
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping
 
 import numpy as np
 

@@ -2995,7 +2995,7 @@ def from_taris(
     )
 
 
-from .io_legacy import (
+from .io_legacy import (  # noqa: E402
     build_phase_table_from_tmatrix,
     delta_l_to_tmatrix,
     extract_taris_device_view,
@@ -3007,7 +3007,7 @@ from .io_legacy import (
     taris_cluster_to_korringa,
     tmatrix_to_delta_l,
 )
-from .thermal_mc import (
+from .thermal_mc import (  # noqa: E402
     MonteCarloThermalConfig,
     MonteCarloThermalResult,
     run_mc_frozen_phonon,

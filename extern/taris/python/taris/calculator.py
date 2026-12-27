@@ -20,7 +20,7 @@ from .config import (
     TarisConfig,
     parse_mt_mode,
 )
-from .constants import ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM, EV_TO_RY
+from .constants import ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM
 from .continuum import LmaxMode, PrototypeTMatrix, RelativisticMode, TMatrixResult, compute_tmatrix, parse_lmax_mode, parse_relativity
 from .descriptors import extract_descriptors
 from .imfp import resolve_imfp_angstrom

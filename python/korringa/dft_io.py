@@ -13,9 +13,8 @@ References:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 
 from .crystal import Cluster, Structure, element_info

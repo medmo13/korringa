@@ -291,9 +291,9 @@ class TestAdjointGradientsV031(unittest.TestCase):
                     target_intensity=target, weights=weights, tmat=tmat,
                 )
                 fd = _finite_diff_positions(
-                    lambda c: _forward_loss(
+                    lambda c, _sc=solv_cfg, _pc=prop_cfg, _poc=post_cfg: _forward_loss(
                         c, tmat, energy, theta, phi,
-                        solv_cfg=solv_cfg, prop_cfg=prop_cfg, post_cfg=post_cfg,
+                        solv_cfg=_sc, prop_cfg=_pc, post_cfg=_poc,
                         target=target, weights=weights,
                     ),
                     cl,
@@ -383,9 +383,9 @@ class TestAdjointGradientsV031(unittest.TestCase):
                     tmat=tmat,
                 )
                 fd = _finite_diff_positions(
-                    lambda c: _forward_loss(
+                    lambda c, _sc=solv_cfg, _pc=prop_cfg, _poc=post_cfg: _forward_loss(
                         c, tmat, energy, theta, phi,
-                        solv_cfg=solv_cfg, prop_cfg=prop_cfg, post_cfg=post_cfg,
+                        solv_cfg=_sc, prop_cfg=_pc, post_cfg=_poc,
                     ),
                     cl,
                     h=fd_h,
@@ -438,10 +438,10 @@ class TestAdjointGradientsV031(unittest.TestCase):
                 tmat=tmat, domain_rotations=mats, domain_average_after=True,
             )
             fd_dom = _finite_diff_positions(
-                lambda c: _forward_loss(
+                lambda c, _mats=mats: _forward_loss(
                     c, tmat, energy, th_dom, ph_dom,
                     solv_cfg=solv_lu, prop_cfg=prop_cfg, post_cfg=post_dom,
-                    domain_rotations=mats, domain_average_after=True,
+                    domain_rotations=_mats, domain_average_after=True,
                 ),
                 cl,
             )
@@ -533,10 +533,10 @@ class TestAdjointGradientsV031(unittest.TestCase):
                 target_intensity=target_I, tmat=tmat, loss_mode=lmode, vi=4.0, axis="angle",
             )
             fd = _finite_diff_positions(
-                lambda c: _forward_loss(
+                lambda c, _lm=lmode: _forward_loss(
                     c, tmat, energy, theta, phi,
                     solv_cfg=solv_lu, prop_cfg=prop_cfg, post_cfg=post_cfg,
-                    target=target_I, loss_mode=lmode, vi=4.0,
+                    target=target_I, loss_mode=_lm, vi=4.0,
                 ),
                 cl,
             )

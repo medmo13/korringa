@@ -19,7 +19,6 @@ from typing import Any, Optional, Tuple, Union
 import numpy as np
 
 import korringa
-from korringa.config import PotentialConfig, PropagatorConfig, SolverConfig
 from korringa.crystal import Cluster
 
 DEFAULT_VRAM_TOTAL_MIB = 3772.75  # RTX A500 reference budget

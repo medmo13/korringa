@@ -6,7 +6,6 @@ import pathlib
 import re
 import numpy as np
 
-from ..constants import BOHR_TO_ANGSTROM, RY_TO_EV
 
 _FLOAT_RE = re.compile(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[EeDd][+-]?\d+)?")
 

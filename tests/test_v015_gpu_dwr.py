@@ -298,7 +298,7 @@ class TestDwrAndLatticeDedup(unittest.TestCase):
         cl_001 = kp.cu_001(radius=5.4, core_level="3p", l_max=4, emitter_depth_layers=1)
         a_lat_001 = 3.615 / 2.0
 
-        c_mod = kp._require_extension()
+        kp._require_extension()
         prop_ref = kp.build_propagator(
             cl_001,
             180.0,

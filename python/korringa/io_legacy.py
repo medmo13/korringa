@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import warnings
 import numpy as np
 
-from .crystal import Cluster, element_info
+from .crystal import Cluster
 from .slab import tpp2m_imfp_A
 
 # CODATA 2018 fundamental constants (Single Source of Truth matching taris.h / types.hpp)
@@ -145,7 +145,7 @@ def generate_phagen_input(
         f"  NAT = {cluster.n_atoms},",
         f"  IABS = {cluster.emitter_index + 1},",
         f"  NLMAX = {lm},",
-        f"  LMAX_MODE = 'imposed',",
+        "  LMAX_MODE = 'imposed',",
         f"  NCORE = {em.n_core},",
         f"  LCORE = {em.l_core},",
         f"  XC_MODEL = '{xc}',",
@@ -2817,7 +2817,7 @@ def load_taris_scattering_inputs(
     e_ext_all = np.asarray(tm.energies_ev, dtype=np.float64).ravel()
     orig_n_e = int(e_ext_all.size)
     # Always preserve SR/SO complex k_tilde_angstrom from Taris; never recompute NR k from v0_snell_ev.
-    if hasattr(tm, "k_tilde_angstrom") and getattr(tm, "k_tilde_angstrom") is not None:
+    if hasattr(tm, "k_tilde_angstrom") and tm.k_tilde_angstrom is not None:
         k_tilde_all = np.asarray(tm.k_tilde_angstrom, dtype=np.complex128).ravel()
     else:
         k_tilde_all = np.asarray(tm.k_eff, dtype=np.complex128).ravel() / BOHR_A
@@ -3097,7 +3097,6 @@ def parse_feff_phase_file(path_or_str: Union[str, Path]) -> Dict[str, Any]:
 
     hdr_toks = lines[hdr_idx].split()
     ipot = int(hdr_toks[0])
-    l_max_file = int(hdr_toks[1])
     ne = int(hdr_toks[2])
 
     energies_ev: List[float] = []

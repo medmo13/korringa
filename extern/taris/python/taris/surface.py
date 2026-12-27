@@ -620,7 +620,6 @@ def place_adsorbate(
         z_ref = 0.5 * float(r_anchor[2] + p1[2])
     elif s_key in ("hollow", "fcc", "hcp"):
         # Find pairs (j, k) among nearest surface neighbors forming the smallest triangle
-        best_tri = (r_anchor, pos[others[0]], pos[others[1]])
         best_perim = np.inf
         sub_idx = np.where(layers == 2)[0]
         candidates: list[tuple[np.ndarray, float]] = []

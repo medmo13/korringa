@@ -11,7 +11,7 @@ import pytest
 
 import korringa
 from korringa import mlip
-from korringa.fit import FitConfig, FitParameter, FitParameterTree, fit_structure
+from korringa.fit import FitConfig, fit_structure
 
 
 def test_mlip_import_purity() -> None:

@@ -34,8 +34,6 @@ from .crystal import (
     EmitterGroup,
     Structure,
     _carve_mask,
-    _group_indices_by_z,
-    average_domains,
     build_surface_cluster,
     element_info,
 )

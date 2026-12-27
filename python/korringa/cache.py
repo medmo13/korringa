@@ -19,7 +19,7 @@ import re
 import sys
 import tempfile
 import threading
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 import numpy as np
 
 
@@ -303,10 +303,10 @@ def _hash_any(hasher: "hashlib._Hash", obj: Any) -> None:
             _hash_any(hasher, obj.emitter.to_c_dict())
         if hasattr(obj, "debye_temp_K"):
             hasher.update(b"debye_temp_K:")
-            _hash_any(hasher, getattr(obj, "debye_temp_K"))
-        if hasattr(obj, "metadata") and isinstance(getattr(obj, "metadata"), Mapping):
+            _hash_any(hasher, obj.debye_temp_K)
+        if hasattr(obj, "metadata") and isinstance(obj.metadata, Mapping):
             hasher.update(b"metadata:")
-            _hash_any(hasher, getattr(obj, "metadata"))
+            _hash_any(hasher, obj.metadata)
         return
     if hasattr(obj, "as_dict") and callable(obj.as_dict):
         hasher.update(f"asdict:{type(obj).__qualname__}:".encode("utf-8"))

@@ -1138,8 +1138,8 @@ def _run_scipy_lbfgs(
         else:
             bounds = list(zip(tracker.lb.tolist(), tracker.ub.tolist()))
 
-        def _fun_and_grad(x_vec: np.ndarray) -> Tuple[float, np.ndarray]:
-            val, x_exec = tracker.evaluate(x_vec, anchor, stage="lbfgs_b")
+        def _fun_and_grad(x_vec: np.ndarray, _anchor: np.ndarray = anchor) -> Tuple[float, np.ndarray]:
+            val, x_exec = tracker.evaluate(x_vec, _anchor, stage="lbfgs_b")
             g = _grad_eval(tracker, x_exec)
             return val * obj_scale, g * obj_scale
 
@@ -1535,7 +1535,6 @@ def _run_boss_stage(
     Lazily imports ``boss`` (``aalto-boss``) so ``import korringa.fit`` stays NumPy-only.
     Mixed periodic/bounded parameters map automatically to ``'stdp'`` vs ``cfg.boss_kernel``.
     """
-    import os
     import tempfile
 
     try:
@@ -1686,7 +1685,6 @@ def run_hybrid_fit(
     converged = x0.size == 0
     boss_minima: Optional[List[Dict[str, Any]]] = None
     boss_surrogate: Optional[Dict[str, Any]] = None
-    mlip_summary: Optional[Dict[str, Any]] = None
 
     if x0.size > 0:
         x_stage1 = x0_exec

@@ -10,7 +10,7 @@ References:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 from pathlib import Path, PurePath
 import re
@@ -909,8 +909,8 @@ class Cluster:
         ``debye_temp_K``, and ``metadata``) when present while staying backward-compatible
         with minimal duck-typed objects that omit those attributes.
         """
-        symbols = list(getattr(taris_cluster, "symbols"))
-        pos = np.asarray(getattr(taris_cluster, "positions_angstrom"), dtype=np.float64)
+        symbols = list(taris_cluster.symbols)
+        pos = np.asarray(taris_cluster.positions_angstrom, dtype=np.float64)
         em_idx = int(getattr(taris_cluster, "absorber_index", 0))
         if core_level is None:
             holes = getattr(taris_cluster, "core_hole_labels", None)
