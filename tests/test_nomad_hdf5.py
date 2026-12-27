@@ -141,11 +141,12 @@ def test_import_purity_numpy_only() -> None:
     code = (
         "import sys; "
         f"sys.path.insert(0, {python_root!r}); "
+        "before = set(sys.modules); "
         "import korringa; "
         "import korringa.io; "
         "avail = korringa.io.is_hdf5_available(); "
-        "forbidden = ('h5py', 'yaml', 'requests', 'urllib', 'urllib.request'); "
-        "loaded = [m for m in forbidden if m in sys.modules]; "
+        "forbidden = ('h5py', 'yaml', 'requests', 'urllib.request', 'urllib.error', 'urllib.parse'); "
+        "loaded = [m for m in forbidden if m in sys.modules and m not in before]; "
         "assert not loaded, f'Unexpected imports: {loaded}'; "
         "assert isinstance(avail, bool)"
     )
