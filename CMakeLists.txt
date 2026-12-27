@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-option(ENABLE_NANOBIND "Use nanobind for Python bindings when found" ON)
+option(ENABLE_NANOBIND "Use nanobind for Python bindings when found (opt-in; pybind_capi is canonical for dict-based Python API)" OFF)
 option(KORRINGA_USE_MEMORY_POOL "Enable persistent CUDA workspace memory pool" ON)
 option(KORRINGA_BUNDLE_TARIS "Build bundled Taris v0.2.0 potential/T-matrix engine" ON)
 set(ENABLE_CUDA "AUTO" CACHE STRING "Enable CUDA GPU backend: AUTO, ON, or OFF")

@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 import sys
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 
@@ -62,7 +62,7 @@ _MISSING_TEXTUAL_MSG = (
     'Optional TUI dependency missing. Install with: pip install "korringa[tui]"'
 )
 
-try:
+if TYPE_CHECKING:
     from rich.syntax import Syntax
     from textual import on, work
     from textual.app import App, ComposeResult
@@ -82,10 +82,32 @@ try:
         TabbedContent,
         TabPane,
     )
-
     _TEXTUAL_AVAILABLE = True
-except ImportError:
-    _TEXTUAL_AVAILABLE = False
+else:
+    try:
+        from rich.syntax import Syntax
+        from textual import on, work
+        from textual.app import App, ComposeResult
+        from textual.binding import Binding
+        from textual.containers import Horizontal, ScrollableContainer, Vertical
+        from textual.widgets import (
+            Button,
+            DataTable,
+            Footer,
+            Header,
+            Input,
+            Label,
+            RichLog,
+            Select,
+            Static,
+            Switch,
+            TabbedContent,
+            TabPane,
+        )
+
+        _TEXTUAL_AVAILABLE = True
+    except ImportError:
+        _TEXTUAL_AVAILABLE = False
 
 
 if _TEXTUAL_AVAILABLE:
