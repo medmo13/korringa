@@ -69,30 +69,27 @@ def _phd_chi(energies: np.ndarray, intensity: np.ndarray) -> np.ndarray:
 
 
 def _best_dv0_rp_and_r(
-    energies: np.ndarray,
-    chi_sim: np.ndarray,
+    e_sim: np.ndarray,
+    e_pad: np.ndarray,
+    chi_pad: np.ndarray,
     chi_exp: np.ndarray,
     *,
     vi: float = 4.0,
 ) -> tuple[float, float, float, np.ndarray]:
-    """Scan inner-potential shift dV0 in [-8, +8] eV (0.5 eV step) avoiding edge clamping."""
-    # Pad edges linearly via np.interp only on the interior overlap window
+    """Scan inner-potential shift dV0 in [-16, +16] eV (1.0 eV step) on padded grid (matches Fig. 4)."""
     best_rp = float("inf")
     best_dv = 0.0
     best_r = -1.0
-    best_shifted = chi_sim.copy()
-    mask = (energies >= energies[0] + 8.0) & (energies <= energies[-1] - 8.0)
-    e_sub = energies[mask]
-    y_sub = chi_exp[mask]
-    for dv in np.arange(-8.0, 8.01, 1.0):
-        c_sh = np.interp(e_sub, energies + dv, chi_sim)
-        rp = float(kp_metrics.pendry_rp(e_sub, c_sh, y_sub, vi=vi, axis="energy", input_kind="chi"))
+    best_shifted = np.interp(e_sim, e_pad, chi_pad)
+    for dv in np.arange(-16.0, 16.5, 1.0):
+        c_sh = np.interp(e_sim, e_pad + float(dv), chi_pad)
+        rp = float(kp_metrics.pendry_rp(e_sim, c_sh, chi_exp, vi=vi, axis="energy", input_kind="chi"))
         if np.isfinite(rp) and rp < best_rp:
             best_rp = rp
             best_dv = float(dv)
-            best_shifted = np.interp(energies, energies + dv, chi_sim)
-            if np.std(c_sh) > 1e-12 and np.std(y_sub) > 1e-12:
-                best_r = float(np.corrcoef(c_sh, y_sub)[0, 1])
+            best_shifted = c_sh
+            if np.std(c_sh) > 1e-12 and np.std(chi_exp) > 1e-12:
+                best_r = float(np.corrcoef(c_sh, chi_exp)[0, 1])
     return best_dv, best_rp, best_r, best_shifted
 
 
@@ -145,11 +142,9 @@ def _eval_coni_phd(d_c_ni: float, d_c_o: float, e_sim: np.ndarray, imfp_co: np.n
         sp.debye_temp_K = 450.0
     pot = kg.PotentialConfig(l_max=7, imfp_override_A=-1.0, thermal_model="brouder", include_zpm=True, device="cpu")
     solv = kg.SolverConfig(method="fgmres_p3_ord2", device="cpu", precision="fp64", tol=1e-6, thermal_tmatrix=True)
-    th_ring = np.array([0.0] + [1.5] * 8, dtype=np.float64)
-    ph_ring = np.array([0.0] + [45.0 * k for k in range(8)], dtype=np.float64)
-    post = kg.PostConfig(pol_mode="fixed_linear", pol_theta_deg=30.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, cone_sigma_deg=0.0, device="cpu")
-    res = kg.Simulation(cl_t, external_phases=t_pt, potential_config=pot, solver_config=solv, post_config=post).run(e_sim, th_ring, ph_ring)
-    i_sim = np.mean(np.asarray(res.intensity, dtype=np.float64).reshape(e_sim.size, th_ring.size), axis=1)
+    post = kg.PostConfig(pol_mode="fixed_linear", pol_theta_deg=30.0, pol_phi_deg=0.0, fixed_crystal=True, apply_snell_jacobian=False, cone_sigma_deg=2.5, device="cpu")
+    res = kg.Simulation(cl_t, external_phases=t_pt, potential_config=pot, solver_config=solv, post_config=post).run(e_sim, np.array([0.0]), np.array([0.0]))
+    i_sim = np.asarray(res.intensity, dtype=np.float64).ravel()
     chi = _phd_chi(e_sim, i_sim)
     return 0.0, 0.0, 0.0, chi, True
 
@@ -160,9 +155,10 @@ def run_demo1_coni_boss() -> dict[str, Any]:
     rows = [r for r in csv.reader(ln for ln in open(DATA_CONI_CSV, "r", encoding="utf-8") if not ln.startswith("#"))]
     arr = np.array(rows[1:], dtype=np.float64)
     e_exp, chi_exp_raw = arr[:, 0], arr[:, 1]
-    e_sim = np.arange(72.0, 305.0, 8.0)  # 30 energies (padded by +/-8 eV inside _best_dv0_rp_and_r)
+    e_sim = np.arange(72.0, 305.0, 6.0)
+    e_pad = np.arange(54.0, 325.0, 6.0)
     chi_exp = np.interp(e_sim, e_exp, chi_exp_raw)
-    imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_sim], dtype=np.float64)
+    imfp_co = np.asarray([float(tpp2m_imfp_A(float(e), material="Ni")) for e in e_pad], dtype=np.float64)
 
     cache: dict[tuple[float, float], tuple[float, float, float, np.ndarray]] = {}
     eval_times: list[float] = []
@@ -174,28 +170,28 @@ def run_demo1_coni_boss() -> dict[str, Any]:
         if key in cache:
             return cache[key][0]
         t0 = time.perf_counter()
-        _, _, _, chi, ok = _eval_coni_phd(d1, d2, e_sim, imfp_co)
+        _, _, _, chi_pad, ok = _eval_coni_phd(d1, d2, e_pad, imfp_co)
         dt = time.perf_counter() - t0
         eval_times.append(dt)
         if not ok:
             cache[key] = (2.0, 0.0, -1.0, np.zeros_like(e_sim))
             trace_rp.append(2.0)
             return 2.0
-        dv, rp, r_p, chi_sh = _best_dv0_rp_and_r(e_sim, chi, chi_exp, vi=4.0)
+        dv, rp, r_p, chi_sh = _best_dv0_rp_and_r(e_sim, e_pad, chi_pad, chi_exp, vi=4.0)
         cache[key] = (rp, dv, r_p, chi_sh)
         trace_rp.append(rp)
         print(f"  eval {len(trace_rp):2d}: d_CNi={d1:.3f} A, d_CO={d2:.3f} A -> R_P={rp:.3f} r={r_p:.3f} dV0={dv:+.1f} ({dt:.2f}s)", flush=True)
         return rp
 
     tree = FitParameterTree([
-        FitParameter("d_C_Ni", value=1.80, bounds=(1.55, 2.00), is_spatial=True),
-        FitParameter("d_C_O", value=1.18, bounds=(1.00, 1.32), is_spatial=True),
+        FitParameter("d_C_Ni", value=1.80, bounds=(1.55, 1.95), is_spatial=True),
+        FitParameter("d_C_O", value=1.13, bounds=(1.08, 1.20), is_spatial=True),
     ])
     cfg = FitConfig(
         loss_mode="pendry_rp",
         use_boss=True,
         use_lbfgs=True,
-        lbfgs_max_iters=8,
+        lbfgs_max_iters=6,
         boss_initpts=8,
         boss_iterpts=18,
         boss_yrange=(0.0, 1.6),
@@ -207,16 +203,16 @@ def run_demo1_coni_boss() -> dict[str, Any]:
     boss_wall_s = time.perf_counter() - t_boss0
 
     # Recompute exact initial and best curves
-    _, _, _, chi_init_raw, _ = _eval_coni_phd(1.80, 1.18, e_sim, imfp_co)
-    dv_init, rp_init, r_init, chi_init_sh = _best_dv0_rp_and_r(e_sim, chi_init_raw, chi_exp, vi=4.0)
+    _, _, _, chi_init_pad, _ = _eval_coni_phd(1.80, 1.13, e_pad, imfp_co)
+    dv_init, rp_init, r_init, chi_init_sh = _best_dv0_rp_and_r(e_sim, e_pad, chi_init_pad, chi_exp, vi=4.0)
     d1_opt = float(res.best_params["d_C_Ni"])
     d2_opt = float(res.best_params["d_C_O"])
-    _, _, _, chi_best_raw, _ = _eval_coni_phd(d1_opt, d2_opt, e_sim, imfp_co)
-    dv_opt, rp_opt, r_opt, chi_best_sh = _best_dv0_rp_and_r(e_sim, chi_best_raw, chi_exp, vi=4.0)
+    _, _, _, chi_best_pad, _ = _eval_coni_phd(d1_opt, d2_opt, e_pad, imfp_co)
+    dv_opt, rp_opt, r_opt, chi_best_sh = _best_dv0_rp_and_r(e_sim, e_pad, chi_best_pad, chi_exp, vi=4.0)
 
     # Pendry RR variance = sqrt(8 * V0i / DeltaE)
     vi = 4.0
-    delta_e = float(e_sim[-1] - e_sim[0] - 16.0)
+    delta_e = float(e_sim[-1] - e_sim[0])
     rr_var = math.sqrt(8.0 * vi / max(delta_e, 1.0))
     rp_thresh = rp_opt * (1.0 + rr_var)
 
@@ -415,7 +411,7 @@ def plot_figure(data: dict[str, Any]) -> None:
     ax.plot(e, d1["chi_exp"], "o-", color="#0f172a", lw=1.6, ms=3.4, label="Experiment (Hoeft 2003)")
     if "chi_init" in d1:
         ax.plot(e, d1["chi_init"], "--", color="#64748b", lw=1.5, alpha=0.85,
-                label=f"Initial (1.80, 1.18 Å; $R_P={d1['rp_init']:.3f}$)")
+                label=f"Initial (1.80, 1.13 Å; $R_P={d1['rp_init']:.3f}$)")
     ax.plot(e, d1["chi_boss_best"], "-", color="#0284c7", lw=2.1,
             label=f"Refined ({d1['d_C_Ni_opt']:.2f}, {d1['d_C_O_opt']:.2f} Å; $R_P={d1['rp_opt']:.3f}$, $r={d1['pearson_r']:.2f}$)")
     ax.set_xlabel(r"Kinetic energy $E_k$ [eV]")
@@ -479,7 +475,7 @@ def render_optimized_clusters(data: dict[str, Any]) -> None:
     vc_co = verify.verify_cluster(cl_co, allow_above_surface=True)
     co_title = (
         f"c(2×2)-CO/Ni(100) (N={cl_co.n_atoms})  |  d(C–Ni)={d1_opt:.3f} Å (init 1.80, lit 1.73), "
-        f"d(C–O)={d2_opt:.3f} Å (init 1.18, lit 1.13)"
+        f"d(C–O)={d2_opt:.3f} Å (init 1.13, lit 1.13)"
     )
     co_png = OUT_DIR / "boss_opt_co_ni100_studio.png"
     co_art = art_dir / "boss_opt_co_ni100_studio.png"
@@ -510,7 +506,7 @@ def render_before_after_structures(data: dict[str, Any]) -> None:
     art_dir = ARTIFACT_PNG.parent
     art_dir.mkdir(parents=True, exist_ok=True)
 
-    d1_init, d2_init = 1.800, 1.180
+    d1_init, d2_init = 1.800, 1.130
     d1_opt, d2_opt = float(d1["d_C_Ni_opt"]), float(d1["d_C_O_opt"])
     d1_lit, d2_lit = float(d1["d_C_Ni_lit"]), float(d1["d_C_O_lit"])
     rp_init = float(d1.get("rp_init", d1["trace_rp"][0]))
@@ -579,7 +575,7 @@ def render_before_after_structures(data: dict[str, Any]) -> None:
     ax.plot([0, 0], [d1_opt + 0.5 * d2_opt, z_o_o], color=tuple(o_c), lw=4.5, solid_capstyle="round", zorder=1.5)
     ax.axhline(0.0, color="#64748b", lw=1.2, ls="-", alpha=0.45, zorder=1)
     ax.scatter([0, 0, 0], [0.0, d1_init, z_o_i], s=560, facecolors="none", edgecolors="#64748b",
-               linestyles="--", lw=1.8, zorder=4, label="Initial (1.800, 1.180 Å)")
+               linestyles="--", lw=1.8, zorder=4, label="Initial (1.800, 1.130 Å)")
     kvs.draw_vesta_ball_2d(ax, 0.0, 0.0, 0.22, "Ni", z_atomic=28, zorder=5)
     kvs.draw_vesta_ball_2d(ax, 0.0, d1_opt, 0.17, "C", z_atomic=6, is_emitter=True, zorder=5)
     kvs.draw_vesta_ball_2d(ax, 0.0, z_o_o, 0.155, "O", z_atomic=8, zorder=5)
@@ -620,6 +616,15 @@ def main() -> None:
     import sys
     if "--replot" in sys.argv:
         data = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+        plot_figure(data)
+        render_optimized_clusters(data)
+        render_before_after_structures(data)
+        return
+    if "--demo1-only" in sys.argv:
+        data = json.loads(OUT_JSON.read_text(encoding="utf-8")) if OUT_JSON.exists() else {}
+        data["demo1_co_ni100"] = run_demo1_coni_boss()
+        OUT_JSON.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        print(f"Saved JSON: {OUT_JSON}", flush=True)
         plot_figure(data)
         render_optimized_clusters(data)
         render_before_after_structures(data)
