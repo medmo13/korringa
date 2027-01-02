@@ -1,0 +1,110 @@
+[
+  {
+    "system": "Cu(001) N=64 l=6",
+    "n_atoms": 64,
+    "l_max": 6,
+    "n_unknowns": 3136,
+    "energy_eV": 150.0,
+    "k_re_A_inv": 6.4905,
+    "k_im_A_inv": 0.1034,
+    "rho_3step": 0.4716,
+    "rho_12step": 0.5806,
+    "neumann_convergent": true
+  },
+  {
+    "system": "Cu(001) N=64 l=8",
+    "n_atoms": 64,
+    "l_max": 8,
+    "n_unknowns": 5184,
+    "energy_eV": 350.0,
+    "k_re_A_inv": 9.7273,
+    "k_im_A_inv": 0.066,
+    "rho_3step": 0.3352,
+    "rho_12step": 0.3927,
+    "neumann_convergent": true
+  },
+  {
+    "system": "Cu(001) N=64 l=10",
+    "n_atoms": 64,
+    "l_max": 10,
+    "n_unknowns": 7744,
+    "energy_eV": 500.0,
+    "k_re_A_inv": 11.5754,
+    "k_im_A_inv": 0.0524,
+    "rho_3step": 0.3093,
+    "rho_12step": 0.2763,
+    "neumann_convergent": true
+  },
+  {
+    "system": "Cu(111) N=217 l=6",
+    "n_atoms": 217,
+    "l_max": 6,
+    "n_unknowns": 10633,
+    "energy_eV": 150.0,
+    "k_re_A_inv": 6.4905,
+    "k_im_A_inv": 0.1034,
+    "rho_3step": 0.6182,
+    "rho_12step": 0.7894,
+    "neumann_convergent": true
+  },
+  {
+    "system": "W(110) N=64 l=6",
+    "n_atoms": 64,
+    "l_max": 6,
+    "n_unknowns": 3136,
+    "energy_eV": 60.0,
+    "k_re_A_inv": 4.3472,
+    "k_im_A_inv": 0.0989,
+    "rho_3step": 0.7037,
+    "rho_12step": 0.8114,
+    "neumann_convergent": true
+  },
+  {
+    "system": "W(110) N=64 l=6",
+    "n_atoms": 64,
+    "l_max": 6,
+    "n_unknowns": 3136,
+    "energy_eV": 150.0,
+    "k_re_A_inv": 6.5207,
+    "k_im_A_inv": 0.0958,
+    "rho_3step": 0.5215,
+    "rho_12step": 0.5437,
+    "neumann_convergent": true
+  },
+  {
+    "system": "CO/Ni(100) N=56 l=7",
+    "n_atoms": 56,
+    "l_max": 7,
+    "n_unknowns": 3584,
+    "energy_eV": 150.0,
+    "k_re_A_inv": 6.4905,
+    "k_im_A_inv": 0.0945,
+    "rho_3step": 0.4609,
+    "rho_12step": 0.6547,
+    "neumann_convergent": true
+  },
+  {
+    "system": "CO/Fe(001) N=66 l=10",
+    "n_atoms": 66,
+    "l_max": 10,
+    "n_unknowns": 7986,
+    "energy_eV": 1202.0,
+    "k_re_A_inv": 17.843,
+    "k_im_A_inv": 0.0261,
+    "rho_3step": 0.3323,
+    "rho_12step": 0.2108,
+    "neumann_convergent": true
+  },
+  {
+    "system": "Si(100) N=64 l=8",
+    "n_atoms": 64,
+    "l_max": 8,
+    "n_unknowns": 5184,
+    "energy_eV": 5880.0,
+    "k_re_A_inv": 39.3251,
+    "k_im_A_inv": 0.0049,
+    "rho_3step": 0.09,
+    "rho_12step": 0.0887,
+    "neumann_convergent": true
+  }
+]

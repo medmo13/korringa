@@ -408,15 +408,26 @@ struct PwWorkerSlotPool {
     std::deque<Slot> slots;
     std::vector<int> free_stack;
     std::mutex mtx;
+    int omp_reserved_ = 0;
 
     explicit PwWorkerSlotPool(int n_slots = 0) {
-        int cap = std::max(1, n_slots > 0 ? n_slots : effective_num_threads() + 4);
+#ifdef _OPENMP
+        omp_reserved_ = std::max(1, omp_get_max_threads());
+#endif
+        int extra = 4;
+        int cap = std::max(omp_reserved_ + extra, n_slots > 0 ? n_slots : effective_num_threads() + extra);
         slots.resize(cap);
-        free_stack.reserve(cap);
-        for (int i = cap - 1; i >= 0; --i) free_stack.push_back(i);
+        free_stack.reserve(cap - omp_reserved_);
+        for (int i = cap - 1; i >= omp_reserved_; --i) free_stack.push_back(i);
     }
 
     int acquire() {
+#ifdef _OPENMP
+        if (omp_in_parallel()) {
+            int tid = omp_get_thread_num();
+            if (tid >= 0 && tid < omp_reserved_) return tid;
+        }
+#endif
         std::lock_guard<std::mutex> lk(mtx);
         if (!free_stack.empty()) {
             int id = free_stack.back();
@@ -429,6 +440,9 @@ struct PwWorkerSlotPool {
     }
 
     void release(int id) {
+#ifdef _OPENMP
+        if (id >= 0 && id < omp_reserved_) return;
+#endif
         std::lock_guard<std::mutex> lk(mtx);
         free_stack.push_back(id);
     }
@@ -2294,6 +2308,8 @@ struct FmmPwSlabSet {
     std::vector<TComplex> up_gf;
     std::vector<TComplex> fine_slab;
     std::vector<TComplex> T_strip;
+    std::vector<TComplex> sph_M_boxes;
+    std::vector<TComplex> sph_L_boxes;
 };
 
 struct FmmExecWorkspace {
@@ -2322,11 +2338,13 @@ struct FmmExecWorkspace {
     template <typename TComplex>
     void release_inactive() noexcept {
         if constexpr (std::is_same_v<TComplex, c32>) {
-            if (!f64.M_slab.empty() || !f64.L_slab.empty() || !f64.up_gf.empty() || !f64.fine_slab.empty()) {
+            if (!f64.M_slab.empty() || !f64.L_slab.empty() || !f64.up_gf.empty() ||
+                !f64.fine_slab.empty() || !f64.sph_M_boxes.empty() || !f64.sph_L_boxes.empty()) {
                 f64 = {};
             }
         } else {
-            if (!f32.M_slab.empty() || !f32.L_slab.empty() || !f32.up_gf.empty() || !f32.fine_slab.empty()) {
+            if (!f32.M_slab.empty() || !f32.L_slab.empty() || !f32.up_gf.empty() ||
+                !f32.fine_slab.empty() || !f32.sph_M_boxes.empty() || !f32.sph_L_boxes.empty()) {
                 f32 = {};
             }
         }
@@ -2414,24 +2432,6 @@ struct FmmTreeAux {
     PwShiftSchedule pw_m2m;
     PwShiftSchedule pw_l2l;
     SharedExecWorkspace exec_ws;
-};
-
-struct FmmAuxKey {
-    const FmmPlan* ptr = nullptr;
-    int n_atoms = 0;
-    int n_boxes = 0;
-    int max_p = 0;
-    int n_m2l = 0;
-    double kr = 0.0;
-    double ki = 0.0;
-    double root_cx = 0.0;
-    double root_half = 0.0;
-
-    bool operator==(const FmmAuxKey& o) const noexcept {
-        return ptr == o.ptr && n_atoms == o.n_atoms && n_boxes == o.n_boxes &&
-               max_p == o.max_p && n_m2l == o.n_m2l && kr == o.kr && ki == o.ki &&
-               root_cx == o.root_cx && root_half == o.root_half;
-    }
 };
 
 template <typename TComplex, typename TScalar>
@@ -3077,76 +3077,23 @@ std::shared_ptr<const FmmTreeAux> build_tree_aux(const FmmPlan& plan,
     return aux;
 }
 
-struct FmmAuxCacheEntry { FmmAuxKey key; std::shared_ptr<const FmmTreeAux> aux; };
-struct FmmAuxRegistry {
-    std::mutex mtx;
-    std::list<FmmAuxCacheEntry> lst;
-};
-FmmAuxRegistry& fmm_aux_registry() {
-    static FmmAuxRegistry* reg = new FmmAuxRegistry();
-    return *reg;
+inline void store_fmm_aux(FmmPlan& plan, const ClusterSpec&, std::shared_ptr<const FmmTreeAux> aux) {
+    plan.aux_storage = std::move(aux);
 }
 
-FmmAuxKey make_fmm_aux_key(const FmmPlan& plan) {
-    FmmAuxKey k;
-    k.ptr = &plan;
-    k.n_atoms = plan.n_atoms;
-    k.n_boxes = static_cast<int>(plan.boxes.size());
-    k.max_p = plan.max_p;
-    k.n_m2l = static_cast<int>(plan.m2l_pairs.size());
-    k.kr = plan.k_tilde.real();
-    k.ki = plan.k_tilde.imag();
-    k.root_cx = plan.boxes.empty() ? 0.0 : plan.boxes[0].cx;
-    k.root_half = plan.boxes.empty() ? 0.0 : plan.boxes[0].half_size;
-    return k;
+inline std::shared_ptr<const FmmTreeAux> fetch_fmm_aux(const FmmPlan& plan) {
+    return std::static_pointer_cast<const FmmTreeAux>(plan.aux_storage);
 }
 
-void store_fmm_aux(const FmmPlan& plan, const ClusterSpec&, std::shared_ptr<const FmmTreeAux> aux) {
-    auto& reg = fmm_aux_registry();
-    std::lock_guard<std::mutex> lock(reg.mtx);
-    auto& lst = reg.lst;
-    FmmAuxKey k = make_fmm_aux_key(plan);
-    for (auto it = lst.begin(); it != lst.end(); ++it) {
-        if (it->key.ptr == &plan) { it->key = k; it->aux = std::move(aux); lst.splice(lst.begin(), lst, it); return; }
+template <typename Fn>
+inline void fmm_sph_parallel_for(int begin, int end, Fn&& fn) {
+    const int n = end - begin;
+    if (n <= 0) return;
+    if (n < 4) {
+        for (int i = begin; i < end; ++i) fn(i);
+        return;
     }
-    lst.push_front({k, std::move(aux)});
-    while (lst.size() > 1024) lst.pop_back();
-}
-
-std::shared_ptr<const FmmTreeAux> fetch_fmm_aux(const FmmPlan& plan) {
-    auto& reg = fmm_aux_registry();
-    std::lock_guard<std::mutex> lock(reg.mtx);
-    auto& lst = reg.lst;
-    FmmAuxKey k = make_fmm_aux_key(plan);
-    for (auto it = lst.begin(); it != lst.end(); ++it) {
-        if (it->key == k) { lst.splice(lst.begin(), lst, it); return it->aux; }
-    }
-    return nullptr;
-}
-
-void erase_fmm_aux(const FmmPlan* ptr) noexcept {
-    if (!ptr) return;
-    auto& reg = fmm_aux_registry();
-    std::lock_guard<std::mutex> lock(reg.mtx);
-    auto& lst = reg.lst;
-    for (auto it = lst.begin(); it != lst.end(); ) {
-        if (it->key.ptr == ptr) it = lst.erase(it);
-        else ++it;
-    }
-}
-
-void rekey_fmm_aux(const FmmPlan* old_ptr, const FmmPlan& new_plan) noexcept {
-    if (!old_ptr || old_ptr == &new_plan) return;
-    auto& reg = fmm_aux_registry();
-    std::lock_guard<std::mutex> lock(reg.mtx);
-    auto& lst = reg.lst;
-    for (auto it = lst.begin(); it != lst.end(); ++it) {
-        if (it->key.ptr == old_ptr) {
-            it->key = make_fmm_aux_key(new_plan);
-            lst.splice(lst.begin(), lst, it);
-            break;
-        }
-    }
+    parallel_for(begin, end, std::forward<Fn>(fn), 1);
 }
 
 std::shared_ptr<FmmTreeAux> refresh_tree_aux_energy(const FmmPlan& plan, const std::shared_ptr<const FmmTreeAux>& old) {
@@ -3970,11 +3917,27 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
         }
 
         size_t box_elems = static_cast<size_t>(box_ch) * q;
-        std::vector<TComplex> M_boxes(static_cast<size_t>(n_boxes) * box_elems, TComplex(0, 0));
-        std::vector<TComplex> L_boxes(static_cast<size_t>(n_boxes) * box_elems, TComplex(0, 0));
+        size_t total_box_elems = static_cast<size_t>(n_boxes) * box_elems;
+        std::unique_lock<std::mutex> sph_ws_lock(aux->exec_ws.mtx, std::try_to_lock);
+        std::unique_ptr<FmmExecWorkspace> sph_fallback_ws;
+        FmmExecWorkspace* sph_ws_ptr = nullptr;
+        if (sph_ws_lock.owns_lock()) {
+            sph_ws_ptr = &aux->exec_ws.ws;
+        } else {
+            sph_fallback_ws = std::make_unique<FmmExecWorkspace>();
+            sph_ws_ptr = sph_fallback_ws.get();
+        }
+        sph_ws_ptr->release_inactive<TComplex>();
+        auto& sph_slabs = sph_ws_ptr->slabs<TComplex>();
+        if (sph_slabs.sph_M_boxes.size() < total_box_elems) sph_slabs.sph_M_boxes.resize(total_box_elems);
+        if (sph_slabs.sph_L_boxes.size() < total_box_elems) sph_slabs.sph_L_boxes.resize(total_box_elems);
+        std::fill_n(sph_slabs.sph_M_boxes.data(), total_box_elems, TComplex(0, 0));
+        std::fill_n(sph_slabs.sph_L_boxes.data(), total_box_elems, TComplex(0, 0));
+        auto& M_boxes = sph_slabs.sph_M_boxes;
+        auto& L_boxes = sph_slabs.sph_L_boxes;
 
         if (!transpose) {
-            parallel_for(0, n_leaves, [&](int il) {
+            fmm_sph_parallel_for(0, n_leaves, [&](int il) {
                 int bid = aux->leaf_boxes[il];
                 if (!aux->sph_src_box[bid]) return;
                 const FmmBox& bx = plan.boxes[bid];
@@ -3988,12 +3951,12 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, X + static_cast<size_t>(plan.atom_offset[b]) * q, M_B);
                 }
-            }, 1);
+            });
 
             for (int lev = plan.n_levels - 2; lev >= 0; --lev) {
                 int b0 = plan.level_box_begin[lev];
                 int b1 = plan.level_box_begin[lev + 1];
-                parallel_for(b0, b1, [&](int pid) {
+                fmm_sph_parallel_for(b0, b1, [&](int pid) {
                     if (!aux->sph_src_box[pid]) return;
                     const FmmBox& par = plan.boxes[pid];
                     TComplex* M_P = M_boxes.data() + static_cast<size_t>(pid) * box_elems;
@@ -4007,10 +3970,10 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                             sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                             sh.phi, M_boxes.data() + static_cast<size_t>(cid) * box_elems, M_P);
                     }
-                }, 1);
+                });
             }
 
-            parallel_for(0, n_boxes, [&](int aid) {
+            fmm_sph_parallel_for(0, n_boxes, [&](int aid) {
                 int p0 = aux->m2l_fwd_ptr[aid];
                 int p1 = aux->m2l_fwd_ptr[aid + 1];
                 if (p0 >= p1) return;
@@ -4025,12 +3988,12 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         mg_base + static_cast<size_t>(mp.r_id) * m2l_g_stride,
                         mp.phi, M_boxes.data() + static_cast<size_t>(mp.source_box) * box_elems, L_A);
                 }
-            }, 1);
+            });
 
             for (int lev = 1; lev < plan.n_levels; ++lev) {
                 int b0 = plan.level_box_begin[lev];
                 int b1 = plan.level_box_begin[lev + 1];
-                parallel_for(b0, b1, [&](int cid) {
+                fmm_sph_parallel_for(b0, b1, [&](int cid) {
                     if (!aux->sph_tgt_box[cid]) return;
                     const FmmBox& ch = plan.boxes[cid];
                     int pid = ch.parent;
@@ -4042,10 +4005,10 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, L_boxes.data() + static_cast<size_t>(pid) * box_elems,
                         L_boxes.data() + static_cast<size_t>(cid) * box_elems);
-                }, 1);
+                });
             }
 
-            parallel_for(0, n_leaves, [&](int il) {
+            fmm_sph_parallel_for(0, n_leaves, [&](int il) {
                 int aid = aux->leaf_boxes[il];
                 if (!aux->sph_tgt_box[aid]) return;
                 const FmmBox& bx = plan.boxes[aid];
@@ -4059,9 +4022,9 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, L_A, Y + static_cast<size_t>(plan.atom_offset[a]) * q);
                 }
-            }, 1);
+            });
         } else {
-            parallel_for(0, n_leaves, [&](int il) {
+            fmm_sph_parallel_for(0, n_leaves, [&](int il) {
                 int aid = aux->leaf_boxes[il];
                 if (!aux->sph_tgt_box[aid]) return;
                 const FmmBox& bx = plan.boxes[aid];
@@ -4075,12 +4038,12 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, X + static_cast<size_t>(plan.atom_offset[a]) * q, L_A);
                 }
-            }, 1);
+            });
 
             for (int lev = plan.n_levels - 2; lev >= 0; --lev) {
                 int b0 = plan.level_box_begin[lev];
                 int b1 = plan.level_box_begin[lev + 1];
-                parallel_for(b0, b1, [&](int pid) {
+                fmm_sph_parallel_for(b0, b1, [&](int pid) {
                     if (!aux->sph_tgt_box[pid]) return;
                     const FmmBox& par = plan.boxes[pid];
                     TComplex* L_P = L_boxes.data() + static_cast<size_t>(pid) * box_elems;
@@ -4094,10 +4057,10 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                             sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                             sh.phi, L_boxes.data() + static_cast<size_t>(cid) * box_elems, L_P);
                     }
-                }, 1);
+                });
             }
 
-            parallel_for(0, n_boxes, [&](int bid) {
+            fmm_sph_parallel_for(0, n_boxes, [&](int bid) {
                 int p0 = aux->m2l_rev_ptr[bid];
                 int p1 = aux->m2l_rev_ptr[bid + 1];
                 if (p0 >= p1) return;
@@ -4112,12 +4075,12 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         mg_base + static_cast<size_t>(mp.r_id) * m2l_g_stride,
                         mp.phi, L_boxes.data() + static_cast<size_t>(mp.target_box) * box_elems, M_B);
                 }
-            }, 1);
+            });
 
             for (int lev = 1; lev < plan.n_levels; ++lev) {
                 int b0 = plan.level_box_begin[lev];
                 int b1 = plan.level_box_begin[lev + 1];
-                parallel_for(b0, b1, [&](int cid) {
+                fmm_sph_parallel_for(b0, b1, [&](int cid) {
                     if (!aux->sph_src_box[cid]) return;
                     const FmmBox& ch = plan.boxes[cid];
                     int pid = ch.parent;
@@ -4129,10 +4092,10 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, M_boxes.data() + static_cast<size_t>(pid) * box_elems,
                         M_boxes.data() + static_cast<size_t>(cid) * box_elems);
-                }, 1);
+                });
             }
 
-            parallel_for(0, n_leaves, [&](int il) {
+            fmm_sph_parallel_for(0, n_leaves, [&](int il) {
                 int bid = aux->leaf_boxes[il];
                 if (!aux->sph_src_box[bid]) return;
                 const FmmBox& bx = plan.boxes[bid];
@@ -4146,7 +4109,7 @@ void apply_g0_fmm_impl(const FmmPlan& plan,
                         sj_base + static_cast<size_t>(sh.r_idx) * shift_j_stride,
                         sh.phi, M_B, Y + static_cast<size_t>(plan.atom_offset[b]) * q);
                 }
-            }, 1);
+            });
         }
     }
 
@@ -4354,7 +4317,6 @@ void release_fmm_plan_gpu_ctx(const FmmPlan& plan) noexcept {
 
 FmmPlan::~FmmPlan() {
     release_fmm_plan_gpu_ctx(*this);
-    erase_fmm_aux(this);
 }
 
 FmmPlan::FmmPlan(FmmPlan&& other) noexcept
@@ -4378,14 +4340,12 @@ FmmPlan::FmmPlan(FmmPlan&& other) noexcept
       m2l_d_tables_f64(std::move(other.m2l_d_tables_f64)),
       m2l_gax_tables_f64(std::move(other.m2l_gax_tables_f64)),
       gpu_ctx(std::exchange(other.gpu_ctx, nullptr)),
-      m2l_f32_overflow(other.m2l_f32_overflow) {
-    rekey_fmm_aux(&other, *this);
-}
+      aux_storage(std::move(other.aux_storage)),
+      m2l_f32_overflow(other.m2l_f32_overflow) {}
 
 FmmPlan& FmmPlan::operator=(FmmPlan&& other) noexcept {
     if (this == &other) return *this;
     release_fmm_plan_gpu_ctx(*this);
-    erase_fmm_aux(this);
     n_atoms = std::exchange(other.n_atoms, 0);
     max_lmax = std::exchange(other.max_lmax, 0);
     n_dim = std::exchange(other.n_dim, 0);
@@ -4406,8 +4366,8 @@ FmmPlan& FmmPlan::operator=(FmmPlan&& other) noexcept {
     m2l_d_tables_f64 = std::move(other.m2l_d_tables_f64);
     m2l_gax_tables_f64 = std::move(other.m2l_gax_tables_f64);
     gpu_ctx = std::exchange(other.gpu_ctx, nullptr);
+    aux_storage = std::move(other.aux_storage);
     m2l_f32_overflow = other.m2l_f32_overflow;
-    rekey_fmm_aux(&other, *this);
     return *this;
 }
 

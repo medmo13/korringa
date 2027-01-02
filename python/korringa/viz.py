@@ -188,8 +188,9 @@ def _extract_cluster_arrays(
             0,
             None,
         )
-    if pos.ndim != 2 or pos.shape[1] != 3:
-        raise ValueError(f"Expected cluster positions with shape (N, 3), got {pos.shape}")
+    pos_shape: tuple[int, ...] = pos.shape
+    if len(pos_shape) != 2 or pos_shape[1] != 3:
+        raise ValueError(f"Expected cluster positions with shape (N, 3), got {pos_shape}")
 
     n = pos.shape[0]
     symbols = [str(s) for s in syms_raw]

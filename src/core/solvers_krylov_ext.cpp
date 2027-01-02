@@ -686,7 +686,6 @@ struct SpanningTreePrecond {
 
         const c64 one(1.0, 0.0), zero(0.0, 0.0), neg_one(-1.0, 0.0);
         char trans_n = 'N';
-        std::vector<c64> tmp;
         for (int idx = static_cast<int>(bfs_order.size()) - 1; idx >= 0; --idx) {
             int v = bfs_order[idx];
             int nv = atom_nch[v];

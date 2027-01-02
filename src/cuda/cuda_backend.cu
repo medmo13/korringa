@@ -557,6 +557,9 @@ struct CudaWorkspacePool {
     }
 
     ~CudaWorkspacePool() {
+        // Guard against teardown after CUDA driver/runtime unloading at process exit.
+        int dev = -1;
+        if (cudaGetDevice(&dev) != cudaSuccess) return;
         if (d_pot_buf) cudaFree(d_pot_buf);
         if (d_rtr_io_buf) cudaFree(d_rtr_io_buf);
         if (h_rtr_pinned) cudaFreeHost(h_rtr_pinned);

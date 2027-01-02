@@ -295,6 +295,7 @@ def compute_k_edge_exafs(
 
         if n_at <= 1:
             chi[ie] = 0.0
+            timings.append({"method_used": "EXAFS_SingleAtom", "iterations": 0, "final_rel_residual": 0.0})
             continue
 
         if not full_ms:

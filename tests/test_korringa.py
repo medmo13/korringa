@@ -1091,7 +1091,7 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         self.assertLessEqual(vram_after - vram_before, 0.5)
 
     def test_16_imfp_pruned_cell_list_rtr_parity(self) -> None:
-        """Verify O(N) SpatialCellGrid K5 IMFP pruning matches exact RTR/ShellGEMM and v0.1.3 CPU Auto N>=150 FMM gate."""
+        """Verify O(N) SpatialCellGrid K5 IMFP pruning matches exact RTR/ShellGEMM and CPU Auto N>=400 FMM gate."""
         cu_small = kp.cu_111(radius=8.0, emitter_depth_layers=1, l_max=4)  # 137 atoms (< 150)
         cu_ext = kp.cu_111(radius=8.4, emitter_depth_layers=1, l_max=4)  # 155 atoms (>= 150)
         self.assertLess(cu_small.n_atoms, 150)
@@ -1145,15 +1145,19 @@ class TestCompiledKorringaPhysics(unittest.TestCase):
         )
         self.assertLess(metrics.nrmse(r_shell_pruned.intensity, r_rtr_exact.intensity), 1e-4)
 
-        # Sprint 1 v0.1.3 §4.3 CPU Auto crossover: n_atoms < 150 -> PairRTR, >= 150 -> FmmOctree
+        # CPU Auto crossover raised from 150 to 400: n_atoms < 400 -> PairRTR, explicit fmm -> FmmOctree
         r_auto_small = kp.polar_scan(
             cu_small, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu"
         )
         r_auto_ext = kp.polar_scan(
             cu_ext, ke_eV=150.0, theta_deg=th, propagator="auto", method="fgmres_p3", device="cpu"
         )
+        r_fmm_ext = kp.polar_scan(
+            cu_ext, ke_eV=150.0, theta_deg=th, propagator="fmm", method="fgmres_p3", device="cpu"
+        )
         self.assertEqual(r_auto_small.propagator_used, "PairRTR")
-        self.assertEqual(r_auto_ext.propagator_used, "FmmOctree")
+        self.assertEqual(r_auto_ext.propagator_used, "PairRTR")
+        self.assertEqual(r_fmm_ext.propagator_used, "FmmOctree")
 
     def test_17_static_vs_zpm_and_einstein_surface_thermal(self) -> None:
         """Verify Static vs ZPM T=0 separation, Debye/Einstein equipartition, SurfaceDebye, and GPU parity."""

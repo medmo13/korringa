@@ -404,17 +404,19 @@ def plot_result_braille(
             [(q, x, y, "#f59e0b")], cols=cols, rows=rows, title=title, xlabel=xlabel, ylabel=ylabel
         )
 
-    if scan_type == "stereographic" and y.ndim >= 2:
+    y_shape: tuple[int, ...] = y.shape
+    if scan_type == "stereographic" and len(y_shape) >= 2:
+        n_th, n_ph = int(y_shape[-2]), int(y_shape[-1])
         # Show radial profile averaged over phi plus slice at phi=0
-        if theta.ndim == 2 and theta.shape == y.shape[-2:]:
+        if theta.ndim == 2 and theta.shape == (n_th, n_ph):
             th_1d = theta[:, 0]
-        elif theta.size == y.shape[-2] * y.shape[-1]:
-            th_1d = theta.reshape(y.shape[-2:])[:, 0]
-        elif theta.size == y.shape[-2]:
+        elif theta.size == n_th * n_ph:
+            th_1d = theta.reshape((n_th, n_ph))[:, 0]
+        elif theta.size == n_th:
             th_1d = theta.ravel()
         else:
-            th_1d = np.linspace(0.0, float(np.nanmax(theta)) if theta.size else 70.0, y.shape[-2])
-        y_2d = y.reshape(y.shape[-2:]) if y.ndim > 2 else y
+            th_1d = np.linspace(0.0, float(np.nanmax(theta)) if theta.size else 70.0, n_th)
+        y_2d = y.reshape((n_th, n_ph)) if len(y_shape) > 2 else y
         y_mean = np.nanmean(y_2d, axis=1)
         y_slice = y_2d[:, 0]
         return braille_plot(

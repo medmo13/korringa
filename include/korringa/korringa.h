@@ -133,6 +133,16 @@ KORRINGA_API korringa_status_t korringa_context_run_polar_scan(
     const korringa_solver_options_t* opts,
     korringa_scan_result_t* out_res);
 
+/**
+ * @brief Run a polar scan using caller-supplied device-resident T-matrix buffers.
+ *
+ * Note (ABI v1): `korringa_device_tmatrix_view_t` does not carry radial dipole
+ * matrix elements or core-to-continuum phase factors; ABI v1 therefore sets
+ * unit/s-channel radial dipoles (`radial_dipole_minus = radial_dipole_plus = 1`).
+ * For `core_l0 >= 1`, the relative `l_c - 1` vs `l_c + 1` dipole ratio and phase
+ * are omitted. Use the C++ or Python API with radial dipole tables for full
+ * `p`/`d`/`f` core-level amplitudes.
+ */
 KORRINGA_API korringa_status_t korringa_context_run_device_scan(
     korringa_context_t* ctx,
     const korringa_device_tmatrix_view_t* tmat_view,

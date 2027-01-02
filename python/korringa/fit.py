@@ -2166,11 +2166,11 @@ def fit_structure(
 
     if is_stereo:
         y_2d = np.asarray(intensity_exp, dtype=np.float64)
-        if y_2d.ndim != 2:
+        if len(y_2d.shape) != 2:
             raise ValueError(
                 f"stereographic fit_structure expects 2D intensity_exp (n_theta, n_phi), got shape {y_2d.shape}"
             )
-        n_th, n_ph = y_2d.shape
+        n_th, n_ph = int(y_2d.shape[0]), int(y_2d.shape[1])
         if n_th < 2 or n_ph < 2:
             raise ValueError(f"stereographic intensity_exp must be at least (2, 2), got {y_2d.shape}")
         grid_shape = (n_th, n_ph)

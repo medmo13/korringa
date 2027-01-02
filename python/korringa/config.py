@@ -361,6 +361,9 @@ _ENUM_VALUES: Dict[str, frozenset[str]] = {
             "blockpcocrstartree",
             "pcocrstartree",
             "startree",
+            "treecheb4rre",
+            "treechebrre",
+            "cheb4rre",
         }
     ),
     "pol_mode": frozenset(

@@ -4563,7 +4563,7 @@ std::vector<PostResult> run_ped_scan(const ClusterSpec& cluster,
             const double est_pair_rtr_bytes = n_edges_est * 32.0; // conservative edge descriptor estimate
             use_fmm = (n_at >= 600) || (b_vram_bytes > 0.0 && est_pair_rtr_bytes > 0.25 * b_vram_bytes);
         } else {
-            use_fmm = (n_at >= 150);
+            use_fmm = (n_at >= 400);
         }
     }
 
